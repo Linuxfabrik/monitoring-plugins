@@ -24,11 +24,13 @@ import lib.time
 import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
-# How `lib.url.fetch()` words a connect or read that ran out of time.
-TIMEOUT_REGEX = re.compile(r'^URL error "timed out"|^Timeout after ')
+# How `lib.url.fetch()` words a connect, TLS handshake or read that ran out of time. A
+# TLS handshake that never completes comes as `URL error "_ssl.c:1067: The handshake
+# operation timed out"` (Python 3.14).
+TIMEOUT_REGEX = re.compile(r'^URL error "[^"]*timed out|^Timeout after ')
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026112201'
+__version__ = '2026113001'
 
 DESCRIPTION = """Monitors a blocky DNS proxy and ad-blocker through its Prometheus metrics
 endpoint. Reports the queries per second, the share of blocked, cached and failed queries,
