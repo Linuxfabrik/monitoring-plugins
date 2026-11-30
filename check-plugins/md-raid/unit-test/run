@@ -8,7 +8,11 @@
 
 # https://github.com/Linuxfabrik/monitoring-plugins/blob/main/CONTRIBUTING.md
 
+import atexit
+import os
+import shutil
 import sys
+import tempfile
 
 sys.path.insert(0, '..')
 
@@ -146,6 +150,50 @@ from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 # while another array on the same physical disk syncs first. It reaches the check
 # through the same code path as the captured `resync=PENDING`. The three REMOTE
 # forms of a clustered array do too.
+
+# The udev links of the `conf-*` trees, below `dev/disk/by-id`. They are not part of
+# the repository: their names carry the colons of an md UUID and of `host:name`, and a
+# Windows checkout refuses a path with a colon, which fails every job that clones the
+# repository there.
+UDEV_LINKS_ALL = {
+    'md-name-host:root': '../../md0',
+    'md-uuid-0f1e2d3c:4b5a6978:8796a5b4:c3d2e1f0': '../../md2',
+    'md-uuid-0f1e2d3c:4b5a6978:8796a5b4:c3d2e1f0-part1': '../../md2p1',
+    'md-uuid-842565f7:13fc8969:54b9776a:440b45ba': '../../md1',
+    'md-uuid-c84ecda1:95171eb6:c53c5a5c:331737b3': '../../md0',
+}
+UDEV_LINKS = {
+    'conf-all-arrays-running': UDEV_LINKS_ALL,
+    'conf-debian-location-syntax': {
+        'md-uuid-842565f7:13fc8969:54b9776a:440b45ba': '../../md1',
+        'md-uuid-c84ecda1:95171eb6:c53c5a5c:331737b3': '../../md0',
+    },
+    'conf-directory': {
+        'md-uuid-c84ecda1:95171eb6:c53c5a5c:331737b3': '../../md0',
+    },
+    'conf-one-array-not-running': UDEV_LINKS_ALL,
+}
+
+
+def build_udev_link_roots():
+    """Copy the `conf-*` trees of `UDEV_LINKS` to a throwaway directory and add their
+    udev links there. Returns `{tree: path}` for `--config-root`."""
+    tmpdir = tempfile.mkdtemp(prefix='md-raid-')
+    atexit.register(shutil.rmtree, tmpdir, ignore_errors=True)
+    roots = {}
+    for tree, links in UDEV_LINKS.items():
+        root = os.path.join(tmpdir, tree)
+        shutil.copytree(os.path.join('config', tree), root, symlinks=True)
+        by_id = os.path.join(root, 'dev', 'disk', 'by-id')
+        os.makedirs(by_id, exist_ok=True)
+        for name, target in links.items():
+            os.symlink(target, os.path.join(by_id, name))
+        roots[tree] = root
+    return roots
+
+
+UDEV_LINK_ROOTS = build_udev_link_roots()
+
 TESTS = [
     {
         'id': 'ok-three-arrays-healthy',
@@ -621,7 +669,7 @@ TESTS = [
     {
         'id': 'warn-array-listed-in-mdadm-conf-not-running',
         'test': '',
-        'params': '--config-root=config/conf-one-array-not-running',
+        'params': f'--config-root={UDEV_LINK_ROOTS["conf-one-array-not-running"]}',
         'assert-retc': STATE_WARN,
         'assert-in': [
             'Listed in mdadm.conf but not running: /dev/md/backup [WARNING]. '
@@ -633,7 +681,7 @@ TESTS = [
     {
         'id': 'crit-array-listed-in-mdadm-conf-not-running-raised',
         'test': '',
-        'params': '--config-root=config/conf-one-array-not-running '
+        'params': f'--config-root={UDEV_LINK_ROOTS["conf-one-array-not-running"]} '
         '--not-running-severity=crit',
         'assert-retc': STATE_CRIT,
         'assert-in': ['/dev/md/backup [CRITICAL]'],
@@ -641,21 +689,23 @@ TESTS = [
     {
         'id': 'ok-array-not-running-ignored-by-name',
         'test': '',
-        'params': '--config-root=config/conf-one-array-not-running --ignore=^backup$',
+        'params': f'--config-root={UDEV_LINK_ROOTS["conf-one-array-not-running"]}'
+        ' --ignore=^backup$',
         'assert-retc': STATE_OK,
         'assert-not-in': ['not running'],
     },
     {
         'id': 'ok-array-not-running-left-out-by-match',
         'test': '',
-        'params': '--config-root=config/conf-one-array-not-running --match=^md0$',
+        'params': f'--config-root={UDEV_LINK_ROOTS["conf-one-array-not-running"]}'
+        ' --match=^md0$',
         'assert-retc': STATE_OK,
         'assert-not-in': ['not running'],
     },
     {
         'id': 'ok-every-listed-array-runs',
         'test': '',
-        'params': '--config-root=config/conf-all-arrays-running',
+        'params': f'--config-root={UDEV_LINK_ROOTS["conf-all-arrays-running"]}',
         'assert-retc': STATE_OK,
         'assert-in': ["'arrays_not_running'=0;0;;0"],
         'assert-not-in': ['not running'],
@@ -663,7 +713,7 @@ TESTS = [
     {
         'id': 'warn-debian-location-and-mdadm-syntax',
         'test': '',
-        'params': '--config-root=config/conf-debian-location-syntax',
+        'params': f'--config-root={UDEV_LINK_ROOTS["conf-debian-location-syntax"]}',
         'assert-retc': STATE_WARN,
         'assert-in': [
             'Listed in mdadm.conf but not running: /dev/md/archive [WARNING].'
@@ -673,7 +723,7 @@ TESTS = [
     {
         'id': 'warn-mdadm-conf-as-a-directory',
         'test': '',
-        'params': '--config-root=config/conf-directory',
+        'params': f'--config-root={UDEV_LINK_ROOTS["conf-directory"]}',
         'assert-retc': STATE_WARN,
         'assert-in': ['Listed in mdadm.conf but not running: /dev/md/one [WARNING].'],
         'assert-not-in': ['hidden', '/dev/md/text'],
