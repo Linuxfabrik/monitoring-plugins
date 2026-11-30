@@ -1,0 +1,297 @@
+{
+    "Command": {
+        "cmd-check-collabora-stats": {
+            "arguments": {
+                "--always-ok": {
+                    "set_if": "$collabora_stats_always_ok$"
+                },
+                "--critical": {
+                    "value": "$collabora_stats_critical$"
+                },
+                "--insecure": {
+                    "set_if": "$collabora_stats_insecure$"
+                },
+                "--no-perfdata": {
+                    "set_if": "$collabora_stats_no_perfdata$"
+                },
+                "--no-proxy": {
+                    "set_if": "$collabora_stats_no_proxy$"
+                },
+                "--password": {
+                    "value": "$collabora_stats_password$"
+                },
+                "--password-file": {
+                    "value": "$collabora_stats_password_file$"
+                },
+                "--proxy": {
+                    "value": "$collabora_stats_proxy$"
+                },
+                "--timeout": {
+                    "value": "$collabora_stats_timeout$"
+                },
+                "--url": {
+                    "value": "$collabora_stats_url$"
+                },
+                "--username": {
+                    "value": "$collabora_stats_username$"
+                },
+                "--warning": {
+                    "value": "$collabora_stats_warning$"
+                }
+            },
+            "command": "/usr/lib64/nagios/plugins/collabora-stats",
+            "disabled": false,
+            "fields": [
+                {
+                    "datafield_id": 1,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 2,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 3,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 4,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 5,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 6,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 7,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 8,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 9,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 10,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 11,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 12,
+                    "is_required": "n",
+                    "var_filter": null
+                }
+            ],
+            "imports": [],
+            "is_string": null,
+            "methods_execute": "PluginCheck",
+            "object_name": "cmd-check-collabora-stats",
+            "object_type": "object",
+            "timeout": "10",
+            "vars": {},
+            "zone": null,
+            "uuid": "0b879e02-13a1-46b3-87ed-1bfb6c159073"
+        }
+    },
+    "ServiceTemplate": {
+        "tpl-service-collabora-stats": {
+            "action_url": null,
+            "apply_for": null,
+            "assign_filter": null,
+            "check_command": "cmd-check-collabora-stats",
+            "check_interval": 60,
+            "check_period": null,
+            "check_timeout": null,
+            "command_endpoint": null,
+            "disabled": false,
+            "display_name": null,
+            "enable_active_checks": null,
+            "enable_event_handler": null,
+            "enable_flapping": null,
+            "enable_notifications": true,
+            "enable_passive_checks": null,
+            "enable_perfdata": true,
+            "event_command": null,
+            "fields": [],
+            "flapping_threshold_high": null,
+            "flapping_threshold_low": null,
+            "groups": [],
+            "host": null,
+            "icon_image": "collabora-stats.svg",
+            "icon_image_alt": null,
+            "imports": [
+                "tpl-service-generic"
+            ],
+            "max_check_attempts": 5,
+            "notes": "Monitors a Collabora Online server (also CODE) through its metrics endpoint. Reports the open documents and their active views, and the memory all Collabora processes use against the limit Collabora sets for itself. Alerts when the memory usage exceeds the warning or critical threshold, when document processes crashed or were killed by the kernel's out-of-memory killer since the last check, when documents could not be loaded from the storage (WOPI host) or because of low local disk space, or when Collabora cannot terminate a resource-consuming document. Requires the admin console credentials.",
+            "notes_url": "https://linuxfabrik.github.io/monitoring-plugins/check-plugins/collabora-stats/",
+            "object_name": "tpl-service-collabora-stats",
+            "object_type": "template",
+            "retry_interval": 15,
+            "service_set": null,
+            "template_choice": null,
+            "use_agent": null,
+            "use_var_overrides": null,
+            "vars": {
+                "criticality": "C",
+                "collabora_stats_always_ok": false,
+                "collabora_stats_insecure": false,
+                "collabora_stats_no_perfdata": false,
+                "collabora_stats_no_proxy": false,
+                "collabora_stats_timeout": 3,
+                "collabora_stats_url": "http://localhost:9980/cool/getMetrics",
+                "collabora_stats_warning": "90"
+            },
+            "volatile": null,
+            "zone": null,
+            "uuid": "2314a33e-622c-48b2-85b5-d742dc4e117c"
+        }
+    },
+    "Datafield": {
+        "1": {
+            "varname": "collabora_stats_always_ok",
+            "caption": "Collabora Stats: Always OK?",
+            "description": "Always returns OK.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "21567bd8-3ec7-463f-8bf4-ba79b86229db"
+        },
+        "2": {
+            "varname": "collabora_stats_critical",
+            "caption": "Collabora Stats: Critical",
+            "description": "CRIT threshold for the memory all Collabora processes use, in percent of the memory Collabora allows itself (`memproportion` of the RAM or of the cgroup limit). Supports Nagios ranges.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "39ab33e5-ccec-43db-ab0d-f569141ab2a0"
+        },
+        "3": {
+            "varname": "collabora_stats_insecure",
+            "caption": "Collabora Stats: Insecure?",
+            "description": "This option explicitly allows insecure SSL connections.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "0443d484-43d2-4684-95c7-b10f9a9149f4"
+        },
+        "4": {
+            "varname": "collabora_stats_no_perfdata",
+            "caption": "Collabora Stats: No Perfdata?",
+            "description": "Suppress the performance data section from the output. The status message and the exit code are unaffected, so alerting keeps working while trending data is dropped.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "0c143fc7-298f-437b-af06-8ebc4b17bd8d"
+        },
+        "5": {
+            "varname": "collabora_stats_no_proxy",
+            "caption": "Collabora Stats: No Proxy?",
+            "description": "Do not use a proxy, not even one the environment names. Overrides `--proxy`.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "c85f1f94-c22a-4a64-82e3-8200ff1c49a4"
+        },
+        "6": {
+            "varname": "collabora_stats_password",
+            "caption": "Collabora Stats: Password",
+            "description": "Password of the Collabora admin console. Prefer `--password-file`, which keeps the password out of the process list.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "hidden"
+            },
+            "uuid": "e8c1514e-a3b0-41e2-bde8-a5290cd2626f"
+        },
+        "7": {
+            "varname": "collabora_stats_password_file",
+            "caption": "Collabora Stats: Password File",
+            "description": "Path to a file holding the password, read from its first line. Keeps the password out of the process list, where a command-line argument is visible to every user on the host. Takes precedence over `--password`. Keep the file readable only by the monitoring user. Example: `--password-file=/etc/icinga2/secrets/storage`.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "hidden"
+            },
+            "uuid": "cd4f5007-fb7a-4770-b9d4-50cfd7e87b95"
+        },
+        "8": {
+            "varname": "collabora_stats_proxy",
+            "caption": "Collabora Stats: Proxy",
+            "description": "Proxy to reach the target through. The scheme defaults to `http` when omitted. Overrides the proxy the environment names (`http_proxy`, `https_proxy`, `all_proxy`) together with the exceptions it lists in `no_proxy`, and is itself overridden by `--no-proxy`. Without either parameter the environment applies. Credentials belong into the environment variable rather than here, because a command-line argument is visible to every user on the host. Example: `--proxy=http://proxy.example.com:3128`.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "15b2cd93-4ee8-4e71-9944-cf5bd03d5ee3"
+        },
+        "9": {
+            "varname": "collabora_stats_timeout",
+            "caption": "Collabora Stats: Timeout",
+            "description": "Network timeout in seconds.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "59ef40fd-257c-4c7b-ab3a-f16aa6738039"
+        },
+        "10": {
+            "varname": "collabora_stats_url",
+            "caption": "Collabora Stats: URL",
+            "description": "Collabora Online metrics endpoint. Example: `--url=https://collabora.example.com:9980/cool/getMetrics`.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "02aa4265-893d-480d-b742-0e05ca8180ca"
+        },
+        "11": {
+            "varname": "collabora_stats_username",
+            "caption": "Collabora Stats: Username",
+            "description": "Username of the Collabora admin console (`admin_console.username` in coolwsd.xml, or the user given to `coolconfig set-admin-password`). Example: `--username=admin`.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "d7699732-8bff-4dc6-984b-92b0cfc2cd36"
+        },
+        "12": {
+            "varname": "collabora_stats_warning",
+            "caption": "Collabora Stats: Warning",
+            "description": "WARN threshold for the memory all Collabora processes use, in percent of the memory Collabora allows itself (`memproportion` of the RAM or of the cgroup limit). Supports Nagios ranges.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "a08b3b4a-d819-4eab-9417-65c694e65c2d"
+        }
+    }
+}

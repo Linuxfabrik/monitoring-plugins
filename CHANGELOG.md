@@ -7,7 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-**Highlights:** Two new checks catch failures that otherwise stay silent: `rpm-database` warns when the RPM database is broken and the host no longer receives updates, and `fail2ban-logfile` warns when fail2ban keeps running while its bans have no effect. With `blocky-logfile` and `blocky-stats`, the blocky DNS ad-blocker is monitored as well. The Director basket sorts every service into four priority groups, from LF P1 Availability to LF P4 Performance. Storage checks also catch rebuilding RAID volumes, unmounted NFS exports, missing md arrays and vanished multipath paths. Rewrite Nagios-range thresholds of `kvm-storage-pool` and `kvm-volume` in the disk-usage form.
+**Highlights:** New checks catch failures that otherwise stay silent, such as a broken RPM database, fail2ban bans without effect and crashing Collabora Online documents, and blocky is covered as well. Storage checks also report rebuilding RAID volumes, unmounted NFS exports and lost multipath paths, while the Director basket sorts every service into four priority groups. Rewrite the Nagios-range thresholds of `kvm-storage-pool` and `kvm-volume` in the disk-usage form.
 
 ### Breaking Changes
 
@@ -22,6 +22,7 @@ Monitoring Plugins:
 
 * blocky-logfile: Warns when blocky failed to start, uses deprecated options, cannot download a list or gets no answer upstream.
 * blocky-stats: Reports what blocky blocks and fails to resolve, and warns when blocking is off or its lists are stale.
+* collabora-stats: Warns when Collabora Online document processes crash, documents fail to load or memory runs short.
 * fail2ban-logfile: Warns when fail2ban bans without effect: failed ban actions, lost firewall rules, banned clients that get through, and jails that stopped reading their log.
 * freeipa-logfile: Warns when the daily ipa-healthcheck run finds a problem on a FreeIPA server, or no longer runs.
 * icinga-director-basket-drift: Warns when Linuxfabrik objects in the Icinga Director differ from the basket of the installed plugins.
@@ -79,6 +80,7 @@ Monitoring Plugins:
 
 Icinga Director:
 
+* Collabora Online Service Set: Also runs collabora-stats, which reports UNKNOWN until the admin console credentials are set on the host.
 * deb-updates, rpm-updates: Check for updates every 8 hours instead of once a day, and alert on a pending security update only after 30 hours.
 * FreeIPA Server Service Set: Also checks the result of ipa-healthcheck and its timer.
 * MariaDB and MySQL Metrics Service Sets: Also check long-running queries, which moved there from the Schemas Service Sets.

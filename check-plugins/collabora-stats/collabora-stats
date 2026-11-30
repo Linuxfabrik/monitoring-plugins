@@ -1,0 +1,505 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8; py-indent-offset: 4 -*-
+#
+# Author:  Linuxfabrik GmbH, Zurich, Switzerland
+# Contact: info (at) linuxfabrik (dot) ch
+#          https://www.linuxfabrik.ch/
+# License: The Unlicense, see LICENSE file.
+
+# https://github.com/Linuxfabrik/monitoring-plugins/blob/main/CONTRIBUTING.md
+
+"""See the check's README for more details."""
+
+import argparse
+import base64
+import re
+import sys
+
+import lib.args
+import lib.base
+import lib.cache
+import lib.db_sqlite
+import lib.human
+import lib.lftest
+import lib.openmetrics
+import lib.time
+import lib.txt
+import lib.url
+from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
+
+# How `lib.url.fetch()` words a connect, TLS handshake or read that ran out of time.
+# A coolwsd that is still waiting for its forkit accepts the connection, but never
+# completes the TLS handshake (seen with CODE 26.04 under a 300 MB cgroup limit).
+TIMEOUT_REGEX = re.compile(r'^URL error "[^"]*timed out|^Timeout after ')
+
+__author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
+__version__ = '2026113001'
+
+DESCRIPTION = """Monitors a Collabora Online server (also CODE) through its metrics endpoint.
+Reports the open documents and their active views, and the memory all Collabora processes
+use against the limit Collabora sets for itself. Alerts when the memory usage exceeds the
+warning or critical threshold, when document processes crashed or were killed by the
+kernel's out-of-memory killer within the last 30 minutes, when documents could not be loaded
+from the storage (WOPI host) or because of low local disk space, or when Collabora cannot
+terminate a resource-consuming document. Requires the admin console credentials."""
+
+DEFAULT_CRIT = None  # % of the memory Collabora allows itself
+DEFAULT_INSECURE = False
+DEFAULT_NO_PROXY = False
+DEFAULT_TIMEOUT = 3
+DEFAULT_URL = 'http://localhost:9980/cool/getMetrics'
+DEFAULT_WARN = '90'  # % of the memory Collabora allows itself
+
+# Cumulative counters since the start of coolwsd, reported as the increase since the last
+# check. Verified against Collabora Online 25.04 and 26.04 (source and CODE containers):
+# - kit_segfault_count: document processes ended by SIGSEGV, SIGBUS or SIGABRT. Collabora
+#   sends SIGABRT itself as the first step of terminating a resource-consuming document.
+# - kit_killed_oom_count: SIGKILL matched to an OOM kill in the cgroup of coolwsd.
+# - kit_killed_count: any other SIGKILL, for example by an admin or by Collabora itself
+#   after a failed document load. A document closed the normal way counts nowhere.
+# - kit_lost_terminated_count: processes coolwsd lost track of and cleaned up.
+# - error_storage_connection: a document download (WOPI GetFile) that failed. A failed
+#   CheckFileInfo or save does not count here.
+# - error_storage_space_low: a document download refused because the local file system
+#   had 5 GB or less and 5% or less left.
+# - coolwsd_tcp_connections_closed_bloated: connections Collabora closed because they kept
+#   too much data buffered. Collabora 25.04 does not report it.
+# `error_bad_request`, `error_bad_argument`, `error_parse_error`, `error_service_unavailable`
+# and `error_unauthorized_request` are left out: they count requests from clients, not the
+# health of the server, and an expired session token or a scanner drives them up.
+EVENT_COUNTERS = {
+    'connections_closed_bloated': 'coolwsd_tcp_connections_closed_bloated',
+    'kit_crashes': 'kit_segfault_count',
+    'kit_kills': 'kit_killed_count',
+    'kit_oom_kills': 'kit_killed_oom_count',
+    'kits_lost': 'kit_lost_terminated_count',
+    'storage_connection_errors': 'error_storage_connection',
+    'storage_space_low_errors': 'error_storage_space_low',
+}
+
+# How long an alerting event keeps the check in WARN, see hold_events(): long enough for
+# the retries of a check every 5 minutes to reach a hard state.
+EVENT_HOLD = 30 * 60
+
+# The events that raise a WARN, with the wording for the message.
+EVENT_PROBLEMS = {
+    'kit_crashes': (
+        'document process crashed or was aborted',
+        'document processes crashed or were aborted',
+    ),
+    'kit_oom_kills': (
+        "document process killed by the kernel's out-of-memory killer",
+        "document processes killed by the kernel's out-of-memory killer",
+    ),
+    'storage_connection_errors': (
+        'document could not be loaded from the storage (WOPI host)',
+        'documents could not be loaded from the storage (WOPI host)',
+    ),
+    'storage_space_low_errors': (
+        'document could not be loaded because of low local disk space',
+        'documents could not be loaded because of low local disk space',
+    ),
+}
+
+
+def parse_args():
+    """Parse command line arguments using argparse."""
+    parser = argparse.ArgumentParser(
+        description=DESCRIPTION,
+        epilog=lib.args.epilog(__file__),
+        formatter_class=lib.args.HelpFormatter,
+    )
+
+    parser.add_argument(
+        '-V',
+        '--version',
+        action='version',
+        version=f'%(prog)s: v{__version__} by {__author__}',
+    )
+
+    parser.add_argument(
+        '--always-ok',
+        help=lib.args.help('--always-ok'),
+        dest='ALWAYS_OK',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
+        '-c',
+        '--critical',
+        help='CRIT threshold for the memory all Collabora processes use, in percent of '
+        'the memory Collabora allows itself (`memproportion` of the RAM or of the cgroup '
+        'limit). '
+        'Supports Nagios ranges. '
+        'Default: %(default)s',
+        dest='CRIT',
+        default=DEFAULT_CRIT,
+    )
+
+    parser.add_argument(
+        '--insecure',
+        help=lib.args.help('--insecure'),
+        dest='INSECURE',
+        action='store_true',
+        default=DEFAULT_INSECURE,
+    )
+
+    parser.add_argument(
+        '--no-perfdata',
+        help=lib.args.help('--no-perfdata'),
+        dest='NO_PERFDATA',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
+        '--no-proxy',
+        help=lib.args.help('--no-proxy'),
+        dest='NO_PROXY',
+        action='store_true',
+        default=DEFAULT_NO_PROXY,
+    )
+
+    parser.add_argument(
+        '-p',
+        '--password',
+        help='Password of the Collabora admin console. Prefer `--password-file`, '
+        'which keeps the password out of the process list.',
+        dest='PASSWORD',
+    )
+
+    parser.add_argument(
+        '--password-file',
+        help=lib.args.help('--password-file'),
+        dest='PASSWORD_FILE',
+    )
+
+    parser.add_argument(
+        '--proxy',
+        help=lib.args.help('--proxy'),
+        dest='PROXY',
+        default=None,
+    )
+
+    parser.add_argument(
+        '--test',
+        help=lib.args.help('--test'),
+        dest='TEST',
+        type=lib.args.csv,
+    )
+
+    parser.add_argument(
+        '--timeout',
+        help=lib.args.help('--timeout') + ' Default: %(default)s (seconds)',
+        dest='TIMEOUT',
+        type=int,
+        default=DEFAULT_TIMEOUT,
+    )
+
+    parser.add_argument(
+        '-u',
+        '--url',
+        help='Collabora Online metrics endpoint. '
+        'Example: `--url=https://collabora.example.com:9980/cool/getMetrics`. '
+        'Default: %(default)s',
+        dest='URL',
+        default=DEFAULT_URL,
+    )
+
+    parser.add_argument(
+        '--username',
+        help='Username of the Collabora admin console (`admin_console.username` in '
+        'coolwsd.xml, or the user given to `coolconfig set-admin-password`). '
+        'Example: `--username=admin`',
+        dest='USERNAME',
+    )
+
+    parser.add_argument(
+        '-w',
+        '--warning',
+        help='WARN threshold for the memory all Collabora processes use, in percent of '
+        'the memory Collabora allows itself (`memproportion` of the RAM or of the cgroup '
+        'limit). '
+        'Supports Nagios ranges. '
+        'Default: %(default)s',
+        dest='WARN',
+        default=DEFAULT_WARN,
+    )
+
+    args, _ = parser.parse_known_args()
+    return args
+
+
+def get_int(samples, name):
+    """Return the value of the metric `name` as an integer, 0 where Collabora does not
+    report it."""
+    return int(lib.openmetrics.get_value(samples, name, default=0))
+
+
+def get_samples(args, url, header):
+    """Read the metrics endpoint, with a hint on the settings Collabora needs for serving
+    it. `url` is the endpoint without credentials, `header` carries them."""
+    if args.TEST is not None:
+        stdout, _, _ = lib.lftest.test(args.TEST)
+        return lib.base.coe(lib.openmetrics.parse(stdout))
+    success, result = lib.openmetrics.fetch(
+        url,
+        header=header,
+        insecure=args.INSECURE,
+        no_proxy=args.NO_PROXY,
+        proxy=args.PROXY,
+        timeout=args.TIMEOUT,
+    )
+    if not success:
+        # A Collabora that does not answer in time has a problem worth fixing, a
+        # refused login or a missing endpoint is a configuration this check cannot read.
+        if TIMEOUT_REGEX.search(result):
+            lib.base.oao(
+                f'Timeout after {args.TIMEOUT}s while fetching '
+                f'{lib.txt.sanitize_sensitive_data(url)}.',
+                STATE_WARN,
+                always_ok=args.ALWAYS_OK,
+            )
+        if result.startswith('HTTP error "401 '):
+            lib.base.oao(
+                'Failed to authenticate. Pass the admin console credentials with'
+                ' `--username` and `--password-file` (`admin_console.username` and'
+                ' `admin_console.password` in coolwsd.xml, or'
+                ' `sudo coolconfig set-admin-password`).',
+                STATE_UNKNOWN,
+            )
+        if result.startswith('HTTP error "400 '):
+            # Verified with CODE 25.04: `admin_console.enable=false` answers every
+            # metrics request with an empty 400. Collabora 26.04 serves the metrics
+            # regardless.
+            lib.base.cu(
+                f'{result}\nOlder Collabora Online releases serve the metrics only'
+                ' with `admin_console.enable` set to true in coolwsd.xml.'
+            )
+        lib.base.cu(result)
+    return result
+
+
+def hold_events(endpoint, events):
+    """
+    Return how many of each alerting event happened within the last `EVENT_HOLD`
+    seconds, adding the increase `events` of this run (`None` without a baseline).
+
+    A crash shows up in exactly one run as an increase. With retries every few seconds,
+    the next run would already be OK again, and the alert would never become a hard state
+    that notifies. Each event is therefore kept in the cache for `EVENT_HOLD` seconds
+    after the last one.
+    """
+    now = lib.time.now()
+    held = {}
+    for key in EVENT_PROBLEMS:
+        cache_key = f'collabora-stats-{endpoint}-{key}'
+        count = int(lib.cache.get(cache_key) or 0)
+        increase = (events or {}).get(key, 0)
+        if increase:
+            count += increase
+            lib.cache.set(cache_key, count, expire=now + EVENT_HOLD)
+        held[key] = count
+    return held
+
+
+def main():
+    """The main function. This is where the magic happens."""
+
+    # parse the command line
+    try:
+        args = parse_args()
+    except SystemExit:
+        sys.exit(STATE_UNKNOWN)
+
+    if args.PASSWORD_FILE:
+        args.PASSWORD = lib.args.load_secret(args.PASSWORD_FILE)
+    if bool(args.USERNAME) != bool(args.PASSWORD):
+        lib.base.cu(
+            'Provide the admin console credentials with --username and --password or'
+            ' --password-file.'
+        )
+
+    # fetch data
+    # Any `user:password@` userinfo in the URL is moved into the Authorization header,
+    # so the credentials never reach the request line, a message or the cache file name.
+    url, header = lib.url.split_basic_auth(args.URL)
+    if args.USERNAME:
+        token = base64.b64encode(lib.txt.to_bytes(f'{args.USERNAME}:{args.PASSWORD}'))
+        header = {'Authorization': f'Basic {lib.txt.to_text(token)}'}
+    samples = get_samples(args, url, header)
+
+    # init some vars
+    msg = ''
+    state = STATE_OK
+    perfdata = ''
+    problems = []
+
+    if lib.openmetrics.get_value(samples, 'global_memory_used_bytes') is None:
+        lib.base.cu(
+            f'{lib.txt.sanitize_sensitive_data(url)} does not serve Collabora Online'
+            ' metrics.'
+        )
+
+    # Collabora computes `global_memory_free_bytes` as an unsigned difference, which turns
+    # into about 18 EB once the processes use more than the limit (seen with CODE 26.04
+    # in a container with a 600 MB cgroup limit). The usage is therefore computed here.
+    mem_available = get_int(samples, 'global_memory_available_bytes')
+    mem_used = get_int(samples, 'global_memory_used_bytes')
+    mem_usage = round(100 * mem_used / mem_available, 1) if mem_available else None
+
+    documents = get_int(samples, 'kit_assigned_count')
+    views = get_int(samples, 'document_active_views_active_count_total')
+    spare = get_int(samples, 'kit_unassigned_count')
+    unterminated = get_int(samples, 'document_resource_consuming_abort_started_count')
+    resource_consuming = get_int(samples, 'document_resource_consuming_count')
+    mem_coolwsd = get_int(samples, 'coolwsd_memory_used_bytes')
+    mem_forkit = get_int(samples, 'forkit_memory_used_bytes')
+    mem_kits = get_int(samples, 'kit_memory_used_total_bytes')
+    tcp_max = get_int(samples, 'global_host_tcp_connections')
+    tcp_used = get_int(samples, 'coolwsd_tcp_connections_used')
+    view_load_ms = get_int(
+        samples, 'document_active_view_load_duration_average_milliseconds'
+    )
+
+    # Increase of the event counters since the last check, per endpoint, so that two
+    # Collabora servers checked from one host never share a baseline. A restart of
+    # coolwsd resets the counters, after which the next run starts over. Under `--test`,
+    # the previous run is taken as all counters at zero, so the fixtures drive the
+    # alerts without depending on run order or leftovers.
+    counters = {
+        key: get_int(samples, metric)
+        for key, metric in EVENT_COUNTERS.items()
+        if lib.openmetrics.get_value(samples, metric) is not None
+    }
+    if args.TEST is None:
+        endpoint = re.sub(r'\W+', '_', url)
+        events = lib.db_sqlite.deltas(
+            f'linuxfabrik-monitoring-plugins-collabora-stats-{endpoint}.db',
+            'collabora',
+            counters,
+        )
+        held = hold_events(endpoint, events)
+    else:
+        events = counters
+        held = {key: events.get(key, 0) for key in EVENT_PROBLEMS}
+
+    # analyze data
+    mem_state = STATE_OK
+    if mem_usage is not None:
+        mem_state = lib.base.get_state(
+            mem_usage, args.WARN, args.CRIT, _operator='range'
+        )
+        state = lib.base.get_worst(state, mem_state)
+
+    for key, (singular, plural) in EVENT_PROBLEMS.items():
+        count = held.get(key, 0)
+        if count:
+            problems.append(
+                f'{count} {singular if count == 1 else plural} within the last'
+                f' {lib.human.seconds2human(EVENT_HOLD)}'
+                f'{lib.base.state2str(STATE_WARN, prefix=" ")}'
+            )
+            state = lib.base.get_worst(state, STATE_WARN)
+
+    if unterminated:
+        problems.append(
+            f'{unterminated} resource-consuming '
+            f'{lib.txt.pluralize("document", unterminated)} could not be terminated'
+            f'{lib.base.state2str(STATE_WARN, prefix=" ")}'
+        )
+        state = lib.base.get_worst(state, STATE_WARN)
+
+    # build the message
+    msg = (
+        f'{documents} open {lib.txt.pluralize("document", documents)}'
+        f', {views} active {lib.txt.pluralize("view", views)}'
+        f', {lib.human.bytes2human(mem_used)}'
+        f' of {lib.human.bytes2human(mem_available)} memory used'
+    )
+    if mem_usage is not None:
+        msg += f' ({mem_usage}%){lib.base.state2str(mem_state, prefix=" ")}'
+    if problems:
+        msg = '. '.join(problems) + '. ' + msg
+    if events is None:
+        msg += '. Waiting for more data on crashes and errors'
+
+    msg += (
+        f'\n\nMemory: coolwsd {lib.human.bytes2human(mem_coolwsd)}'
+        f', forkit {lib.human.bytes2human(mem_forkit)}'
+        f', document processes {lib.human.bytes2human(mem_kits)}'
+        f'\n{spare} spare document {lib.txt.pluralize("process", spare, "es")}'
+        f', {tcp_used} of {lib.human.number2human(tcp_max)} TCP connections'
+    )
+    if resource_consuming:
+        msg += (
+            f'\n{resource_consuming} idle '
+            f'{lib.txt.pluralize("document", resource_consuming)} above the memory or'
+            f' CPU limit of `per_document.cleanup`, to be terminated by Collabora'
+        )
+
+    perfdata += lib.base.get_perfdata('documents', documents, uom=None, _min=0)
+    perfdata += lib.base.get_perfdata(
+        'documents_resource_consuming', resource_consuming, uom=None, _min=0
+    )
+    perfdata += lib.base.get_perfdata(
+        'documents_unterminated', unterminated, uom=None, warn='0', _min=0
+    )
+    perfdata += lib.base.get_perfdata('kits_spare', spare, uom=None, _min=0)
+    perfdata += lib.base.get_perfdata(
+        'memory_available', mem_available, uom='B', _min=0
+    )
+    perfdata += lib.base.get_perfdata('memory_coolwsd', mem_coolwsd, uom='B', _min=0)
+    perfdata += lib.base.get_perfdata('memory_forkit', mem_forkit, uom='B', _min=0)
+    perfdata += lib.base.get_perfdata('memory_kits', mem_kits, uom='B', _min=0)
+    if mem_usage is not None:
+        perfdata += lib.base.get_perfdata(
+            'memory_usage',
+            mem_usage,
+            uom='%',
+            warn=args.WARN,
+            crit=args.CRIT,
+            _min=0,
+            _max=100,
+        )
+    perfdata += lib.base.get_perfdata('memory_used', mem_used, uom='B', _min=0)
+    perfdata += lib.base.get_perfdata(
+        'tcp_connections',
+        tcp_used,
+        uom=None,
+        _min=0,
+        _max=tcp_max or None,
+    )
+    perfdata += lib.base.get_perfdata('views_active', views, uom=None, _min=0)
+
+    # the average load time of the views of the open documents; without an open
+    # document there is nothing to report rather than a time of zero
+    if documents:
+        perfdata += lib.base.get_perfdata(
+            'view_load_time',
+            view_load_ms / 1000,
+            uom='s',
+            _min=0,
+        )
+    if events is not None:
+        for key in sorted(events):
+            perfdata += lib.base.get_perfdata(
+                key,
+                events[key],
+                uom=None,
+                warn='0' if key in EVENT_PROBLEMS else None,
+                _min=0,
+            )
+
+    # over and out
+    lib.base.oao(
+        msg, state, perfdata, always_ok=args.ALWAYS_OK, no_perfdata=args.NO_PERFDATA
+    )
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception:
+        lib.base.cu()
