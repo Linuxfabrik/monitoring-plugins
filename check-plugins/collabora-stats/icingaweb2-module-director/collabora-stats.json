@@ -11,6 +11,9 @@
                 "--insecure": {
                     "set_if": "$collabora_stats_insecure$"
                 },
+                "--lookback": {
+                    "value": "$collabora_stats_lookback$"
+                },
                 "--no-perfdata": {
                     "set_if": "$collabora_stats_no_perfdata$"
                 },
@@ -101,6 +104,11 @@
                     "datafield_id": 12,
                     "is_required": "n",
                     "var_filter": null
+                },
+                {
+                    "datafield_id": 13,
+                    "is_required": "n",
+                    "var_filter": null
                 }
             ],
             "imports": [],
@@ -144,7 +152,7 @@
                 "tpl-service-generic"
             ],
             "max_check_attempts": 5,
-            "notes": "Monitors a Collabora Online server (also CODE) through its metrics endpoint. Reports the open documents and their active views, and the memory all Collabora processes use against the limit Collabora sets for itself. Alerts when the memory usage exceeds the warning or critical threshold, when document processes crashed or were killed by the kernel's out-of-memory killer since the last check, when documents could not be loaded from the storage (WOPI host) or because of low local disk space, or when Collabora cannot terminate a resource-consuming document. Requires the admin console credentials.",
+            "notes": "Monitors a Collabora Online server (also CODE) through its metrics endpoint. Reports the open documents and their active views, and the memory all Collabora processes use against the limit Collabora sets for itself. Alerts when the memory usage exceeds the warning or critical threshold, when document processes crashed or were killed by the kernel's out-of-memory killer, or documents could not be loaded from the storage (WOPI host) or because of low local disk space, within the last `--lookback` seconds, and when Collabora cannot terminate a resource-consuming document. Requires the admin console credentials.",
             "notes_url": "https://linuxfabrik.github.io/monitoring-plugins/check-plugins/collabora-stats/",
             "object_name": "tpl-service-collabora-stats",
             "object_type": "template",
@@ -157,10 +165,12 @@
                 "criticality": "C",
                 "collabora_stats_always_ok": false,
                 "collabora_stats_insecure": false,
+                "collabora_stats_lookback": 600,
                 "collabora_stats_no_perfdata": false,
                 "collabora_stats_no_proxy": false,
                 "collabora_stats_timeout": 3,
                 "collabora_stats_url": "http://localhost:9980/cool/getMetrics",
+                "collabora_stats_username": "admin",
                 "collabora_stats_warning": "90"
             },
             "volatile": null,
@@ -199,6 +209,17 @@
             "uuid": "0443d484-43d2-4684-95c7-b10f9a9149f4"
         },
         "4": {
+            "varname": "collabora_stats_lookback",
+            "caption": "Collabora Stats: Lookback",
+            "description": "Crashes, out-of-memory kills and failed document loads are counted within this window, so that a single one keeps the check in WARN long enough for the retries to reach a hard state. Time window in seconds to look back over, ending at the moment of the run. Only what falls within it is counted, so what is reported is how often something happened lately rather than a total that keeps growing for as long as the source is kept. Example: `--lookback=3600`.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "2b0a3c65-d0df-47e8-94ce-55b2d90f4f10"
+        },
+        "5": {
             "varname": "collabora_stats_no_perfdata",
             "caption": "Collabora Stats: No Perfdata?",
             "description": "Suppress the performance data section from the output. The status message and the exit code are unaffected, so alerting keeps working while trending data is dropped.",
@@ -207,7 +228,7 @@
             "settings": {},
             "uuid": "0c143fc7-298f-437b-af06-8ebc4b17bd8d"
         },
-        "5": {
+        "6": {
             "varname": "collabora_stats_no_proxy",
             "caption": "Collabora Stats: No Proxy?",
             "description": "Do not use a proxy, not even one the environment names. Overrides `--proxy`.",
@@ -216,7 +237,7 @@
             "settings": {},
             "uuid": "c85f1f94-c22a-4a64-82e3-8200ff1c49a4"
         },
-        "6": {
+        "7": {
             "varname": "collabora_stats_password",
             "caption": "Collabora Stats: Password",
             "description": "Password of the Collabora admin console. Prefer `--password-file`, which keeps the password out of the process list.",
@@ -227,10 +248,10 @@
             },
             "uuid": "e8c1514e-a3b0-41e2-bde8-a5290cd2626f"
         },
-        "7": {
+        "8": {
             "varname": "collabora_stats_password_file",
             "caption": "Collabora Stats: Password File",
-            "description": "Path to a file holding the password, read from its first line. Keeps the password out of the process list, where a command-line argument is visible to every user on the host. Takes precedence over `--password`. Keep the file readable only by the monitoring user. Example: `--password-file=/etc/icinga2/secrets/storage`.",
+            "description": "Path to a file holding the admin console password, read from its first line. Keeps the password out of the process list, where a command-line argument is visible to every user on the host. Takes precedence over `--password`. Without this parameter, the plugin reads the default file if it exists, and sends no credentials otherwise. Keep the file readable only by the monitoring user. Default: /var/spool/icinga2/.collabora",
             "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
             "format": null,
             "settings": {
@@ -238,7 +259,7 @@
             },
             "uuid": "cd4f5007-fb7a-4770-b9d4-50cfd7e87b95"
         },
-        "8": {
+        "9": {
             "varname": "collabora_stats_proxy",
             "caption": "Collabora Stats: Proxy",
             "description": "Proxy to reach the target through. The scheme defaults to `http` when omitted. Overrides the proxy the environment names (`http_proxy`, `https_proxy`, `all_proxy`) together with the exceptions it lists in `no_proxy`, and is itself overridden by `--no-proxy`. Without either parameter the environment applies. Credentials belong into the environment variable rather than here, because a command-line argument is visible to every user on the host. Example: `--proxy=http://proxy.example.com:3128`.",
@@ -249,7 +270,7 @@
             },
             "uuid": "15b2cd93-4ee8-4e71-9944-cf5bd03d5ee3"
         },
-        "9": {
+        "10": {
             "varname": "collabora_stats_timeout",
             "caption": "Collabora Stats: Timeout",
             "description": "Network timeout in seconds.",
@@ -260,7 +281,7 @@
             },
             "uuid": "59ef40fd-257c-4c7b-ab3a-f16aa6738039"
         },
-        "10": {
+        "11": {
             "varname": "collabora_stats_url",
             "caption": "Collabora Stats: URL",
             "description": "Collabora Online metrics endpoint. Example: `--url=https://collabora.example.com:9980/cool/getMetrics`.",
@@ -271,10 +292,10 @@
             },
             "uuid": "02aa4265-893d-480d-b742-0e05ca8180ca"
         },
-        "11": {
+        "12": {
             "varname": "collabora_stats_username",
             "caption": "Collabora Stats: Username",
-            "description": "Username of the Collabora admin console (`admin_console.username` in coolwsd.xml, or the user given to `coolconfig set-admin-password`). Example: `--username=admin`.",
+            "description": "Username of the Collabora admin console (`admin_console.username` in coolwsd.xml, or the user given to `coolconfig set-admin-password`).",
             "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
             "format": null,
             "settings": {
@@ -282,7 +303,7 @@
             },
             "uuid": "d7699732-8bff-4dc6-984b-92b0cfc2cd36"
         },
-        "12": {
+        "13": {
             "varname": "collabora_stats_warning",
             "caption": "Collabora Stats: Warning",
             "description": "WARN threshold for the memory all Collabora processes use, in percent of the memory Collabora allows itself (`memproportion` of the RAM or of the cgroup limit). Supports Nagios ranges.",

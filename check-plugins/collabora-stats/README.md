@@ -2,24 +2,24 @@
 
 ## Overview
 
-Monitors a Collabora Online server (also CODE) through its metrics endpoint. Reports the open documents and their active views, and the memory all Collabora processes use against the limit Collabora sets for itself. Alerts when the memory usage exceeds the warning or critical threshold, when document processes crashed or were killed by the kernel's out-of-memory killer since the last check, when documents could not be loaded from the storage (WOPI host) or because of low local disk space, or when Collabora cannot terminate a resource-consuming document. Requires the admin console credentials.
+Monitors a Collabora Online server (also CODE) through its metrics endpoint. Reports the open documents and their active views, and the memory all Collabora processes use against the limit Collabora sets for itself. Alerts when the memory usage exceeds the warning or critical threshold, when document processes crashed or were killed by the kernel's out-of-memory killer, or documents could not be loaded from the storage (WOPI host) or because of low local disk space, within the last `--lookback` seconds, and when Collabora cannot terminate a resource-consuming document. Requires the admin console credentials.
 
 **Important Notes:**
 
-* The metrics endpoint `/cool/getMetrics` requires the credentials of the admin console. Set them in `/etc/coolwsd/coolwsd.xml` (`admin_console.username` and `admin_console.password`), or store a hashed password with `sudo coolconfig set-admin-password --user=admin`, and restart Collabora. Pass the username with `--username` and the password in a file with `--password-file`, which keeps it out of the process list.
-* In the Collabora Online Service Set, the check reports UNKNOWN until `--username` and `--password-file` are set on the host.
+* The metrics endpoint `/cool/getMetrics` requires the credentials of the admin console. Set them in `/etc/coolwsd/coolwsd.xml` (`admin_console.username` and `admin_console.password`), or store a hashed password with `sudo coolconfig set-admin-password --user=admin`, and restart Collabora. Write the password into the first line of `/var/spool/icinga2/.collabora`, owned by the monitoring user and readable only by it; the plugin reads it from there, which keeps it out of the process list. The username defaults to `admin`. Where the monitoring user has another home, for example `/var/lib/nagios` on Debian and Ubuntu, point `--password-file` there.
+* Without the password file, the plugin sends no credentials, and Collabora answers with "Failed to authenticate." (UNKNOWN). This also applies to the check in the Collabora Online Service Set.
 * Older Collabora releases serve the metrics only with `admin_console.enable` set to `true`, current ones regardless of this setting.
 * Collabora logs every authenticated access to the metrics endpoint ("Metrics endpoint has been accessed by source IPAddress"), so a check every minute writes a log line every minute. Set `admin_console.logging.metrics_fetch` to `false` to silence it.
 * Do not switch to `security.enable_metrics_unauthenticated` to save the credentials: the metrics list the file name and WOPI host of every open document, and a reverse proxy that forwards `/cool/` to Collabora publishes them to anyone.
 * The memory limit is the one Collabora uses for itself: `memproportion` (default 80%) of the RAM, or of the cgroup memory limit where one is set. Once the processes use more than that, Collabora closes idle documents that are saved. Collabora counts the shared memory of the `forkit` process in full, so in a container with a tight cgroup limit the usage can exceed 100% while the server runs fine.
-* A crash, an out-of-memory kill or a failed document load keeps the check in WARN for 30 minutes after the last such event, so that the alert outlasts the retries of the monitoring server and reaches a hard state. The perfdata count the events of each run.
+* Crashes, out-of-memory kills and failed document loads are counted within `--lookback` (default: 10 minutes), so that a single one keeps the check in WARN long enough for the retries of the monitoring server to reach a hard state. The perfdata count them within the same window.
 * On the first run and after every restart of Collabora, which resets its counters, the check reports "Waiting for more data on crashes and errors". Memory, documents and stuck documents are evaluated on every run.
 * The output never contains file names, users or WOPI hosts of the open documents.
 
 **Data Collection:**
 
 * Reads the metrics from `--url` (Prometheus text format).
-* Keeps the counters of the previous run in a local SQLite database per `--url`, and recent crashes and errors in the plugin cache.
+* Keeps the counters of the runs within `--lookback` in a local SQLite database per `--url`.
 
 
 ## Fact Sheet
@@ -29,30 +29,31 @@ Monitors a Collabora Online server (also CODE) through its metrics endpoint. Rep
 | Check Plugin Download                 | <https://github.com/Linuxfabrik/monitoring-plugins/tree/main/check-plugins/collabora-stats> |
 | Nagios/Icinga Check Name              | `check_collabora_stats` |
 | Check Interval Recommendation         | Every minute |
-| Can be called without parameters      | No (the admin console credentials are needed) |
+| Can be called without parameters      | Yes (with the password in `/var/spool/icinga2/.collabora`) |
 | Runs on                               | Cross-platform |
 | Compiled for Windows                  | No (runs with Python interpreter) |
 | Requirements                          | Collabora Online or CODE with admin console credentials |
-| Uses State File                       | `$TEMP/linuxfabrik-monitoring-plugins-collabora-stats-<url>.db`, `$TEMP/linuxfabrik-monitoring-plugins-cache.db` |
+| Uses State File                       | `$TEMP/linuxfabrik-monitoring-plugins-collabora-stats-<url>.db` |
 
 
 ## Help
 
 ```text
 usage: collabora-stats [-h] [-V] [--always-ok] [-c CRIT] [--insecure]
-                       [--no-perfdata] [--no-proxy] [-p PASSWORD]
-                       [--password-file PASSWORD_FILE] [--proxy PROXY]
-                       [--timeout TIMEOUT] [-u URL] [--username USERNAME]
-                       [-w WARN]
+                       [--lookback LOOKBACK] [--no-perfdata] [--no-proxy]
+                       [-p PASSWORD] [--password-file PASSWORD_FILE]
+                       [--proxy PROXY] [--timeout TIMEOUT] [-u URL]
+                       [--username USERNAME] [-w WARN]
 
 Monitors a Collabora Online server (also CODE) through its metrics endpoint.
 Reports the open documents and their active views, and the memory all
 Collabora processes use against the limit Collabora sets for itself. Alerts
 when the memory usage exceeds the warning or critical threshold, when document
-processes crashed or were killed by the kernel's out-of-memory killer within
-the last 30 minutes, when documents could not be loaded from the storage (WOPI
-host) or because of low local disk space, or when Collabora cannot terminate a
-resource-consuming document. Requires the admin console credentials.
+processes crashed or were killed by the kernel's out-of-memory killer, or
+documents could not be loaded from the storage (WOPI host) or because of low
+local disk space, within the last `--lookback` seconds, and when Collabora
+cannot terminate a resource-consuming document. Requires the admin console
+credentials.
 
 options:
   -h, --help            show this help message and exit
@@ -64,6 +65,15 @@ options:
                         Supports Nagios ranges. Default: None
   --insecure            This option explicitly allows insecure SSL
                         connections.
+  --lookback LOOKBACK   Crashes, out-of-memory kills and failed document loads
+                        are counted within this window, so that a single one
+                        keeps the check in WARN long enough for the retries to
+                        reach a hard state. Time window in seconds to look
+                        back over, ending at the moment of the run. Only what
+                        falls within it is counted, so what is reported is how
+                        often something happened lately rather than a total
+                        that keeps growing for as long as the source is kept.
+                        Example: `--lookback=3600`. Default: 600 (seconds)
   --no-perfdata         Suppress the performance data section from the output.
                         The status message and the exit code are unaffected,
                         so alerting keeps working while trending data is
@@ -75,13 +85,15 @@ options:
                         `--password-file`, which keeps the password out of the
                         process list.
   --password-file PASSWORD_FILE
-                        Path to a file holding the password, read from its
-                        first line. Keeps the password out of the process
-                        list, where a command-line argument is visible to
-                        every user on the host. Takes precedence over
-                        `--password`. Keep the file readable only by the
-                        monitoring user. Example: `--password-
-                        file=/etc/icinga2/secrets/storage`.
+                        Path to a file holding the admin console password,
+                        read from its first line. Keeps the password out of
+                        the process list, where a command-line argument is
+                        visible to every user on the host. Takes precedence
+                        over `--password`. Without this parameter, the plugin
+                        reads the default file if it exists, and sends no
+                        credentials otherwise. Keep the file readable only by
+                        the monitoring user. Default:
+                        /var/spool/icinga2/.collabora
   --proxy PROXY         Proxy to reach the target through. The scheme defaults
                         to `http` when omitted. Overrides the proxy the
                         environment names (`http_proxy`, `https_proxy`,
@@ -98,8 +110,8 @@ options:
                         `. Default: http://localhost:9980/cool/getMetrics
   --username USERNAME   Username of the Collabora admin console
                         (`admin_console.username` in coolwsd.xml, or the user
-                        given to `coolconfig set-admin-password`). Example:
-                        `--username=admin`
+                        given to `coolconfig set-admin-password`). Default:
+                        admin
   -w, --warning WARN    WARN threshold for the memory all Collabora processes
                         use, in percent of the memory Collabora allows itself
                         (`memproportion` of the RAM or of the cgroup limit).
@@ -113,7 +125,7 @@ https://linuxfabrik.github.io/monitoring-plugins/check-plugins/collabora-stats/
 ## Usage Examples
 
 ```bash
-./collabora-stats --username=admin --password-file=/etc/icinga2/secrets/collabora
+./collabora-stats
 ```
 
 Output:
@@ -128,7 +140,7 @@ Memory: coolwsd 62.1MiB, forkit 478.6MiB, document processes 34.8MiB
 After a document process crashed:
 
 ```text
-1 document process crashed or was aborted within the last 30m [WARNING]. 0 open documents, 0 active views, 544.0MiB of 24.3GiB memory used (2.2%)
+1 document process crashed or was aborted within the last 10m [WARNING]. 0 open documents, 0 active views, 544.0MiB of 24.3GiB memory used (2.2%)
 
 Memory: coolwsd 62.6MiB, forkit 481.5MiB, document processes 0.0B
 4 spare document processes, 1 of 200K TCP connections
@@ -137,12 +149,12 @@ Memory: coolwsd 62.6MiB, forkit 481.5MiB, document processes 0.0B
 
 ## States
 
-* OK if the memory usage is below the thresholds, and no crash, out-of-memory kill or failed document load happened within the last 30 minutes.
+* OK if the memory usage is below the thresholds, and no crash, out-of-memory kill or failed document load happened within `--lookback`.
 * OK with "Waiting for more data on crashes and errors" on the first run and after a restart of Collabora.
 * WARN if the memory all Collabora processes use is >= `--warning` (default: 90%) of the limit Collabora sets for itself.
 * CRIT if the memory usage is >= `--critical` (default: none).
-* WARN for 30 minutes after a document process crashed or was aborted (SIGSEGV, SIGBUS, SIGABRT), or was killed by the kernel's out-of-memory killer.
-* WARN for 30 minutes after a document could not be loaded from the storage (WOPI host), or because the local file system had 5 GB or less and 5% or less left.
+* WARN if within `--lookback` (default: 10 minutes) a document process crashed or was aborted (SIGSEGV, SIGBUS, SIGABRT), or was killed by the kernel's out-of-memory killer.
+* WARN if within `--lookback` a document could not be loaded from the storage (WOPI host), or because the local file system had 5 GB or less and 5% or less left.
 * WARN if Collabora sent a resource-consuming document the signal to terminate, but the document process is still there. Collabora usually finishes it within seconds, so this only reaches a hard state when the process does not go away.
 * WARN if the endpoint does not answer within `--timeout`.
 * UNKNOWN on "Failed to authenticate.", if the endpoint refuses the connection or answers with an error or does not serve Collabora Online metrics, and on invalid command-line arguments.
@@ -153,14 +165,14 @@ Memory: coolwsd 62.6MiB, forkit 481.5MiB, document processes 0.0B
 
 | Name | Type | Description |
 |----|----|----|
-| connections_closed_bloated | Number | Connections Collabora closed since the last check because they kept too much data buffered. Not reported by older Collabora releases. |
+| connections_closed_bloated | Number | Connections Collabora closed within `--lookback` because they kept too much data buffered. Not reported by older Collabora releases. |
 | documents | Number | Open documents (document processes assigned to a document). |
 | documents_resource_consuming | Number | Idle documents above the memory or CPU limit of `per_document.cleanup`, which Collabora is about to terminate. |
 | documents_unterminated | Number | Resource-consuming documents whose process did not end after the signal to terminate. |
-| kit_crashes | Number | Document processes that ended with SIGSEGV, SIGBUS or SIGABRT since the last check. Collabora sends SIGABRT itself as the first step of terminating a resource-consuming document. |
-| kit_kills | Number | Document processes killed with SIGKILL since the last check, other than by the out-of-memory killer, for example by an admin or by Collabora after a failed load. |
-| kit_oom_kills | Number | Document processes killed by the kernel's out-of-memory killer since the last check. |
-| kits_lost | Number | Document processes Collabora lost track of and cleaned up since the last check. |
+| kit_crashes | Number | Document processes that ended with SIGSEGV, SIGBUS or SIGABRT within `--lookback`. Collabora sends SIGABRT itself as the first step of terminating a resource-consuming document. |
+| kit_kills | Number | Document processes killed with SIGKILL within `--lookback`, other than by the out-of-memory killer, for example by an admin or by Collabora after a failed load. |
+| kit_oom_kills | Number | Document processes killed by the kernel's out-of-memory killer within `--lookback`. |
+| kits_lost | Number | Document processes Collabora lost track of and cleaned up within `--lookback`. |
 | kits_spare | Number | Document processes started in advance and waiting for a document (`num_prespawn_children`). |
 | memory_available | Bytes | The memory Collabora allows itself: `memproportion` of the RAM or of the cgroup limit. |
 | memory_coolwsd | Bytes | Memory of the coolwsd process (PSS). |
@@ -168,8 +180,8 @@ Memory: coolwsd 62.6MiB, forkit 481.5MiB, document processes 0.0B
 | memory_kits | Bytes | Memory the document processes changed (private dirty). |
 | memory_usage | Percentage | `memory_used` in percent of `memory_available`. |
 | memory_used | Bytes | Memory of all Collabora processes, as Collabora counts it: `memory_coolwsd` + `memory_forkit` + `memory_kits`. |
-| storage_connection_errors | Number | Document downloads from the storage (WOPI GetFile) that failed since the last check. |
-| storage_space_low_errors | Number | Document downloads refused because of low local disk space since the last check. |
+| storage_connection_errors | Number | Document downloads from the storage (WOPI GetFile) that failed within `--lookback`. |
+| storage_space_low_errors | Number | Document downloads refused because of low local disk space within `--lookback`. |
 | tcp_connections | Number | Open external TCP connections. |
 | view_load_time | Seconds | Average load time of the views of the open documents. Missing when no document is open. |
 | views_active | Number | Active views on all open documents. |
@@ -179,7 +191,7 @@ Memory: coolwsd 62.6MiB, forkit 481.5MiB, document processes 0.0B
 
 ### `Failed to authenticate.`
 
-The endpoint wants the admin console credentials. Set `admin_console.username` and `admin_console.password` in `/etc/coolwsd/coolwsd.xml`, or run `sudo coolconfig set-admin-password --user=admin`, restart Collabora with `sudo systemctl restart coolwsd.service`, and pass the credentials with `--username` and `--password-file`. Collabora refuses every login while username or password are empty.
+The endpoint wants the admin console credentials. Set `admin_console.username` and `admin_console.password` in `/etc/coolwsd/coolwsd.xml`, or run `sudo coolconfig set-admin-password --user=admin`, restart Collabora with `sudo systemctl restart coolwsd.service`, and write the password into the first line of `/var/spool/icinga2/.collabora` (or the file given in `--password-file`), readable by the monitoring user. Pass the username with `--username` if it is not `admin`. Collabora refuses every login while username or password are empty.
 
 ### `HTTP error "400 Bad Request" while fetching http://localhost:9980/cool/getMetrics`
 

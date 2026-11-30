@@ -29,7 +29,7 @@ Every `v*` fixture is the answer of `/cool/getMetrics` of a real CODE container
 
 `not-collabora` is the metrics endpoint of a blocky DNS proxy. Under `--test`, the
 plugin takes the previous run as all counters at zero, so the counters of a fixture are
-the increase since the last check.
+the increase within `--lookback`.
 
 The container tests run the plugin against every release in `IMAGES`: without
 credentials, with a wrong password, and twice with `--password-file`, so a change of the
@@ -125,7 +125,7 @@ TESTS = [
         'params': '',
         'assert-retc': STATE_WARN,
         'assert-regex': r'^2 document processes crashed or were aborted within the last'
-        r' 30m \[WARNING\]\. 0 open documents',
+        r' 10m \[WARNING\]\. 0 open documents',
         'assert-in': ["'kit_crashes'=2;0;;0", "'kit_kills'=1;;;0"],
     },
     {
@@ -135,7 +135,7 @@ TESTS = [
         'assert-retc': STATE_WARN,
         'assert-in': [
             '1 document could not be loaded from the storage (WOPI host) within the'
-            ' last 30m [WARNING]',
+            ' last 10m [WARNING]',
             "'storage_connection_errors'=1;0;;0",
         ],
     },
@@ -146,7 +146,7 @@ TESTS = [
         'assert-retc': STATE_WARN,
         'assert-in': [
             '1 document could not be loaded because of low local disk space within the'
-            ' last 30m [WARNING]',
+            ' last 10m [WARNING]',
             "'storage_space_low_errors'=1;0;;0",
             "'kit_kills'=1;;;0",
         ],
@@ -208,18 +208,18 @@ TESTS = [
         'assert-not-in': ['linuxfabrik'],
     },
     {
-        'id': 'unknown-username-without-password',
-        'test': 'stdout/v26-04-idle,,0',
-        'params': '--username=admin',
-        'assert-retc': STATE_UNKNOWN,
-        'assert-in': ['--username and --password or --password-file'],
-    },
-    {
-        'id': 'unknown-password-without-username',
+        # the default username applies
+        'id': 'ok-password-file-without-username',
         'test': 'stdout/v26-04-idle,,0',
         'params': '--password-file=fixtures/password',
+        'assert-retc': STATE_OK,
+    },
+    {
+        'id': 'unknown-password-with-empty-username',
+        'test': 'stdout/v26-04-idle,,0',
+        'params': "--username='' --password-file=fixtures/password",
         'assert-retc': STATE_UNKNOWN,
-        'assert-in': ['--username and --password or --password-file'],
+        'assert-in': ['Provide the admin console username with --username.'],
     },
     {
         'id': 'unknown-password-file-empty',
@@ -234,6 +234,20 @@ TESTS = [
         'params': '--username=admin --password-file=fixtures/does-not-exist',
         'assert-retc': STATE_UNKNOWN,
         'assert-in': ['Cannot read the file given in --password-file'],
+    },
+    {
+        'id': 'unknown-lookback-zero',
+        'test': 'stdout/v26-04-idle,,0',
+        'params': '--lookback=0',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['--lookback must be at least 1 second.'],
+    },
+    {
+        'id': 'warn-lookback-names-the-window',
+        'test': 'stdout/v26-04-kits-crashed-and-killed,,0',
+        'params': '--lookback=3600',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['within the last 1h [WARNING]'],
     },
     {
         'id': 'unknown-invalid-warning',

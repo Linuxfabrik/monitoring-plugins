@@ -80,7 +80,7 @@ Monitoring Plugins:
 
 Icinga Director:
 
-* Collabora Online Service Set: Also runs collabora-stats, which reports UNKNOWN until the admin console credentials are set on the host.
+* Collabora Online Service Set: Also runs collabora-stats, which needs the admin console password in `/var/spool/icinga2/.collabora`.
 * deb-updates, rpm-updates: Check for updates every 8 hours instead of once a day, and alert on a pending security update only after 30 hours.
 * FreeIPA Server Service Set: Also checks the result of ipa-healthcheck and its timer.
 * MariaDB and MySQL Metrics Service Sets: Also check long-running queries, which moved there from the Schemas Service Sets.
