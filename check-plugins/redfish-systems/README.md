@@ -16,7 +16,7 @@ Checks the overall system health reported by a Redfish-compatible server via the
 **Data Collection:**
 
 * Queries `/redfish/v1/Systems` to enumerate system members
-* For each member, reads the identification, compute summary and rolled-up health status
+* For each member, reads the identification, compute summary and rolled-up health status, and the causes the system gives for its health in `Status.Conditions`
 * Reads each collection in a single request via the Redfish `$expand` query where the controller supports it, otherwise falls back to one request per member
 * Uses HTTP Basic authentication if `--username` and `--password` are provided
 * Skips systems in "Absent" or "Disabled" state. Every other state is evaluated, including standby and offline ones and a missing state
@@ -142,6 +142,18 @@ Member: Contoso 3500, HostName: web483, Processors: 2x Multi-Core Intel(R) Xeon(
 ## Perfdata / Metrics
 
 There is no perfdata.
+
+
+## Troubleshooting
+
+### System is WARNING or CRITICAL without a cause
+
+`No cause given, see the BMC event log.`
+
+The controller rates the system as a whole and reports no reason with it. The health rolls up storage, memory, processors, network, fans, power and temperatures.
+
+1. Look at the health summary and the event log of the BMC (HPE: iLO Overview and Integrated Management Log, Dell: iDRAC Lifecycle Log).
+2. Or run the matching check: [redfish-storage](https://linuxfabrik.github.io/monitoring-plugins/check-plugins/redfish-storage/), [redfish-memory](https://linuxfabrik.github.io/monitoring-plugins/check-plugins/redfish-memory/), [redfish-processors](https://linuxfabrik.github.io/monitoring-plugins/check-plugins/redfish-processors/), [redfish-ethernetinterfaces](https://linuxfabrik.github.io/monitoring-plugins/check-plugins/redfish-ethernetinterfaces/), [redfish-sensors](https://linuxfabrik.github.io/monitoring-plugins/check-plugins/redfish-sensors/), [redfish-logservices](https://linuxfabrik.github.io/monitoring-plugins/check-plugins/redfish-logservices/).
 
 
 ## For Maintainers

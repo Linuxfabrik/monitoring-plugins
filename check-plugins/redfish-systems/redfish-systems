@@ -22,7 +22,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102301'
+__version__ = '2026120101'
 
 DESCRIPTION = """Checks the overall system health reported by a Redfish-compatible server via the
 Redfish API. Reports every system member with its identification (manufacturer, model,
@@ -39,6 +39,7 @@ DEFAULT_NO_PROXY = False
 DEFAULT_RETRIES = 3  # extra attempts on a failed Redfish request
 DEFAULT_TIMEOUT = 8
 DEFAULT_VERBOSE = False
+SYSTEM_HEALTH_HINT = 'No cause given, see the BMC event log.'
 
 
 def parse_args():
@@ -306,7 +307,26 @@ def main():
         msg += f'LED: {systems["IndicatorLED"]}, ' if systems['IndicatorLED'] else ''
         msg += f'SKU: {systems["SKU"]}, ' if systems['SKU'] else ''
         msg += f'SerNo: {systems["SerialNumber"]}, ' if systems['SerialNumber'] else ''
+        if systems_state != STATE_OK:
+            if systems['Status_Health']:
+                msg += f'Health: {systems["Status_Health"]}, '
+            if systems['Status_HealthRollup'] not in (
+                '',
+                None,
+                systems['Status_Health'],
+            ):
+                msg += f'HealthRollup: {systems["Status_HealthRollup"]}, '
         msg = msg[:-2] + lib.base.state2str(systems_state, prefix=' ')
+        # the reasons the controller gives for the health, if any
+        for condition in systems['Status_Conditions']:
+            msg += f'\n* {condition["Message"]}' + lib.base.state2str(
+                lib.redfish.SEVERITY_TO_STATE.get(
+                    condition['Severity'].lower(), STATE_OK
+                ),
+                prefix=' ',
+            )
+        if systems_state != STATE_OK and not systems['Status_Conditions']:
+            msg += f'\n{SYSTEM_HEALTH_HINT}'
         msg += '\n\n'
 
     # --inventory: emit the collected components as JSON and exit before

@@ -46,6 +46,41 @@ TESTS = [
         'assert-in': ['[CRITICAL]'],
     },
     {
+        # Without Status.Conditions the member line names the health, and a hint
+        # says where to look for the cause.
+        'id': 'crit-hardware-fault-names-health',
+        'test': 'stdout/hardware-fault,,0',
+        'params': COMMON,
+        'assert-retc': STATE_CRIT,
+        'assert-regex': (
+            r'SerNo: 437XR1138R2, Health: Critical \[CRITICAL\]\n'
+            r'No cause given, see the BMC event log\.\n'
+        ),
+    },
+    {
+        # Status.Conditions gives the cause, so each condition is listed with its
+        # severity and the hint is left out. The line break the controller put
+        # into a message does not reach the output.
+        'id': 'crit-hardware-fault-lists-conditions',
+        'test': 'stdout/hardware-fault-with-conditions,,0',
+        'params': COMMON,
+        'assert-retc': STATE_CRIT,
+        'assert-in': [
+            'Health: Critical [CRITICAL]\n'
+            '* Fault detected on drive 2 in disk drive bay 1. [CRITICAL]\n'
+            '* Memory module DIMM 3 reports correctable errors. [WARNING]\n',
+        ],
+        'assert-not-in': ['BMC event log'],
+    },
+    {
+        # A healthy system does not print its health.
+        'id': 'ok-healthy-server-health-not-printed',
+        'test': 'stdout/healthy-server,,0',
+        'params': COMMON,
+        'assert-retc': STATE_OK,
+        'assert-not-in': ['Health:', 'BMC event log'],
+    },
+    {
         # --inventory emits the parsed components as JSON (one object keyed by
         # component type) and exits OK, so several Redfish checks can be merged
         # with `jq --slurp`.
