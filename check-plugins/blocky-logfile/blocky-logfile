@@ -30,7 +30,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026112401'
+__version__ = '2026120101'
 
 DESCRIPTION = """Scans the log of the blocky DNS proxy and ad-blocker for the events an
 administrator has to act on: a start that failed, deprecated configuration options, list
@@ -691,6 +691,10 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    if args.LOOKBACK < 1:
+        lib.base.cu('--lookback must be at least 1 second.')
+
     # The hidden --config-root points the unit tests at a fixture tree. This check
     # runs as root, so only a tree inside its own unit-test/ directory counts.
     if args.CONFIG_ROOT:
