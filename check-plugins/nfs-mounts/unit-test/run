@@ -270,13 +270,27 @@ TESTS = [
         'params': '',
         'assert-retc': STATE_WARN,
         'assert-in': [
-            '2 of 3 NFS mounts kept requests waiting since the last check:',
+            '2 of 3 NFS mounts kept requests waiting in the last 10m:',
             '/mnt/data (nfs1.example.com:/export/data): 1 request sent again',
             '/mnt/backup (nfs2.example.com:/export/backup): 7 requests sent again',
             "'nfs_mounts_retrans'=8;0;;0",
             '`sudo dmesg --ctime` shows when it was "not responding"',
         ],
         'assert-not-in': ['/mnt/home (', 'not usable'],
+    },
+    {
+        'id': 'warn-lookback-names-the-window',
+        'test': 'stdout/rpc-retransmits-since-last-check,,0',
+        'params': '--lookback=3600',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['2 of 3 NFS mounts kept requests waiting in the last 1h:'],
+    },
+    {
+        'id': 'unknown-lookback-zero',
+        'test': 'stdout/rpc-retransmits-since-last-check,,0',
+        'params': '--lookback=0',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['--lookback must be at least 1 second.'],
     },
     {
         'id': 'ok-retrans-severity-ok',

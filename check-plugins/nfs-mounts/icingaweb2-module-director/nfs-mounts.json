@@ -21,6 +21,9 @@
                 "--lengthy": {
                     "set_if": "$nfs_mounts_lengthy$"
                 },
+                "--lookback": {
+                    "value": "$nfs_mounts_lookback$"
+                },
                 "--match": {
                     "value": "$nfs_mounts_match$",
                     "repeat_key": true
@@ -103,6 +106,11 @@
                     "datafield_id": 12,
                     "is_required": "n",
                     "var_filter": null
+                },
+                {
+                    "datafield_id": 13,
+                    "is_required": "n",
+                    "var_filter": null
                 }
             ],
             "imports": [],
@@ -146,7 +154,7 @@
                 "tpl-service-generic"
             ],
             "max_check_attempts": 5,
-            "notes": "Checks that every mounted NFS filesystem still answers, by asking each one for its filesystem statistics and giving it a deadline. Two failures are invisible to the disk usage, inode and read-only checks, because those only look at local block devices: a stale file handle, where the mount stays \"active\" while every access returns an error, and a mount whose server no longer answers, where an access blocks instead of failing. The blocking one is the more damaging of the two, because a waiting process only gets out of that wait by being killed and every further access piles up behind it. The check itself never blocks. Each mount is asked in a process of its own, all of them at the same time, and a process that misses the deadline is killed, so the runtime stays within --timeout no matter how many mounts are unreachable. Reading the list of mounts is safe on its own, so a host whose server is gone still reports which mounts are affected. No elevated privileges are needed: asking for filesystem statistics works even on an export the user is not allowed to enter. Between two checks, the kernel's RPC counters tell whether the server left a request unanswered long enough for the client to send it again, which catches an outage that was over by the time the check asked. Supports filtering mount points by regular expression via --match and --ignore, and extended reporting via --lengthy. Alerts when a mount reports a stale file handle, misses the deadline, answers with an error, or had to retransmit requests since the last check.",
+            "notes": "Checks that every mounted NFS filesystem still answers, by asking each one for its filesystem statistics and giving it a deadline. Two failures are invisible to the disk usage, inode and read-only checks, because those only look at local block devices: a stale file handle, where the mount stays \"active\" while every access returns an error, and a mount whose server no longer answers, where an access blocks instead of failing. The blocking one is the more damaging of the two, because a waiting process only gets out of that wait by being killed and every further access piles up behind it. The check itself never blocks. Each mount is asked in a process of its own, all of them at the same time, and a process that misses the deadline is killed, so the runtime stays within --timeout no matter how many mounts are unreachable. Reading the list of mounts is safe on its own, so a host whose server is gone still reports which mounts are affected. No elevated privileges are needed: asking for filesystem statistics works even on an export the user is not allowed to enter. The kernel's RPC counters tell whether the server left a request unanswered long enough for the client to send it again, which catches an outage that was over by the time the check asked. Such retransmissions are counted within --lookback, so a short outage keeps the check in its state long enough to reach a notification. Supports filtering mount points by regular expression via --match and --ignore, and extended reporting via --lengthy. Alerts when a mount reports a stale file handle, misses the deadline, answers with an error, or had to retransmit requests within --lookback.",
             "notes_url": "https://linuxfabrik.github.io/monitoring-plugins/check-plugins/nfs-mounts/",
             "object_name": "tpl-service-nfs-mounts",
             "object_type": "template",
@@ -163,6 +171,7 @@
                 "nfs_mounts_hung_severity": "crit",
                 "nfs_mounts_ignore": [],
                 "nfs_mounts_lengthy": true,
+                "nfs_mounts_lookback": 600,
                 "nfs_mounts_match": [],
                 "nfs_mounts_no_match_severity": "ok",
                 "nfs_mounts_no_perfdata": false,
@@ -398,6 +407,17 @@
             "uuid": "26a28f66-2793-4009-ab28-c6b79f3d838f"
         },
         "7": {
+            "varname": "nfs_mounts_lookback",
+            "caption": "Nfs Mounts: Lookback",
+            "description": "Requests a mount had to send again are counted within this window. Time window in seconds to look back over, ending at the moment of the run. Only what falls within it is counted, so what is reported is how often something happened lately rather than a total that keeps growing for as long as the source is kept. Example: `--lookback=3600`.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "fe9b7abd-31e1-4f05-8ec3-5ddf65493a48"
+        },
+        "8": {
             "varname": "nfs_mounts_match",
             "caption": "Nfs Mounts: Match",
             "description": "Filter by this Python regular expression. Case-sensitive by default; use `(?i)` for case-insensitive matching. Can be specified multiple times. If both `--match` and `--ignore` are given, an item must match `--match` AND not match `--ignore` to be reported (include first, exclude second). Examples: `(?i)example` to match \"example\" regardless of case. `^(?!.*example).*$` to match any string except \"example\" (negative lookahead).",
@@ -408,7 +428,7 @@
             },
             "uuid": "bbe0257e-49a7-49ce-a2a0-9b8474c784df"
         },
-        "8": {
+        "9": {
             "varname": "nfs_mounts_no_match_severity",
             "caption": "Nfs Mounts: No Match Severity",
             "description": "State to report when no item matches the filters and nothing is checked.",
@@ -421,7 +441,7 @@
             },
             "uuid": "99f2c108-fa5a-40e7-b742-f56553d71d8d"
         },
-        "9": {
+        "10": {
             "varname": "nfs_mounts_no_perfdata",
             "caption": "Nfs Mounts: No Perfdata?",
             "description": "Suppress the performance data section from the output. The status message and the exit code are unaffected, so alerting keeps working while trending data is dropped.",
@@ -430,10 +450,10 @@
             "settings": {},
             "uuid": "9577d013-d67c-4322-9728-8ff977badcd6"
         },
-        "10": {
+        "11": {
             "varname": "nfs_mounts_retrans_severity",
             "caption": "Nfs Mounts: Retrans Severity",
-            "description": "State to report for a mount whose client had to send requests again since the last check, because the server left them unanswered for the mount's `timeo` (60 s by default over TCP).",
+            "description": "State to report for a mount whose client had to send requests again within --lookback, because the server left them unanswered for the mount's `timeo` (60 s by default over TCP).",
             "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeDatalist",
             "format": null,
             "settings": {
@@ -443,7 +463,7 @@
             },
             "uuid": "690907e5-8912-450e-a4ad-fb1321726807"
         },
-        "11": {
+        "12": {
             "varname": "nfs_mounts_stale_severity",
             "caption": "Nfs Mounts: Stale Severity",
             "description": "State to report for a mount that answers with a stale file handle. The export it points at is gone, and the mount does not recover on its own.",
@@ -456,7 +476,7 @@
             },
             "uuid": "9f5a3b50-6fca-4045-8187-1660f7853c2b"
         },
-        "12": {
+        "13": {
             "varname": "nfs_mounts_timeout",
             "caption": "Nfs Mounts: Timeout",
             "description": "Network timeout in seconds. Every mount is asked at the same time and they share one deadline, so this is the runtime of the whole check and not a budget per mount.",
