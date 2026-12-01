@@ -3,7 +3,7 @@
 
 ## Overview
 
-Monitors PHP-FPM pool performance via the pool status page. Reports pool saturation (percentage of busy workers), new slow requests since the previous check, the request rate, process counts, and per-process request details for every pool. Multiple pools on the same host can be checked in one run by passing `--url` several times; each URL is treated as an independent pool, and the overall plugin state is the worst of all pools. Basic authentication can be embedded in the URL as `http://user:password@host/pool-status`.
+Monitors PHP-FPM pool performance via the pool status page. Reports pool saturation (percentage of busy workers), new slow requests since the previous check, the request rate, process counts, and per-process request details for every pool. Multiple pools on the same host can be checked in one run by passing `--url` several times; each URL is treated as an independent pool, and the overall plugin state is the worst of all pools. For basic authentication, the user name goes into the URL (`http://monitor@host/path`) and the password into the file given by `--password-file`, which keeps it out of the configuration and the process list; a password in the URL is used as well.
 
 For static pools, alerts when pool saturation (active processes / total processes) exceeds the warning/critical thresholds. For dynamic and ondemand pools `total processes` is the live worker count rather than `pm.max_children`, so the active/total ratio reads 100% as soon as every currently spawned worker is busy even though FPM still has room to scale up. Saturation thresholds do not apply in that mode; the plugin alerts CRIT when `listen queue` is non-zero (requests are actually queueing). Also alerts when new slow requests appear since the last check, and with a configurable severity if a pool is unreachable. Supports extended reporting via `--lengthy`.
 
@@ -115,7 +115,8 @@ The overall state is the worst of all pools. Perfdata labels are prefixed with t
 ```text
 usage: php-fpm-status [-h] [-V] [--always-ok] [-c CRIT]
                       [--critical-slowreq CRIT_SLOW_REQUESTS] [--insecure]
-                      [--lengthy] [--no-perfdata] [--no-proxy] [--proxy PROXY]
+                      [--lengthy] [--no-perfdata] [--no-proxy]
+                      [--password-file PASSWORD_FILE] [--proxy PROXY]
                       [--severity {warn,crit}] [--test TEST]
                       [--timeout TIMEOUT] [-u URL] [-w WARN]
                       [--warning-slowreq WARN_SLOW_REQUESTS]
@@ -125,16 +126,19 @@ saturation (percentage of busy workers), new slow requests since the previous
 check, the request rate, process counts, and per-process request details for
 every pool. Multiple pools on the same host can be checked in one run by
 passing `--url` several times; each URL is treated as an independent pool, and
-the overall plugin state is the worst of all pools. Basic authentication can
-be embedded in the URL as `http://user:pass@host/path`. For static pools,
-alerts when pool saturation exceeds the warning/critical thresholds. For
-dynamic and ondemand pools `total processes` is the live worker count rather
-than `pm.max_children`, so the active/total ratio reads 100% as soon as every
-currently spawned worker is busy even though FPM still has room to scale up.
-Saturation thresholds do not apply in that mode; the plugin alerts CRIT when
-`listen queue` is non-zero (requests are actually queueing). Also alerts when
-new slow requests appear since the last check. Alerts with a configurable
-severity if a pool is unreachable. Supports extended reporting via --lengthy.
+the overall plugin state is the worst of all pools. For basic authentication,
+the user name goes into the URL (`http://monitor@host/path`) and the password
+into the file given by --password-file, which keeps it out of the
+configuration and the process list; a password in the URL is used as well. For
+static pools, alerts when pool saturation exceeds the warning/critical
+thresholds. For dynamic and ondemand pools `total processes` is the live
+worker count rather than `pm.max_children`, so the active/total ratio reads
+100% as soon as every currently spawned worker is busy even though FPM still
+has room to scale up. Saturation thresholds do not apply in that mode; the
+plugin alerts CRIT when `listen queue` is non-zero (requests are actually
+queueing). Also alerts when new slow requests appear since the last check.
+Alerts with a configurable severity if a pool is unreachable. Supports
+extended reporting via --lengthy.
 
 options:
   -h, --help            show this help message and exit
@@ -158,6 +162,15 @@ options:
                         dropped.
   --no-proxy            Do not use a proxy, not even one the environment
                         names. Overrides `--proxy`.
+  --password-file PASSWORD_FILE
+                        Path to a file holding the basic auth password, read
+                        from its first line, for every `--url` that names the
+                        user but no password. Keeps the password out of the
+                        process list, where a command-line argument is visible
+                        to every user on the host. Without this parameter, the
+                        plugin reads the default file if it exists. Keep the
+                        file readable only by the monitoring user. Default:
+                        /var/spool/icinga2/.php-fpm
   --proxy PROXY         Proxy to reach the target through. The scheme defaults
                         to `http` when omitted. Overrides the proxy the
                         environment names (`http_proxy`, `https_proxy`,
@@ -178,11 +191,12 @@ options:
   --timeout TIMEOUT     Network timeout in seconds. Default: 3 (seconds)
   -u, --url URL         PHP-FPM status page URL. Can be specified multiple
                         times to check several pools on the same host; each
-                        URL is treated as an independent pool. Basic
-                        authentication may be embedded in the URL as
-                        `http://user:password@host/pool-status`; the
-                        credentials are stripped from the request URL and sent
-                        via the `Authorization` header. Default:
+                        URL is treated as an independent pool. For basic
+                        authentication, put the user name into the URL and the
+                        password into `--password-file`, or both into the URL;
+                        the credentials are stripped from the request URL and
+                        sent via the `Authorization` header. Example:
+                        `--url=http://monitor@localhost/fpm-status`. Default:
                         http://localhost/fpm-status
   -w, --warning WARN    WARN threshold for pool saturation (active processes /
                         total processes), in percent. Applies to static pools
@@ -215,10 +229,10 @@ Two pools on the same host:
     --url=http://localhost/wordpress-fpm-status
 ```
 
-Basic auth on a protected status page:
+Basic auth on a protected status page, with the password in `/var/spool/icinga2/.php-fpm`:
 
 ```bash
-./php-fpm-status --url='http://monitor:s3cret@localhost/fpm-status'
+./php-fpm-status --url='http://monitor@localhost/fpm-status'
 ```
 
 Extended output (all columns, both tables):
@@ -366,7 +380,7 @@ If a `--url` cannot be reached, the plugin reports that single pool with the sta
 1. **Web server misroute.** The web server location for the status URL points to the wrong FPM socket. Confirm `fastcgi_pass` / `ProxyPass` maps `/<pool>-fpm-status` to `/run/php-fpm/<pool>.sock`, not to the default `www.sock`.
 2. **Pool not running.** The pool config exists but the FPM master never started it (typo in the pool header, permission error on the socket directory, PHP extension error). Check `journalctl -u php-fpm` (RHEL) / `journalctl -u php<ver>-fpm` (Debian) and the pool's `error_log`.
 3. **ACL on the status URL.** Many deployments restrict the status URL to `127.0.0.1`/`::1`. The monitoring plugin must run on the same host, or the ACL must be extended to allow the monitoring host.
-4. **Basic auth.** If the status URL is behind HTTP basic auth, embed the credentials in the URL: `--url='http://monitor:linuxfabrik@localhost/fpm-status'`.
+4. **Basic auth.** If the status URL is behind HTTP basic auth, put the user name into the URL (`--url='http://monitor@localhost/fpm-status'`) and the password into `/var/spool/icinga2/.php-fpm` or the file given by `--password-file`, readable only by the monitoring user.
 
 ### First run reports "baseline captured"
 

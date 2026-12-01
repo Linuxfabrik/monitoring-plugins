@@ -8,9 +8,15 @@
 
 # https://github.com/Linuxfabrik/monitoring-plugins/blob/main/CONTRIBUTING.md
 
+import base64
+import http.server
 import importlib.machinery
 import importlib.util
+import os
+import subprocess
 import sys
+import tempfile
+import threading
 import unittest
 
 sys.path.insert(0, '..')
@@ -19,7 +25,9 @@ import lib.base
 import lib.lftest
 import lib.shell
 import lib.url
-from lib.globals import STATE_CRIT, STATE_OK, STATE_WARN
+from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
+
+HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def _load_plugin_module():
@@ -345,6 +353,106 @@ class TestCheck(unittest.TestCase):
         self.assertIsNone(rate)
         self.assertIsNone(slow)
         self.assertTrue(baseline)
+
+
+class BasicAuthServer:
+    """A status page on 127.0.0.1 that answers only the user `monitor` with the password
+    in `fixtures/password`, and 401 to anything else. Used as a context manager, it
+    yields its port."""
+
+    def __init__(self, body):
+        expected = base64.b64encode(b'monitor:linuxfabrik').decode()
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.headers.get('Authorization') == f'Basic {expected}':
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                self.send_response(401)
+                self.send_header('WWW-Authenticate', 'Basic realm="stats"')
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        self.server = http.server.HTTPServer(('127.0.0.1', 0), Handler)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+
+    def __enter__(self):
+        self.thread.start()
+        return self.server.server_address[1]
+
+    def __exit__(self, *exc):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def run_plugin(check, *params, tmpdir=None):
+    env = dict(os.environ)
+    if tmpdir:
+        # a state database of its own, so an earlier run cannot make up the rates
+        env['TMPDIR'] = tmpdir
+    result = subprocess.run(  # nosec B603 - argv list, no shell
+        [check, '--no-proxy', *params],
+        cwd=HERE,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return result.returncode, result.stdout + result.stderr
+
+
+class TestPasswordFile(unittest.TestCase):
+    """The user name in `--url`, the password from `--password-file`."""
+
+    def setUp(self):
+        path = os.path.join(HERE, 'stdout', 'ubi9-php80-pool-healthy')
+        with open(path, 'rb') as handle:
+            self.body = handle.read()
+
+    def _run(self, *params):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            return run_plugin('../php-fpm-status', *params, tmpdir=tmpdir)
+
+    def test_ok_user_in_the_url_and_the_password_from_the_file(self):
+        with BasicAuthServer(self.body) as port:
+            retc, output = self._run(
+                f'--url=http://monitor@127.0.0.1:{port}/fpm-status',
+                '--password-file=fixtures/password',
+            )
+        self.assertEqual(retc, STATE_OK, output)
+        self.assertNotIn('unreachable', output)
+        self.assertNotIn('linuxfabrik', output)
+
+    def test_ok_both_in_the_url(self):
+        with BasicAuthServer(self.body) as port:
+            retc, output = self._run(
+                f'--url=http://monitor:linuxfabrik@127.0.0.1:{port}/fpm-status'
+            )
+        self.assertEqual(retc, STATE_OK, output)
+
+    def test_warn_wrong_password_names_the_file(self):
+        with BasicAuthServer(self.body) as port:
+            retc, output = self._run(
+                f'--url=http://monitor@127.0.0.1:{port}/fpm-status',
+                '--password-file=fixtures/password-wrong',
+            )
+        self.assertEqual(retc, STATE_WARN, output)
+        self.assertIn('failed to authenticate', output)
+        self.assertIn('`fixtures/password-wrong`', output)
+        self.assertNotIn('not-the-password', output)
+
+    def test_unknown_unreadable_file(self):
+        retc, output = run_plugin(
+            '../php-fpm-status',
+            '--url=http://monitor@127.0.0.1:9/fpm-status',
+            '--password-file=fixtures/there-is-no-such-file',
+        )
+        self.assertEqual(retc, STATE_UNKNOWN, output)
+        self.assertIn('Cannot read the file given in --password-file', output)
 
 
 lib.lftest.attach_tests(TestCheck, TESTS)

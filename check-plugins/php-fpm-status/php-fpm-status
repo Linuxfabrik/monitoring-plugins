@@ -12,6 +12,7 @@
 
 import argparse
 import json
+import os
 import re
 import sys
 import urllib.parse
@@ -27,14 +28,17 @@ import lib.url
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102501'
+__version__ = '2026120101'
 
 DESCRIPTION = """Monitors PHP-FPM pool performance via the pool status page. Reports pool
 saturation (percentage of busy workers), new slow requests since the previous check, the
 request rate, process counts, and per-process request details for every pool. Multiple
 pools on the same host can be checked in one run by passing `--url` several times; each
 URL is treated as an independent pool, and the overall plugin state is the worst of all
-pools. Basic authentication can be embedded in the URL as `http://user:pass@host/path`.
+pools. For basic authentication, the user name goes into the URL
+(`http://monitor@host/path`) and the password into the file given by --password-file,
+which keeps it out of the configuration and the process list; a password in the URL is
+used as well.
 For static pools, alerts when pool saturation exceeds the warning/critical thresholds.
 For dynamic and ondemand pools `total processes` is the live worker count rather than
 `pm.max_children`, so the active/total ratio reads 100% as soon as every currently
@@ -49,6 +53,8 @@ DEFAULT_CRIT_SLOW_REQUESTS = 100
 DEFAULT_INSECURE = False
 DEFAULT_LENGTHY = False
 DEFAULT_NO_PROXY = False
+# A path, which bandit mistakes for a hardcoded password (B105).
+DEFAULT_PASSWORD_FILE = '/var/spool/icinga2/.php-fpm'  # nosec B105
 DEFAULT_SEVERITY = 'warn'
 DEFAULT_TIMEOUT = 3
 DEFAULT_URL = 'http://localhost/fpm-status'
@@ -137,6 +143,18 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--password-file',
+        help='Path to a file holding the basic auth password, read from its first line, '
+        'for every `--url` that names the user but no password. Keeps the password out '
+        'of the process list, where a command-line argument is visible to every user '
+        'on the host. Without this parameter, the plugin reads the default file if it '
+        'exists. Keep the file readable only by the monitoring user. '
+        f'Default: {DEFAULT_PASSWORD_FILE}',
+        dest='PASSWORD_FILE',
+        default=None,
+    )
+
+    parser.add_argument(
         '--proxy',
         help=lib.args.help('--proxy'),
         dest='PROXY',
@@ -178,9 +196,10 @@ def parse_args():
         help='PHP-FPM status page URL. '
         'Can be specified multiple times to check several pools on the same host; '
         'each URL is treated as an independent pool. '
-        'Basic authentication may be embedded in the URL as '
-        '`http://user:password@host/pool-status`; the credentials are stripped '
+        'For basic authentication, put the user name into the URL and the password '
+        'into `--password-file`, or both into the URL; the credentials are stripped '
         'from the request URL and sent via the `Authorization` header. '
+        'Example: `--url=http://monitor@localhost/fpm-status`. '
         f'Default: {DEFAULT_URL}',
         dest='URL',
         action='append',
@@ -231,20 +250,20 @@ def build_fpm_url(url):
     return urllib.parse.urlunparse(parsed._replace(query='&'.join(query_parts)))
 
 
-def fetch_pool_raw(url, args, test_spec):
+def fetch_pool_raw(url, args, test_spec, password=None):
     """Return ``(ok, raw_json_or_error)`` for one pool.
 
-    Handles basic-auth extraction and the ``?json&full`` query. In test mode,
-    reads the fixture files from ``test_spec`` instead of touching the
-    network.
+    Handles basic-auth extraction, with ``password`` for a URL that names the user
+    only, and the ``?json&full`` query. In test mode, reads the fixture files from
+    ``test_spec`` instead of touching the network.
     """
     if test_spec is not None:
         stdout, _, _ = lib.lftest.test(lib.args.csv(test_spec))
         return True, stdout
 
-    auth_url, headers = lib.url.split_basic_auth(url)
+    auth_url, headers = lib.url.split_basic_auth(url, password=password)
     full_url = build_fpm_url(auth_url)
-    return lib.url.fetch(
+    success, result = lib.url.fetch(
         full_url,
         header=headers,
         insecure=args.INSECURE,
@@ -252,6 +271,14 @@ def fetch_pool_raw(url, args, test_spec):
         proxy=args.PROXY,
         timeout=args.TIMEOUT,
     )
+    if not success and result.startswith('HTTP error "401 '):
+        result = (
+            'failed to authenticate, put the user name into --url, in front of the '
+            'host name and separated from it by an `@`, and the password into '
+            f'`{args.PASSWORD_FILE or DEFAULT_PASSWORD_FILE}`, readable only by the '
+            'monitoring user'
+        )
+    return success, result
 
 
 def open_cache():
@@ -869,13 +896,23 @@ def main():
             f'{len(args.TEST)} test specs for {len(args.URL)} URLs)'
         )
 
+    # An explicit --password-file has to be readable. The default one is optional, so
+    # that a status page without authentication, or with the password in the URL,
+    # works without it, and it is never read under --test, where the host's file must
+    # not count.
+    password = None
+    if args.PASSWORD_FILE:
+        password = lib.args.load_secret(args.PASSWORD_FILE)
+    elif args.TEST is None and os.path.exists(DEFAULT_PASSWORD_FILE):
+        password = lib.args.load_secret(DEFAULT_PASSWORD_FILE)
+
     # fetch data
     # the moment the counters were read, the base of the rates
     now = lib.time.now()
     pools = []
     for index, url in enumerate(args.URL):
         test_spec = args.TEST[index] if args.TEST is not None else None
-        pools.append((url, *fetch_pool_raw(url, args, test_spec)))
+        pools.append((url, *fetch_pool_raw(url, args, test_spec, password)))
 
     # init some vars
     conn = None
