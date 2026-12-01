@@ -1,4 +1,11 @@
 ---
+# The Service Sets use the sudo variant: dnf and yum skip a repo file the monitoring user
+# cannot read, and a repo file that carries credentials is mode 0600, so the updates from
+# that repository would be missing without any hint. Verified with dnf 4.20 on Rocky 9.
+variants:
+  - linux
+  - sudo
+
 overwrites:
   # --timeout applies to each of the up to three yum calls (list --upgrades, list
   # --installed, updateinfo), so the command needs 3 x 120 seconds plus some headroom.

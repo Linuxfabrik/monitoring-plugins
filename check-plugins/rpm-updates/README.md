@@ -3,10 +3,11 @@
 
 ## Overview
 
-Checks for available RPM package updates on RHEL, CentOS, Fedora, and compatible systems. Reports the number and type of available advisories (bugfix, enhancement, security). An update counts as a security update if it carries a security advisory, or, where it is enabled, if it comes from the optional Rocky Linux `security` repository, which carries no advisories. Alerts when the number of pending updates reaches the warning threshold, and when the number of security updates reaches the critical threshold. This check only lists updates and never actually installs anything.
+Checks for available RPM package updates on RHEL, CentOS, Fedora, and compatible systems. Reports the number and type of available advisories (bugfix, enhancement, security). An update counts as a security update if it carries a security advisory, or, where it is enabled, if it comes from the optional Rocky Linux `security` repository, which carries no advisories. Alerts when the number of pending updates reaches the warning threshold, and when the number of security updates reaches the critical threshold. This check only lists updates and never actually installs anything. Requires root or sudo.
 
 **Important Notes:**
 
+* Requires root or sudo: yum and dnf skip a repo file the user cannot read, and a repo file that carries credentials is readable by root only. The updates from such a repository would be missing from the check without any hint. The Service Sets of the Icinga Director basket run the check with sudo
 * The `--query` parameter accepts an SQL WHERE clause to filter the list of available updates. The following database columns can be used:
     * `arch` (TEXT)
     * `package` (TEXT)
@@ -41,6 +42,7 @@ Checks for available RPM package updates on RHEL, CentOS, Fedora, and compatible
 | Can be called without parameters      | Yes |
 | Runs on                               | Linux |
 | Compiled for Windows                  | No |
+| Requirements                          | command-line tool `yum`; User with higher permissions |
 | Uses State File                       | `$TEMP/linuxfabrik-monitoring-plugins-rpm-updates.db` |
 
 
@@ -60,7 +62,8 @@ carries a security advisory, or, where it is enabled, if it comes from the
 optional Rocky Linux `security` repository, which carries no advisories.
 Alerts when the number of pending updates reaches the warning threshold, and
 when the number of security updates reaches the critical threshold. This check
-only lists updates and never actually installs anything.
+only lists updates and never actually installs anything. Requires root or
+sudo.
 
 options:
   -h, --help            show this help message and exit
