@@ -23,7 +23,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026120101'
+__version__ = '2026120102'
 
 DESCRIPTION = """Checks hardware sensor readings (temperature, voltage, fan speed, power) from the
 Redfish Chassis collection via the Redfish API. Reads the modern Sensors collection where
@@ -371,31 +371,15 @@ def main():
             ):
                 msg += f'HealthRollup: {chassis["Status_HealthRollup"]}, '
         msg = msg[:-2] + lib.base.state2str(chassis_state, prefix=' ')
-        # Status.Conditions (Redfish Resource v1.11+) says why the health is not OK.
-        # Verified against real responses: iLO 5 v2.12 and iLO 6 v1.54 send no
-        # Conditions, iDRAC 9 v7.20 and iDRAC 10 v1.10 to v1.30 none on their own
-        # chassis, only the NVIDIA HGX chassis of an XE9712 an empty list. Only the
-        # DMTF mockups fill it.
-        status = chassis_data.get('Status')
-        conditions = status.get('Conditions') if isinstance(status, dict) else None
-        if not isinstance(conditions, list):
-            conditions = []
-        conditions = [c for c in conditions if isinstance(c, dict)]
+        # the reasons the controller gives for the health, if any
+        conditions = chassis['Status_Conditions']
         for condition in conditions:
-            # the text comes from the controller: keep it on one line, so it
-            # cannot fake further lines of the output
-            text = ' '.join(
-                str(
-                    condition.get('Message') or condition.get('MessageId') or ''
-                ).split()
+            msg += f'\n* {condition["Message"]}' + lib.base.state2str(
+                lib.redfish.SEVERITY_TO_STATE.get(
+                    condition['Severity'].lower(), STATE_OK
+                ),
+                prefix=' ',
             )
-            if text:
-                msg += f'\n* {text}' + lib.base.state2str(
-                    lib.redfish.get_state(
-                        {'Status_Health': condition.get('Severity', '')}
-                    ),
-                    prefix=' ',
-                )
         # where the hint goes if no item below explains the chassis health
         hint_pos = len(msg)
         # worst state of the items checked below
