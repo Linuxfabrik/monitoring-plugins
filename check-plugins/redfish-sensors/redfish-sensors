@@ -23,15 +23,16 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102501'
+__version__ = '2026120101'
 
 DESCRIPTION = """Checks hardware sensor readings (temperature, voltage, fan speed, power) from the
 Redfish Chassis collection via the Redfish API. Reads the modern Sensors collection where
 available and falls back to the legacy Thermal and Power endpoints otherwise, which also
 supply the fans and power supplies the Sensors collection does not list. Alerts when any
-sensor reports a non-ok state."""
+sensor or the health the controller reports for the whole chassis is not ok."""
 
 API_BASE = '/redfish/v1'
+CHASSIS_HEALTH_HINT = 'No sensor checked here explains this, see the BMC event log.'
 DEFAULT_CACHE_EXPIRE = (
     5  # minutes; also caches API responses, kept below the session timeout
 )
@@ -358,7 +359,47 @@ def main():
         msg += f'SKU: {chassis["SKU"]}, ' if chassis['SKU'] else ''
         msg += f'SerNo: {chassis["SerialNumber"]}, ' if chassis['SerialNumber'] else ''
         msg += f'PartNumber: {chassis["PartNumber"]}, ' if chassis['PartNumber'] else ''
+        # the chassis health is the controller's own verdict on the whole chassis,
+        # which also covers storage, memory, network and the like, so name it
+        if chassis_state != STATE_OK:
+            if chassis['Status_Health']:
+                msg += f'Health: {chassis["Status_Health"]}, '
+            if chassis['Status_HealthRollup'] not in (
+                '',
+                None,
+                chassis['Status_Health'],
+            ):
+                msg += f'HealthRollup: {chassis["Status_HealthRollup"]}, '
         msg = msg[:-2] + lib.base.state2str(chassis_state, prefix=' ')
+        # Status.Conditions (Redfish Resource v1.11+) says why the health is not OK.
+        # Verified against real responses: iLO 5 v2.12 and iLO 6 v1.54 send no
+        # Conditions, iDRAC 9 v7.20 and iDRAC 10 v1.10 to v1.30 none on their own
+        # chassis, only the NVIDIA HGX chassis of an XE9712 an empty list. Only the
+        # DMTF mockups fill it.
+        status = chassis_data.get('Status')
+        conditions = status.get('Conditions') if isinstance(status, dict) else None
+        if not isinstance(conditions, list):
+            conditions = []
+        conditions = [c for c in conditions if isinstance(c, dict)]
+        for condition in conditions:
+            # the text comes from the controller: keep it on one line, so it
+            # cannot fake further lines of the output
+            text = ' '.join(
+                str(
+                    condition.get('Message') or condition.get('MessageId') or ''
+                ).split()
+            )
+            if text:
+                msg += f'\n* {text}' + lib.base.state2str(
+                    lib.redfish.get_state(
+                        {'Status_Health': condition.get('Severity', '')}
+                    ),
+                    prefix=' ',
+                )
+        # where the hint goes if no item below explains the chassis health
+        hint_pos = len(msg)
+        # worst state of the items checked below
+        items_state = STATE_OK
 
         # get the modern Sensors collection for the member, if advertised.
         # fetch_collection asks the controller to inline the members via the
@@ -449,13 +490,13 @@ def main():
                 sensor_data_value_state = lib.redfish.get_sensor_state(
                     sensor_data, 'Reading'
                 )
-                state = lib.base.get_worst(state, sensor_data_value_state)
+                items_state = lib.base.get_worst(items_state, sensor_data_value_state)
                 sensor_data['Value'] = lib.base.state2str(
                     sensor_data_value_state, empty_ok=False
                 )
                 # is the sensor_data state healthy at all?
                 sensor_data_state = lib.redfish.get_state(sensor_data)
-                state = lib.base.get_worst(state, sensor_data_state)
+                items_state = lib.base.get_worst(items_state, sensor_data_state)
                 sensor_data['State'] = lib.base.state2str(
                     sensor_data_state, empty_ok=False
                 )
@@ -563,10 +604,10 @@ def main():
             item['Thresholds_LowerFatal'] = item.get('LowerThresholdFatal', '')
             perfdata_items.append((chassis['Id'], item, 'Reading'))
             value_state = lib.redfish.get_sensor_state(item, 'Reading')
-            state = lib.base.get_worst(state, value_state)
+            items_state = lib.base.get_worst(items_state, value_state)
             item['Value'] = lib.base.state2str(value_state, empty_ok=False)
             item_state = lib.redfish.get_state(item)
-            state = lib.base.get_worst(state, item_state)
+            items_state = lib.base.get_worst(items_state, item_state)
             item['State'] = lib.base.state2str(item_state, empty_ok=False)
             table_data.append(item)
         # power supplies are evaluated on health only (no reading thresholds)
@@ -603,7 +644,7 @@ def main():
             psu['ReadingUnits'] = 'W'
             perfdata_items.append((chassis['Id'], psu, 'Reading'))
             psu_state = lib.redfish.get_state(psu)
-            state = lib.base.get_worst(state, psu_state)
+            items_state = lib.base.get_worst(items_state, psu_state)
             psu['Value'] = lib.base.state2str(psu_state, empty_ok=False)
             psu['State'] = lib.base.state2str(psu_state, empty_ok=False)
             table_data.append(psu)
@@ -626,7 +667,7 @@ def main():
             pc['ReadingUnits'] = 'W'
             perfdata_items.append((chassis['Id'], pc, 'Reading'))
             pc_state = lib.redfish.get_state(pc)
-            state = lib.base.get_worst(state, pc_state)
+            items_state = lib.base.get_worst(items_state, pc_state)
             pc['Value'] = lib.base.state2str(pc_state, empty_ok=False)
             pc['State'] = lib.base.state2str(pc_state, empty_ok=False)
             table_data.append(pc)
@@ -658,7 +699,7 @@ def main():
             perfdata_items.append((chassis['Id'], redundancy, 'Reading'))
             # is the redundancy state healthy at all?
             redundancy_state = lib.redfish.get_state(redundancy)
-            state = lib.base.get_worst(state, redundancy_state)
+            items_state = lib.base.get_worst(items_state, redundancy_state)
             redundancy['State'] = lib.base.state2str(redundancy_state, empty_ok=False)
             table_data.append(redundancy)
         if args.BRIEF:
@@ -667,6 +708,12 @@ def main():
             keys = ['Name', 'Mode', 'State']
             headers = ['Redundancy', 'Mode', 'State']
             msg += '\n\n' + lib.base.get_table(table_data, keys, header=headers)
+
+        state = lib.base.get_worst(state, items_state)
+        # the chassis health is worse than every item checked here, and the
+        # controller does not say why
+        if chassis_state > items_state and not conditions:
+            msg = msg[:hint_pos] + f'\n{CHASSIS_HEALTH_HINT}' + msg[hint_pos:]
 
         msg += '\n\n'
 

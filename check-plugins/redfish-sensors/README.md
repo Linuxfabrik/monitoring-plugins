@@ -3,18 +3,18 @@
 
 ## Overview
 
-Checks hardware sensor readings (temperature, voltage, fan speed, power) from the Redfish Chassis collection via the Redfish API. Reads the modern Sensors collection where available and falls back to the legacy Thermal and Power endpoints otherwise, which also supply the fans and power supplies the Sensors collection does not list. Alerts when any sensor reports a non-ok state. Also evaluates fan redundancy status. A Chassis is roughly defined as a physical view of a computer system as seen by a human. A single Chassis resource can house sensors, fans, and other components.
+Checks hardware sensor readings (temperature, voltage, fan speed, power) from the Redfish Chassis collection via the Redfish API. Reads the modern Sensors collection where available and falls back to the legacy Thermal and Power endpoints otherwise, which also supply the fans and power supplies the Sensors collection does not list. Alerts when any sensor or the health the controller reports for the whole chassis is not ok. Also evaluates fan redundancy status. A Chassis is roughly defined as a physical view of a computer system as seen by a human. A single Chassis resource can house sensors, fans, and other components.
 
 **Important Notes:**
 
-* Tested on DELL iDRAC, HPE iLO 6 and DMTF Simulator
+* Tested on DELL iDRAC, HPE iLO 5, HPE iLO 6 and DMTF Simulator
 * A check usually completes within a few seconds, but a slow or retried request can exceed the short check timeout monitoring systems use by default (often 10 seconds). Give the check up to 60 seconds.
 * This check runs with both HTTP and HTTPS. It uses GET requests only.
 * No additional Python Redfish modules need to be installed.
 
 **Data Collection:**
 
-* Queries `/redfish/v1/Chassis` to enumerate chassis members
+* Queries `/redfish/v1/Chassis` to enumerate chassis members and evaluates the health each chassis reports for itself. The controller rolls everything it monitors into this value, storage, memory and network included, so it counts regardless of `--match` and `--ignore`. Where the controller states the reason in `Status.Conditions`, the check lists it
 * For each member, reads the modern Sensors collection to get individual sensor values, thresholds and health status
 * When a chassis exposes no Sensors collection (typical of older BMCs such as iLO4), falls back to the legacy Thermal (temperatures, fans) and Power (voltages, power supplies) endpoints
 * When a chassis has a Sensors collection, adds the fans from the legacy Thermal endpoint if it lists none (HPE iLO 6 lists only temperatures there), and the power supplies from the legacy Power endpoint, whose health the Sensors collection does not carry
@@ -54,7 +54,8 @@ Checks hardware sensor readings (temperature, voltage, fan speed, power) from
 the Redfish Chassis collection via the Redfish API. Reads the modern Sensors
 collection where available and falls back to the legacy Thermal and Power
 endpoints otherwise, which also supply the fans and power supplies the Sensors
-collection does not list. Alerts when any sensor reports a non-ok state.
+collection does not list. Alerts when any sensor or the health the controller
+reports for the whole chassis is not ok.
 
 options:
   -h, --help            show this help message and exit
@@ -169,7 +170,9 @@ BaseBoard System Fans ! N+m  ! [OK]
 * WARN if a sensor health or health rollup state is "Warning".
 * WARN if a sensor value exceeds the Redfish caution or critical threshold (`UpperCaution`, `LowerCaution`, `UpperCritical`, `LowerCritical`; the legacy `UpperThresholdNonCritical`, `LowerThresholdNonCritical`, `UpperThresholdCritical`, `LowerThresholdCritical`). Redfish defines a critical reading as above the normal range but not yet fatal, which is why HPE iLO labels this threshold "Caution".
 * WARN if a sensor value exceeds a user-defined threshold (`UpperCautionUser`, `LowerCautionUser`, `UpperCriticalUser`, `LowerCriticalUser`). A user-defined threshold of `0` counts as not set, since HPE iLO 6 reports `0` for a threshold nobody configured.
+* WARN if the health or health rollup of a chassis is "Warning". If no sensor checked explains it, the check says so below the chassis line.
 * CRIT if a sensor health or health rollup state is "Critical".
+* CRIT if the health or health rollup of a chassis is "Critical".
 * CRIT if a sensor value exceeds the Redfish fatal threshold (`UpperFatal`, `LowerFatal`; the legacy `UpperThresholdFatal`, `LowerThresholdFatal`), which HPE iLO labels "Critical".
 * `--always-ok` suppresses all alerts and always returns OK.
 
@@ -181,6 +184,19 @@ Depends on your hardware. Each sensor reading (from the modern Sensors collectio
 | Name | Type | Description |
 |----|----|----|
 | \[\<chassis-id\>_\]\<location\>_\<sensor-name\> | Number | Sensor reading. Examples: `Chassis_Chassis_Fan_1`, `CPU_CPU_1_Temperature`, `Intake_01-Inlet_Ambient`, `Blade1_CPU_CPU_Temp`
+
+
+## Troubleshooting
+
+### Chassis is WARNING although every sensor is OK
+
+`No sensor checked here explains this, see the BMC event log.`
+
+The controller rates the chassis as a whole, and the cause lies outside the sensors this check shows, for example a degraded volume, a memory module or a network adapter.
+
+1. Look at the health summary and the event log of the BMC (HPE: iLO Overview and Integrated Management Log, Dell: iDRAC Lifecycle Log).
+2. Or run the matching check: [redfish-storage](https://linuxfabrik.github.io/monitoring-plugins/check-plugins/redfish-storage/), [redfish-memory](https://linuxfabrik.github.io/monitoring-plugins/check-plugins/redfish-memory/), [redfish-processors](https://linuxfabrik.github.io/monitoring-plugins/check-plugins/redfish-processors/), [redfish-ethernetinterfaces](https://linuxfabrik.github.io/monitoring-plugins/check-plugins/redfish-ethernetinterfaces/), [redfish-logservices](https://linuxfabrik.github.io/monitoring-plugins/check-plugins/redfish-logservices/).
+3. If you narrowed the check with `--match` or `--ignore`, run it once without them, a sensor left out may be the cause.
 
 
 ## For Maintainers

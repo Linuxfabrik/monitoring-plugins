@@ -76,6 +76,77 @@ TESTS = [
         ],
     },
     {
+        # HPE iLO 5 on a ProLiant DL360 Gen10 rates the whole chassis Warning
+        # while every sensor is fine (the iLO rolls storage, memory and the
+        # like into it). The member line names the health, and a hint says that
+        # the cause lies outside the sensors. Anonymized from a user's
+        # --verbose run.
+        'id': 'warn-ilo5-chassis-health-unexplained-by-sensors',
+        'test': 'stdout/ilo5-chassis-health-warning,,0',
+        'params': COMMON,
+        'assert-retc': STATE_WARN,
+        'assert-regex': (
+            r'SerNo: CZ00000000, Health: Warning \[WARNING\]\n'
+            r'No sensor checked here explains this, see the BMC event log\.\n'
+        ),
+        'assert-not-in': ['! [WARNING]', '! [CRITICAL]'],
+    },
+    {
+        # The same with --match narrowing the check to the power items, as
+        # in the user's call.
+        'id': 'warn-ilo5-chassis-health-with-match',
+        'test': 'stdout/ilo5-chassis-health-warning,,0',
+        'params': f'{COMMON} --match=Power',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            'Power Supply 1 865438-B21',
+            'No sensor checked here explains this, see the BMC event log.',
+        ],
+        'assert-not-in': ['01-Inlet Ambient'],
+    },
+    {
+        # Status.Conditions tells why the chassis health is not OK, so the
+        # conditions are listed and the hint is left out. The line break the
+        # controller put into the message does not reach the output.
+        'id': 'warn-chassis-health-conditions-listed',
+        'test': 'stdout/legacy-chassis-health-conditions,,0',
+        'params': COMMON,
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            'Health: Warning [WARNING]\n'
+            '* The storage controller in slot 1 reports a degraded volume.'
+            ' [WARNING]\n',
+        ],
+        'assert-not-in': ['BMC event log'],
+    },
+    {
+        # A sensor that is critical itself explains the critical chassis
+        # health, so there is no hint.
+        'id': 'crit-chassis-health-explained-by-sensor',
+        'test': 'stdout/legacy-temp-crit-chassis-critical,,0',
+        'params': COMMON,
+        'assert-retc': STATE_CRIT,
+        'assert-in': ['Health: Critical [CRITICAL]'],
+        'assert-not-in': ['BMC event log'],
+    },
+    {
+        # The same chassis, with --match leaving out the critical sensor: what
+        # remains does not explain the chassis health.
+        'id': 'crit-chassis-health-sensor-filtered-out',
+        'test': 'stdout/legacy-temp-crit-chassis-critical,,0',
+        'params': f'{COMMON} --match=Power',
+        'assert-retc': STATE_CRIT,
+        'assert-in': ['BMC event log'],
+    },
+    {
+        # A healthy chassis does not print its health.
+        'id': 'ok-chassis-health-not-printed',
+        'test': 'stdout/legacy-thermal,,0',
+        'params': COMMON,
+        'assert-retc': STATE_OK,
+        'assert-not-in': ['Health:', 'BMC event log'],
+    },
+    {
         # Cisco returns the legacy Power "PowerControl" as a single object
         # instead of a list. The plugin must normalize it to a list and report
         # the chassis-wide power consumption rather than crash.
