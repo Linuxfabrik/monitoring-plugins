@@ -17,7 +17,9 @@ Checks the overall system health reported by a Redfish-compatible server via the
 
 * Queries `/redfish/v1/Systems` to enumerate system members
 * For each member, reads the identification, compute summary and rolled-up health status, and the causes the system gives for its health in `Status.Conditions`
-* On HPE iLO, also reads the health per subsystem that the iLO web interface lists under "Subsystems and Devices" (BIOS/Hardware Health, Fans, Fan Redundancy, Liquid Cooling, Memory, Network, Power Supplies, Power Supply Redundancy, Processors, Smart Storage Energy Pack, Storage, Temperatures), and lists the ones that are not OK below a system health that is not OK
+* On HPE iLO, also reads the health per subsystem that the iLO web interface lists under "Subsystems and Devices" (BIOS/Hardware Health, Fans, Fan Redundancy, Liquid Cooling, Memory, Network, Power Supplies, Power Supply Redundancy, Processors, Smart Storage Energy Pack, Storage, Temperatures)
+* On Dell iDRAC, also reads the rollup status per subsystem (Batteries, CMC, Cooling, CPUs, Current, Fans, IDSDM, IDSDM Redundancy, Intrusion, Licensing, Memory, Power Supplies, SD Card, Storage, System Event Log, Temperatures, Temperature Statistics, Voltages); "Error" counts as CRIT, "Degraded" as WARN
+* Lists the subsystems that are not OK below a system health that is not OK
 * `--ignore` takes a regular expression that is matched against the subsystem names and the condition messages
 * Reads each collection in a single request via the Redfish `$expand` query where the controller supports it, otherwise falls back to one request per member
 * Uses HTTP Basic authentication if `--username` and `--password` are provided
@@ -53,9 +55,9 @@ the Redfish API. Reports every system member with its identification
 (processors, BIOS version, power state, indicator LED) and rolled-up health
 status, and alerts whenever any system's status leaves `OK`. Lists the reasons
 the controller gives for a health that is not OK: its status conditions and,
-on HPE iLO, the health per subsystem ("BIOS/Hardware Health", "Network",
-"Power Supplies", ...), each of which can be ignored. Use `redfish-storage`
-for drive- and storage-controller-specific monitoring.
+on HPE iLO and Dell iDRAC, the health per subsystem ("BIOS/Hardware Health",
+"Network", "Power Supplies", ...), each of which can be ignored. Use
+`redfish-storage` for drive- and storage-controller-specific monitoring.
 
 options:
   -h, --help            show this help message and exit
@@ -64,12 +66,12 @@ options:
   --cache-expire CACHE_EXPIRE
                         The amount of time after which the credential/data
                         cache expires, in minutes. Default: 5
-  --ignore IGNORE       Ignore a reason for a system health that is not OK: an
-                        HPE iLO subsystem whose name, or a status condition
-                        whose message, matches this Python regular expression.
-                        Case-sensitive by default; use `(?i)` for case-
-                        insensitive matching. Can be specified multiple times.
-                        Example: `--ignore="^Network$"`.
+  --ignore IGNORE       Ignore a reason for a system health that is not OK: a
+                        subsystem (HPE iLO, Dell iDRAC) whose name, or a
+                        status condition whose message, matches this Python
+                        regular expression. Case-sensitive by default; use
+                        `(?i)` for case-insensitive matching. Can be specified
+                        multiple times. Example: `--ignore="^Network$"`.
   --insecure            This option explicitly allows insecure SSL
                         connections.
   --inventory           Output the parsed components as JSON on stdout and
@@ -178,9 +180,9 @@ There is no perfdata.
 
 ### A subsystem is WARNING, but the server works as intended
 
-HPE iLO rates a subsystem "Degraded" for conditions an administrator may accept, such as unconnected network ports (Network) or a POST message (BIOS/Hardware Health).
+The controller rates a subsystem "Degraded" for conditions an administrator may accept, such as unconnected network ports (HPE: Network), a POST message (HPE: BIOS/Hardware Health) or the licensing state (Dell: Licensing).
 
-1. Check the subsystem in the iLO web interface under Information > Overview > Subsystems and Devices, and in the Integrated Management Log.
+1. Check the subsystem in the web interface (HPE: Information > Overview > Subsystems and Devices and the Integrated Management Log, Dell: Dashboard and the Lifecycle Log).
 2. If the condition is accepted, ignore the subsystem by its name, for example `--ignore='^Network$'`. A different subsystem that degrades later still alerts.
 
 ### System is WARNING or CRITICAL without a cause

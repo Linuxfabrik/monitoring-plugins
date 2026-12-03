@@ -22,16 +22,16 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026120301'
+__version__ = '2026120302'
 
 DESCRIPTION = """Checks the overall system health reported by a Redfish-compatible server via the
 Redfish API. Reports every system member with its identification (manufacturer, model,
 hostname, SKU, serial number), compute summary (processors, BIOS version, power state,
 indicator LED) and rolled-up health status, and alerts whenever any system's status leaves
 `OK`. Lists the reasons the controller gives for a health that is not OK: its status
-conditions and, on HPE iLO, the health per subsystem ("BIOS/Hardware Health", "Network",
-"Power Supplies", ...), each of which can be ignored. Use `redfish-storage` for drive- and
-storage-controller-specific monitoring."""
+conditions and, on HPE iLO and Dell iDRAC, the health per subsystem ("BIOS/Hardware
+Health", "Network", "Power Supplies", ...), each of which can be ignored. Use
+`redfish-storage` for drive- and storage-controller-specific monitoring."""
 
 API_BASE = '/redfish/v1'
 DEFAULT_CACHE_EXPIRE = (
@@ -78,8 +78,9 @@ def parse_args():
 
     parser.add_argument(
         '--ignore',
-        help='Ignore a reason for a system health that is not OK: an HPE iLO subsystem '
-        'whose name, or a status condition whose message, matches this Python regular '
+        help='Ignore a reason for a system health that is not OK: a subsystem '
+        '(HPE iLO, Dell iDRAC) whose name, or a status condition whose message, '
+        'matches this Python regular '
         'expression. Case-sensitive by default; use `(?i)` for case-insensitive '
         'matching. Can be specified multiple times. '
         'Example: `--ignore="^Network$"`.',
@@ -307,7 +308,8 @@ def main():
             inventory.append(dict(systems))
         systems_state = lib.redfish.get_state(systems)
         # the reasons the controller gives for the health: its status conditions and,
-        # on HPE iLO, every subsystem that is not OK. (text, state, ignored)
+        # on HPE iLO and Dell iDRAC, every subsystem that is not OK.
+        # (text, state, ignored)
         # A subsystem only explains a health that is not OK: iLO 5 rates Network
         # Warning on a ProLiant DL325 Gen10 Plus whose system health is OK.
         reasons = []
@@ -321,7 +323,7 @@ def main():
                     any(p.search(condition['Message']) for p in ignore_patterns),
                 )
             )
-        for subsystem in systems['Oem_Hpe_AggregateHealthStatus']:
+        for subsystem in systems['Subsystem_Health']:
             if systems_state == STATE_OK:
                 break
             subsystem_state = lib.redfish.get_state(
@@ -331,7 +333,7 @@ def main():
                 continue
             reasons.append(
                 (
-                    f'{subsystem["Name"]}: {subsystem["Health"]}',
+                    f'{subsystem["Name"]}: {subsystem["Value"]}',
                     subsystem_state,
                     any(p.search(subsystem['Name']) for p in ignore_patterns),
                 )

@@ -74,7 +74,7 @@ Monitoring Plugins:
 * psi-cpu, psi-io, psi-irq, psi-memory: Alert on the five minute average instead of the last minute, so a job running for a few minutes no longer alerts.
 * psi-io: Higher default thresholds, a single busy reader no longer alerts.
 * redfish-sensors: Leaves a chassis health no sensor explains to redfish-systems, checks power supply redundancy ([#1721](https://github.com/Linuxfabrik/monitoring-plugins/issues/1721)).
-* redfish-systems: Names the HPE iLO subsystems behind a bad health, each can be ignored.
+* redfish-systems: Names the HPE iLO and Dell iDRAC subsystems behind a bad health, each can be ignored.
 * rpm-updates: Counts Rocky Linux `security` repo hot-fixes as security updates.
 * scanrootkit: Reports indicators instead of rootkits, generic paths and files any user can create only warn, detects 3 more implants.
 * systemd-unit: Says why a failed unit failed, and shows its last log lines.

@@ -144,6 +144,35 @@ TESTS = [
         'assert-not-in': ['Network', '[WARNING]'],
     },
     {
+        # Dell iDRAC names the subsystems behind the health in its rollup status:
+        # "Error" is critical, "Degraded" a warning. Recorded from the PowerEdge
+        # XR8620t corpus of redfish_ctl (MIT, github.com/spyroot/redfish_ctl),
+        # whose second power supply is missing.
+        'id': 'crit-dell-subsystems-named',
+        'test': 'stdout/dell-xr8620t-psu-absent,,0',
+        'params': COMMON,
+        'assert-retc': STATE_CRIT,
+        'assert-in': [
+            '* Licensing: Degraded [WARNING]\n',
+            '* Power Supplies: Error [CRITICAL]\n',
+            '* System Event Log: Error [CRITICAL]\n',
+        ],
+        'assert-not-in': ['Intrusion', 'BMC event log'],
+    },
+    {
+        # with the critical subsystems ignored, the degraded one decides
+        'id': 'warn-dell-critical-subsystems-ignored',
+        'test': 'stdout/dell-xr8620t-psu-absent,,0',
+        'params': (
+            f'{COMMON} --ignore="^Power Supplies$" --ignore="^System Event Log$"'
+        ),
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            '* Power Supplies: Error (ignored)\n',
+            '* Licensing: Degraded [WARNING]\n',
+        ],
+    },
+    {
         # an invalid --ignore regex is a wrong parameter
         'id': 'unknown-invalid-ignore-regex',
         'test': 'stdout/hpe-storage-critical,,0',
