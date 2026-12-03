@@ -23,15 +23,17 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026120102'
+__version__ = '2026120301'
 
 DESCRIPTION = """Checks hardware sensor readings (temperature, voltage, fan speed, power) from the
 Redfish Chassis collection via the Redfish API. Reads the modern Sensors collection where
 available and falls back to the legacy Thermal and Power endpoints otherwise, which also
 supply the fans and power supplies the Sensors collection does not list. Alerts when any
-sensor or the health the controller reports for the whole chassis is not ok."""
+sensor, a redundancy group or the health the controller reports for the whole chassis is not
+ok. A server chassis health that no sensor explains is left to `redfish-systems`."""
 
 API_BASE = '/redfish/v1'
+CHASSIS_HEALTH_DEFERRED = '(reported by redfish-systems)'
 CHASSIS_HEALTH_HINT = 'No sensor checked here explains this, see the BMC event log.'
 DEFAULT_CACHE_EXPIRE = (
     5  # minutes; also caches API responses, kept below the session timeout
@@ -301,7 +303,7 @@ def main():
     #         "@odata.id": "/redfish/v1/Chassis/1U"
     #     }
     # ],
-    if len(result.get('Members', [])) == 0:
+    if len(result.get('Members') or []) == 0:
         lib.base.cu('Nothing to check, no Redfish members found.')
 
     # init some vars
@@ -323,7 +325,7 @@ def main():
     # the collection already carries costs no request of its own
     chassis_members = lib.base.coe(
         lib.redfish.fetch_members(
-            result.get('Members', []),
+            result.get('Members') or [],
             args.URL,
             header=header,
             insecure=args.INSECURE,
@@ -347,7 +349,37 @@ def main():
             continue
         member_count += 1
         chassis_state = lib.redfish.get_state(chassis)
-        state = lib.base.get_worst(state, chassis_state)
+        conditions = chassis['Status_Conditions']
+        # The health of a server chassis rolls up storage, memory, network and the
+        # like, not only what this check reads. Without a reason of its own, it is
+        # left to redfish-systems, which names the subsystem and lets it be ignored,
+        # if every system the chassis contains is rated as badly. Otherwise, or if a
+        # system cannot be read, the chassis health counts here: an NVIDIA GB200
+        # rates a CPU chassis Critical, with conditions, while its system is OK.
+        deferred = False
+        if chassis_state != STATE_OK and not conditions:
+            deferred = bool(chassis['Links_ComputerSystems'])
+            for system_path in chassis['Links_ComputerSystems']:
+                success, system_data = lib.redfish.fetch_resource(
+                    lib.base.coe(lib.redfish.build_url(args.URL, system_path)),
+                    header=header,
+                    insecure=args.INSECURE,
+                    no_proxy=args.NO_PROXY,
+                    proxy=args.PROXY,
+                    timeout=args.TIMEOUT,
+                    retries=args.RETRIES,
+                    cache_expire=cache_expire,
+                )
+                if (
+                    not success
+                    or not isinstance(system_data, dict)
+                    or lib.redfish.get_state(lib.redfish.get_systems(system_data))
+                    < chassis_state
+                ):
+                    deferred = False
+                    break
+        if not deferred:
+            state = lib.base.get_worst(state, chassis_state)
 
         # build the message
         msg += 'Member:'
@@ -370,9 +402,12 @@ def main():
                 chassis['Status_Health'],
             ):
                 msg += f'HealthRollup: {chassis["Status_HealthRollup"]}, '
-        msg = msg[:-2] + lib.base.state2str(chassis_state, prefix=' ')
+        if deferred:
+            msg = msg[:-2] + f' {CHASSIS_HEALTH_DEFERRED}, '
+        msg = msg[:-2]
+        if not deferred:
+            msg += lib.base.state2str(chassis_state, prefix=' ')
         # the reasons the controller gives for the health, if any
-        conditions = chassis['Status_Conditions']
         for condition in conditions:
             msg += f'\n* {condition["Message"]}' + lib.base.state2str(
                 lib.redfish.SEVERITY_TO_STATE.get(
@@ -414,7 +449,7 @@ def main():
             )
             sensor_members = lib.base.coe(
                 lib.redfish.fetch_members(
-                    sensors.get('Members', []),
+                    sensors.get('Members') or [],
                     args.URL,
                     header=header,
                     insecure=args.INSECURE,
@@ -545,6 +580,9 @@ def main():
             (lib.redfish.get_chassis_thermal_fans(f), 'Reading', '')
             for f in get_legacy_items(thermal, 'Fans')
         ]
+        # HPE iLO 5 sets no `PhysicalContext` on its legacy fans
+        for item, _, _ in legacy:
+            item['PhysicalContext'] = item['PhysicalContext'] or 'Fan'
         if sensor_names:
             if sensors_have_fans:
                 legacy = []
@@ -674,11 +712,19 @@ def main():
             headers = ['Sensor', 'Location', 'Reading', 'Unit', 'Value', 'State']
             msg += '\n\n' + lib.base.get_table(table_data, keys, header=headers)
 
-        # redundancy
+        # redundancy of the fans (Thermal) and of the power supplies (Power)
         table_data = []
-        for redundancy in get_legacy_items(thermal, 'Redundancy'):
+        for redundancy in get_legacy_items(thermal, 'Redundancy') + get_legacy_items(
+            power, 'Redundancy'
+        ):
             redundancy = lib.redfish.get_chassis_thermal_redundancy(redundancy)
             if redundancy['Status_State'] in lib.redfish.UNMONITORED_STATES:
+                continue
+            # --match/--ignore: filter by item name
+            item_name = redundancy['Name']
+            if ignore_patterns and any(p.search(item_name) for p in ignore_patterns):
+                continue
+            if match_patterns and not any(p.search(item_name) for p in match_patterns):
                 continue
             perfdata_items.append((chassis['Id'], redundancy, 'Reading'))
             # is the redundancy state healthy at all?
@@ -696,7 +742,7 @@ def main():
         state = lib.base.get_worst(state, items_state)
         # the chassis health is worse than every item checked here, and the
         # controller does not say why
-        if chassis_state > items_state and not conditions:
+        if chassis_state > items_state and not conditions and not deferred:
             msg = msg[:hint_pos] + f'\n{CHASSIS_HEALTH_HINT}' + msg[hint_pos:]
 
         msg += '\n\n'
@@ -733,9 +779,8 @@ def main():
     # chassis, the chassis id goes in front of it. Labels that are unique keep
     # their form, so a single server's graphs are not renamed.
     def perfdata_label(item):
-        return f'{item.get("PhysicalContext", "")}_{item.get("Name", "")}'.replace(
-            ' ', '_'
-        )
+        parts = (item.get('PhysicalContext', ''), item.get('Name', ''))
+        return ('_'.join(str(part) for part in parts if part) or '_').replace(' ', '_')
 
     label_chassis = collections.defaultdict(set)
     for chassis_id, item, _ in perfdata_items:

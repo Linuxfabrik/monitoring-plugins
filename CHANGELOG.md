@@ -73,6 +73,8 @@ Monitoring Plugins:
 * postfix-logfile, sshd-logfile: A refused start or relay login stops alerting once a later one succeeds.
 * psi-cpu, psi-io, psi-irq, psi-memory: Alert on the five minute average instead of the last minute, so a job running for a few minutes no longer alerts.
 * psi-io: Higher default thresholds, a single busy reader no longer alerts.
+* redfish-sensors: Leaves a chassis health no sensor explains to redfish-systems, checks power supply redundancy ([#1721](https://github.com/Linuxfabrik/monitoring-plugins/issues/1721)).
+* redfish-systems: Names the HPE iLO subsystems behind a bad health, each can be ignored.
 * rpm-updates: Counts Rocky Linux `security` repo hot-fixes as security updates.
 * scanrootkit: Reports indicators instead of rootkits, generic paths and files any user can create only warn, detects 3 more implants.
 * systemd-unit: Says why a failed unit failed, and shows its last log lines.
@@ -118,6 +120,7 @@ Build, CI/CD:
 
 Monitoring Plugins:
 
+* No traceback on `null` lists, no `None` or padding in tables (all redfish-\* checks).
 * A `--lookback` below one second ends in UNKNOWN instead of a window that counts nothing (icinga-topflap-services and the `*-logfile` checks for Apache, MySQL, PHP-FPM, Postfix and sshd).
 * about-me: Rocket.Chat running as a rootless Podman container under `/opt/rocketchat` gets its tag again, hosts with the LFOps system update are detected without `notify-and-schedule`, and a `wiki` directory without MediaWiki no longer gets the `mediawiki` tag.
 * apache-httpd-logfile, mysql-logfile, php-fpm-logfile, postfix-logfile, sshd-logfile: An empty log right after a rotation no longer hides what the rotated log holds.
@@ -130,6 +133,9 @@ Monitoring Plugins:
 * mysql-table-definition-cache: No longer counts the `information_schema` tables, which never take a slot in the cache.
 * needs-restarting: The first run after a reboot no longer breaks the RPM database on RHEL 8, and a broken RPM database returns UNKNOWN instead of a pending reboot.
 * nextcloud-status: An HTTP 404 names the wrong path in `--url`, and a web server error page is no longer quoted with its CSS.
+* redfish-logservices: Multi-line entries stay on one line.
+* redfish-memory: Slot column filled on HPE iLO ([#1723](https://github.com/Linuxfabrik/monitoring-plugins/issues/1723)).
+* redfish-sensors: No false alarms from GPU energy counters and -1 thresholds, no leading underscore in iLO 5 fan perfdata ([#1722](https://github.com/Linuxfabrik/monitoring-plugins/issues/1722)).
 * rpm-updates: Lists packages with a dot in their name, such as `python3.13`, under their own name and version.
 
 

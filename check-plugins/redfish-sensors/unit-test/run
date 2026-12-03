@@ -357,6 +357,54 @@ TESTS = [
         ],
     },
     {
+        # The chassis health of a server rolls up its storage, which this check
+        # does not read; the system the chassis contains is rated as badly, so
+        # redfish-systems reports it, and names the subsystem. Recorded from
+        # the "hpe" mockup of libredfish (MIT, github.com/NVIDIA/libredfish,
+        # tests/mockups/hpe).
+        'id': 'ok-chassis-health-left-to-redfish-systems',
+        'test': 'stdout/hpe-chassis-health-from-storage,,0',
+        'params': COMMON,
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            'SerNo: MXQ302099S, Health: Critical (reported by redfish-systems)\n',
+        ],
+        'assert-not-in': ['[CRITICAL]', '[WARNING]', 'BMC event log'],
+    },
+    {
+        # The power supply redundancy group of the legacy Power resource is
+        # evaluated like the fan redundancy, and --match keeps it. Recorded
+        # from the DL360 mockup of HPE's iLO Redfish emulator (BSD-3-Clause,
+        # github.com/HewlettPackard/ilo-redfish-emulator).
+        'id': 'ok-ilo5-power-supply-redundancy',
+        'test': 'stdout/ilo5-power-redundancy,,0',
+        'params': f'{COMMON} --match=Power',
+        'assert-retc': STATE_OK,
+        'assert-in': ['PowerSupply Redundancy Group 1 ! Failover ! [OK]'],
+        'assert-not-in': ['Fan Redundancy', '01-Inlet Ambient'],
+    },
+    {
+        # iLO 7 reports the upper thresholds of the SFP+ cages as -1, which
+        # means "not set"; a reading of 0 is no alarm. Recorded from the
+        # DL360_Gen12 mockup of HPE's iLO Redfish emulator (BSD-3-Clause).
+        'id': 'ok-ilo7-upper-threshold-minus-one',
+        'test': 'stdout/ilo7-upper-threshold-minus-one,,0',
+        'params': COMMON,
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            '37.2-PCI 2-SFP+ (SFF-8432)    ! SystemBoard ! 0       !      ! [OK]'
+        ],
+    },
+    {
+        # iLO 5 2.12 sets no PhysicalContext on its legacy fans: they get
+        # "Fan" as location, and the perfdata label no leading underscore.
+        'id': 'ok-ilo5-legacy-fan-context',
+        'test': 'stdout/ilo5-chassis-health-warning,,0',
+        'params': f'{COMMON} --match=^Fan',
+        'assert-in': ['Fan 3  ! Fan      ! 12', "'Fan_Fan_3'=12%"],
+        'assert-not-in': ["'_Fan"],
+    },
+    {
         # A missing fixture must surface as STATE_UNKNOWN with a
         # readable message, not as a Python traceback.
         'id': 'unknown-missing-fixture',

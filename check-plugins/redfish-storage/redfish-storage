@@ -22,7 +22,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102501'
+__version__ = '2026120301'
 
 DESCRIPTION = """Checks the state of all physical drives, volumes and their storage controllers in a
 Redfish-compatible server via the Redfish API. Alerts when any drive, volume or storage controller
@@ -286,7 +286,7 @@ def main():
     #         "@odata.id": "/redfish/v1/Systems/437XR1138R2"
     #     }
     # ],
-    if len(result.get('Members', [])) == 0:
+    if len(result.get('Members') or []) == 0:
         lib.base.cu('Nothing to check, no Redfish members found.')
 
     # init some vars
@@ -315,7 +315,7 @@ def main():
     # (i.e. when it did not honour $expand on the collection above)
     system_members = lib.base.coe(
         lib.redfish.fetch_members(
-            result.get('Members', []),
+            result.get('Members') or [],
             args.URL,
             header=header,
             insecure=args.INSECURE,
@@ -373,13 +373,15 @@ def main():
         table_data = []
         table_data_drive = []
         table_data_volume = []
-        for storage in storages.get('Members', []):
+        for storage in storages.get('Members') or []:
             # "/redfish/v1/Systems/437XR1138R2/Storage/RAID.SL.7-1". Expanding
             # the storage resource inlines its Drives and Volumes, collapsing
             # a shelf of disks into this single request where supported.
             storage_data = lib.base.coe(
                 lib.redfish.fetch_collection(
-                    lib.base.coe(lib.redfish.build_url(args.URL, storage['@odata.id'])),
+                    lib.base.coe(
+                        lib.redfish.build_url(args.URL, storage.get('@odata.id', ''))
+                    ),
                     expand=expand,
                     header=header,
                     insecure=args.INSECURE,
@@ -485,7 +487,7 @@ def main():
                 )
                 volume_members = lib.base.coe(
                     lib.redfish.fetch_members(
-                        volumes.get('Members', []),
+                        volumes.get('Members') or [],
                         args.URL,
                         header=header,
                         insecure=args.INSECURE,

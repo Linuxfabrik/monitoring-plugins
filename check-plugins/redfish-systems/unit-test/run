@@ -100,6 +100,57 @@ TESTS = [
         'assert-in': ['### GET /redfish/v1/Systems'],
     },
     {
+        # HPE iLO names the subsystems behind a system health that is not OK, as
+        # its web interface does. Recorded from the "hpe" mockup of libredfish
+        # (MIT, github.com/NVIDIA/libredfish, tests/mockups/hpe).
+        'id': 'crit-hpe-subsystem-named',
+        'test': 'stdout/hpe-storage-critical,,0',
+        'params': COMMON,
+        'assert-retc': STATE_CRIT,
+        'assert-regex': (
+            r'Health: Critical \[CRITICAL\]\n\* Storage: Critical \[CRITICAL\]\n'
+        ),
+        # neither the summary nor the agent state is a subsystem of its own
+        'assert-not-in': ['Aggregate', 'Agentless', 'BMC event log'],
+    },
+    {
+        # An ignored subsystem does not count, but is listed.
+        'id': 'ok-hpe-subsystem-ignored',
+        'test': 'stdout/hpe-storage-critical,,0',
+        'params': f'{COMMON} --ignore=^Storage$',
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            'Everything is ok.',
+            'Health: Critical\n* Storage: Critical (ignored)\n',
+        ],
+    },
+    {
+        # A pattern that matches nothing changes nothing.
+        'id': 'crit-hpe-ignore-other-subsystem',
+        'test': 'stdout/hpe-storage-critical,,0',
+        'params': f'{COMMON} --ignore=Network',
+        'assert-retc': STATE_CRIT,
+        'assert-in': ['* Storage: Critical [CRITICAL]'],
+    },
+    {
+        # iLO 5 rates the subsystem Network Warning while the system is OK. A
+        # subsystem only explains a health, it raises none. Recorded from the
+        # DL325_NO_RAID1 mockup of HPE's iLO Redfish emulator (BSD-3-Clause,
+        # github.com/HewlettPackard/ilo-redfish-emulator).
+        'id': 'ok-ilo5-subsystem-warning-system-ok',
+        'test': 'stdout/ilo5-network-warning-system-ok,,0',
+        'params': COMMON,
+        'assert-retc': STATE_OK,
+        'assert-not-in': ['Network', '[WARNING]'],
+    },
+    {
+        # an invalid --ignore regex is a wrong parameter
+        'id': 'unknown-invalid-ignore-regex',
+        'test': 'stdout/hpe-storage-critical,,0',
+        'params': f'{COMMON} --ignore=(',
+        'assert-retc': STATE_UNKNOWN,
+    },
+    {
         # A missing fixture must surface as STATE_UNKNOWN with a
         # readable message, not as a Python traceback.
         'id': 'unknown-missing-fixture',

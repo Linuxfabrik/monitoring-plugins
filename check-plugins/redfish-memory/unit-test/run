@@ -118,6 +118,17 @@ TESTS = [
         'assert-in': ['### GET /redfish/v1/Systems/437XR1138R2/Memory'],
     },
     {
+        # iLO 5 (Memory v1.7.1) sends no Location, only DeviceLocator, which
+        # fills the Slot column. Recorded from the DL360 mockup of HPE's iLO
+        # Redfish emulator (BSD-3-Clause,
+        # github.com/HewlettPackard/ilo-redfish-emulator).
+        'id': 'ok-ilo5-slot-from-device-locator',
+        'test': 'stdout/ilo5-device-locator,,0',
+        'params': COMMON,
+        'assert-retc': STATE_OK,
+        'assert-in': ['proc1dimm3  ! PROC 1 DIMM 3  ! DDR4'],
+    },
+    {
         # A missing fixture must surface as STATE_UNKNOWN with a
         # readable message, not as a Python traceback.
         'id': 'unknown-missing-fixture',

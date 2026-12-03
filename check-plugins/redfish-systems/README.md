@@ -7,7 +7,7 @@ Checks the overall system health reported by a Redfish-compatible server via the
 
 **Important Notes:**
 
-* Tested on DELL iDRAC and DMTF Simulator
+* Tested on DELL iDRAC, HPE iLO 5 to 7 and DMTF Simulator
 * A check usually completes within a few seconds, but a slow or retried request can exceed the short check timeout monitoring systems use by default (often 10 seconds). Give the check up to 60 seconds.
 * This check runs with both HTTP and HTTPS. It uses GET requests only.
 * No additional Python Redfish modules need to be installed.
@@ -17,6 +17,8 @@ Checks the overall system health reported by a Redfish-compatible server via the
 
 * Queries `/redfish/v1/Systems` to enumerate system members
 * For each member, reads the identification, compute summary and rolled-up health status, and the causes the system gives for its health in `Status.Conditions`
+* On HPE iLO, also reads the health per subsystem that the iLO web interface lists under "Subsystems and Devices" (BIOS/Hardware Health, Fans, Fan Redundancy, Liquid Cooling, Memory, Network, Power Supplies, Power Supply Redundancy, Processors, Smart Storage Energy Pack, Storage, Temperatures), and lists the ones that are not OK below a system health that is not OK
+* `--ignore` takes a regular expression that is matched against the subsystem names and the condition messages
 * Reads each collection in a single request via the Redfish `$expand` query where the controller supports it, otherwise falls back to one request per member
 * Uses HTTP Basic authentication if `--username` and `--password` are provided
 * Skips systems in "Absent" or "Disabled" state. Every other state is evaluated, including standby and offline ones and a missing state
@@ -39,17 +41,21 @@ Checks the overall system health reported by a Redfish-compatible server via the
 
 ```text
 usage: redfish-systems [-h] [-V] [--always-ok] [--cache-expire CACHE_EXPIRE]
-                       [--insecure] [--inventory] [--no-insecure]
-                       [--no-perfdata] [--no-proxy] [--password PASSWORD]
-                       [--proxy PROXY] [--retries RETRIES] [--timeout TIMEOUT]
-                       --url URL [--username USERNAME] [--verbose]
+                       [--ignore IGNORE] [--insecure] [--inventory]
+                       [--no-insecure] [--no-perfdata] [--no-proxy]
+                       [--password PASSWORD] [--proxy PROXY]
+                       [--retries RETRIES] [--timeout TIMEOUT] --url URL
+                       [--username USERNAME] [--verbose]
 
 Checks the overall system health reported by a Redfish-compatible server via
 the Redfish API. Reports every system member with its identification
 (manufacturer, model, hostname, SKU, serial number), compute summary
 (processors, BIOS version, power state, indicator LED) and rolled-up health
-status, and alerts whenever any system's status leaves `OK`. Use
-`redfish-storage` for drive- and storage-controller-specific monitoring.
+status, and alerts whenever any system's status leaves `OK`. Lists the reasons
+the controller gives for a health that is not OK: its status conditions and,
+on HPE iLO, the health per subsystem ("BIOS/Hardware Health", "Network",
+"Power Supplies", ...), each of which can be ignored. Use `redfish-storage`
+for drive- and storage-controller-specific monitoring.
 
 options:
   -h, --help            show this help message and exit
@@ -58,6 +64,12 @@ options:
   --cache-expire CACHE_EXPIRE
                         The amount of time after which the credential/data
                         cache expires, in minutes. Default: 5
+  --ignore IGNORE       Ignore a reason for a system health that is not OK: an
+                        HPE iLO subsystem whose name, or a status condition
+                        whose message, matches this Python regular expression.
+                        Case-sensitive by default; use `(?i)` for case-
+                        insensitive matching. Can be specified multiple times.
+                        Example: `--ignore="^Network$"`.
   --insecure            This option explicitly allows insecure SSL
                         connections.
   --inventory           Output the parsed components as JSON on stdout and
@@ -130,12 +142,30 @@ Everything is ok. Checked system health on 1 member.
 Member: Contoso 3500, HostName: web483, Processors: 2x Multi-Core Intel(R) Xeon(R) processor 7xxx Series (16 logical), BIOS: P79 v1.45 (12/06/2017), Power: On, LED: Off, SKU: 8675309, SerNo: 437XR1138R2
 ```
 
+HPE iLO 5, with two subsystems not OK, one of them ignored:
+
+```bash
+./redfish-systems --url=https://bmc --username=redfish-monitoring --password='linuxfabrik' --ignore='^Network$'
+```
+
+Output:
+
+```text
+Checked system health on 1 member. There are warnings.
+
+Member: HPE ProLiant DL360 Gen10, Processors: 1x Intel(R) Xeon(R) Gold 6244 CPU @ 3.60GHz, BIOS: U32 v2.32 (03/09/2020), Power: On, LED: Off, SKU: 867959-B21, SerNo: CZ00000000, Health: Warning [WARNING]
+* BIOS/Hardware Health: Warning [WARNING]
+* Network: Warning (ignored)
+```
+
 
 ## States
 
 * OK if every system reports a healthy rolled-up state.
 * WARN if a system health or health rollup state is "Warning".
 * CRIT if a system health or health rollup state is "Critical".
+* A system whose health is explained by subsystems or conditions takes the state of the ones not matched by `--ignore`, never a worse one than its health. If all are ignored, the system is OK. A health worse than every subsystem and condition keeps its state.
+* A subsystem that is not OK below a healthy system does not alert. iLO 5, for example, rates Network "Warning" for unconnected ports while the system is "OK".
 * `--always-ok` suppresses all alerts and always returns OK.
 
 
@@ -145,6 +175,13 @@ There is no perfdata.
 
 
 ## Troubleshooting
+
+### A subsystem is WARNING, but the server works as intended
+
+HPE iLO rates a subsystem "Degraded" for conditions an administrator may accept, such as unconnected network ports (Network) or a POST message (BIOS/Hardware Health).
+
+1. Check the subsystem in the iLO web interface under Information > Overview > Subsystems and Devices, and in the Integrated Management Log.
+2. If the condition is accepted, ignore the subsystem by its name, for example `--ignore='^Network$'`. A different subsystem that degrades later still alerts.
 
 ### System is WARNING or CRITICAL without a cause
 
