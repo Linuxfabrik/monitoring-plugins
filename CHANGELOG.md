@@ -137,6 +137,7 @@ Monitoring Plugins:
 * redfish-memory: Slot column filled on HPE iLO ([#1723](https://github.com/Linuxfabrik/monitoring-plugins/issues/1723)).
 * redfish-sensors: No false alarms from GPU energy counters and -1 thresholds, no leading underscore in iLO 5 fan perfdata ([#1722](https://github.com/Linuxfabrik/monitoring-plugins/issues/1722)).
 * rpm-updates: Lists packages with a dot in their name, such as `python3.13`, under their own name and version.
+* scanrootkit: No longer reports WP-CLI (`/usr/bin/wp`) as RH-Sharpe's rootkit.
 * sshd-logfile: Reads the sshd journal on Debian and Ubuntu, so a host without recent logins no longer ends in UNKNOWN ([#1742](https://github.com/Linuxfabrik/monitoring-plugins/issues/1742)).
 * swap-usage: Top processes no longer count swap shared by forked workers repeatedly with sudo; without, a note says so.
 
