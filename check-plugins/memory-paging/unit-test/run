@@ -63,6 +63,13 @@ from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN  # noqa:
 #                 a capture from a kernel old enough to still print nr_alloc_batch,
 #                 retired upstream in v4.9. Proves the check does not depend on any of
 #                 the counters that came later
+#   shared-swap-* the paging counters of thrash-1 and thrash-2, and a php-fpm master
+#                 with three forked workers that share their swapped-out pages: each
+#                 maps 40 and then 80 MiB of swap (VmSwap) but owns a quarter of it
+#                 (SwapPss), so together they gain 40 MiB, not 160 MiB
+#   shared-vmswap-* the same, but the smaps_rollup of one worker is missing, as it is
+#                 for another user's process without root, so the check falls back to
+#                 VmSwap for every process
 #   swap-out-*    captured on this workstation (Fedora 44, kernel 7.1, zram swap) from a
 #                 scope with MemoryHigh=150M allocating 1.5 GiB: the kernel parks the
 #                 pages in swap and hardly reads any of them back, which is the state
@@ -393,6 +400,78 @@ SCENARIOS = [
                 'assert-retc': STATE_CRIT,
                 'assert-in': ['mongodump'],
                 'assert-regex': r"^[^|]*\|'major_faults_per_second'=",
+            },
+        ],
+    },
+    {
+        # 40 MiB gained in 1 to 3 seconds
+        'id': 'crit-swap-forked-workers-share-counts-once',
+        'steps': [
+            {
+                'test': '',
+                'params': '--config-root=config/shared-swap-1',
+                'assert-retc': STATE_OK,
+            },
+            {
+                'test': '',
+                'params': '--config-root=config/shared-swap-2',
+                'sleep': 1.1,
+                'assert-retc': STATE_CRIT,
+                'assert-regex': r'php-fpm ! 4     ! (39\.1|19\.5|13\.0)MiB/s',
+                'assert-not-in': ['counts in full for each of them'],
+            },
+        ],
+    },
+    {
+        # 4 x 40 MiB gained in 1 to 3 seconds, and the output says why
+        'id': 'crit-swap-falls-back-to-vmswap-and-says-so',
+        'steps': [
+            {
+                'test': '',
+                'params': '--config-root=config/shared-vmswap-1',
+                'assert-retc': STATE_OK,
+            },
+            {
+                'test': '',
+                'params': '--config-root=config/shared-vmswap-2',
+                'sleep': 1.1,
+                'assert-retc': STATE_CRIT,
+                'assert-regex': r'php-fpm ! 4     ! (156\.2|78\.1|52\.1)MiB/s',
+                'assert-in': [
+                    'counts in full for each of them here. Run the check with sudo',
+                ],
+            },
+        ],
+    },
+    {
+        # SwapPss in one run and VmSwap in the next measure the same swap differently
+        'id': 'crit-no-swap-growth-when-the-swap-source-changes',
+        'steps': [
+            {
+                'test': '',
+                'params': '--config-root=config/shared-swap-1',
+                'assert-retc': STATE_OK,
+            },
+            {
+                'test': '',
+                'params': '--config-root=config/shared-vmswap-2',
+                'sleep': 1.1,
+                'assert-retc': STATE_CRIT,
+                'assert-not-in': ['Gained the most swap'],
+            },
+        ],
+    },
+    {
+        # the check may run as root, so a tree outside unit-test/ is refused
+        'id': 'unknown-config-root-outside-unit-test',
+        'steps': [
+            {
+                'test': '',
+                'params': '--config-root=/etc',
+                'assert-retc': STATE_UNKNOWN,
+                'assert-in': [
+                    'A configuration root is accepted only inside the unit tests.'
+                ],
             },
         ],
     },
