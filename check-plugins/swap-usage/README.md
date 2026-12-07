@@ -3,16 +3,18 @@
 
 ## Overview
 
-Monitors swap space usage as a percentage of total swap. On Linux, optionally lists the top processes consuming the most swap to help identify the source of high usage.
+Monitors swap space usage as a percentage of total swap. On Linux, optionally lists the top processes consuming the most swap to help identify the source of high usage. With root or sudo, swap that several processes share is split among them; without, it counts in full for each of them.
 
 **Important Notes:**
 
 * How full swap is says little about whether the host suffers from it. A host can sit at 80 percent swap usage for weeks without anyone noticing, while another one thrashes at 20 percent. The traffic to and from swap is what hurts, and the `memory-paging` check reports it as a rate.
+* Run the check with root or sudo for an accurate list of top processes. Processes share swapped-out pages, for example the copy-on-write memory of forked workers (php-fpm, Apache httpd, Collabora Online). With root, such a page is split among the processes that share it, so all processes together add up to the swap they hold (swapped-out shared memory and tmpfs pages belong to no process). Without root, the kernel only reveals the unsplit value, the list counts a shared page in full for every process, and the check says so below the list. The Service Sets of the Icinga Director basket run the check with sudo.
 
 **Data Collection:**
 
 * Uses `psutil.swap_memory()` to retrieve swap statistics (total, used, free, percent)
-* On Linux, scans `/proc` for the top `--top` processes consuming the most swap
+* On Linux, scans `/proc` for the top `--top` processes consuming the most swap. With root, each process is ranked by its proportional share of swap (`SwapPss` from `/proc/<pid>/smaps_rollup`), otherwise by `VmSwap` from `/proc/<pid>/status`. If `SwapPss` cannot be read for one of the processes with swapped-out pages, all of them are ranked by `VmSwap`, so the list never mixes both kinds of value
+* Processes with the same name are listed as one entry with their values added up
 * The top-processes feature is not available on Windows
 
 
@@ -26,6 +28,7 @@ Monitors swap space usage as a percentage of total swap. On Linux, optionally li
 | Can be called without parameters      | Yes |
 | Runs on                               | Cross-platform |
 | Compiled for Windows                  | Yes |
+| Requirements                          | User with higher permissions (root or sudo) for an accurate list of top processes on Linux |
 | 3rd Party Python modules              | `psutil` |
 
 
@@ -38,9 +41,11 @@ usage: swap-usage [-h] [-V] [--always-ok] [-c CRIT] [--no-perfdata]
 
 Monitors swap space usage as a percentage of total swap. Optionally lists the
 top processes consuming the most swap to help identify the source of high
-usage. Alerts when usage exceeds the configured thresholds. A host without any
-swap is reported as OK; raise --severity-no-swap to warn or crit to flag a
-missing swap partition where one is expected.
+usage. With root or sudo, swap that several processes share is split among
+them; without, it counts in full for each of them. Alerts when usage exceeds
+the configured thresholds. A host without any swap is reported as OK; raise
+--severity-no-swap to warn or crit to flag a missing swap partition where one
+is expected.
 
 options:
   -h, --help            show this help message and exit
@@ -68,18 +73,37 @@ https://linuxfabrik.github.io/monitoring-plugins/check-plugins/swap-usage/
 ## Usage Examples
 
 ```bash
+sudo ./swap-usage --warning=70 --critical=90 --top=3
+```
+
+Output:
+
+```text
+50.2% - total: 2.0GiB, used: 1.0GiB, free: 1019.6MiB
+
+Top 3 processes that use the most swap space:
+1. mariadbd: 407.7MiB
+2. coolwsd: 60.4MiB
+3. kit_spare_012: 40.0MiB
+```
+
+Without root, on the same host:
+
+```bash
 ./swap-usage --warning=70 --critical=90 --top=3
 ```
 
 Output:
 
 ```text
-77.7% - total: 2.0GiB, used: 1.6GiB, free: 456.1MiB
+50.2% - total: 2.0GiB, used: 1.0GiB, free: 1019.6MiB
 
 Top 3 processes that use the most swap space:
-1. php-fpm: 1.6GiB
-2. icinga2: 7.7MiB
-3. tuned: 3.9MiB
+1. mariadbd: 407.7MiB
+2. kit_spare_008: 308.9MiB
+3. kit_spare_00b: 308.9MiB
+
+The values above count swap that processes share, for example forked workers, in full for each of them, so they can add up to more than the used swap. Run the check with sudo to get the proportional share of each process.
 ```
 
 
@@ -103,6 +127,12 @@ Top 3 processes that use the most swap space:
 
 
 ## Troubleshooting
+
+### The top processes add up to more than the used swap
+
+`The values above count swap that processes share, for example forked workers, in full for each of them, ...`
+
+The check could not read the proportional share of swap for every process, which only root (more precisely, a caller with `CAP_SYS_PTRACE`) may read for other users' processes. Deploy the sudoers file from `assets/sudoers/` and run the check through `sudo`, as the Service Sets of the Icinga Director basket do. Inside a container, root additionally needs the `SYS_PTRACE` capability, which Podman and Docker drop by default.
 
 ### `Python module "psutil" is not installed.`
 

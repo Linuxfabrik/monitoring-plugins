@@ -26,7 +26,17 @@ from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 #      "percent": <0..100>, "sin": <bytes>, "sout": <bytes>}
 #
 # When `--test` is active, the /proc-tree scan for top processes is
-# skipped so that the test stays deterministic on any host.
+# skipped so that the test stays deterministic on any host, unless the
+# hidden `--config-root` points it at a fixture tree below `config/`.
+# Both trees hold the same processes: mariadbd with 400 MiB of swap of
+# its own, and forkit with three forked kit_spare children that each map
+# 300 MiB of swap but own only 40 MiB of it (forkit 35 MiB), plus a
+# kernel thread without a VmSwap line and a process without swap, whose
+# smaps_rollup is not there either.
+#
+#   swappss          smaps_rollup is readable for every process with swap
+#   vmswap-fallback  the smaps_rollup of one running kit_spare is missing,
+#                    as it is for another user's process without root
 TESTS = [
     {
         'id': 'ok-no-swap-in-use',
@@ -35,6 +45,39 @@ TESTS = [
         'assert-in': ['0.0%', 'total:'],
         # how much the host pages is a rate, and `memory-paging` reports it
         'assert-not-in': ['swapped in:', "'sin'=", "'sout'="],
+    },
+    {
+        'id': 'ok-top-processes-by-proportional-share',
+        'test': 'stdout/half-used,,0',
+        'params': '--config-root=config/swappss --top=3',
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            '1. mariadbd: 400.0MiB',
+            '2. kit_spare: 120.0MiB',
+            '3. forkit: 35.0MiB',
+        ],
+        'assert-not-in': ['systemd', 'kthreadd', 'bash', 'count swap that processes'],
+    },
+    {
+        # one unreadable smaps_rollup puts every process on VmSwap, and says so
+        'id': 'ok-top-processes-fall-back-to-vmswap',
+        'test': 'stdout/half-used,,0',
+        'params': '--config-root=config/vmswap-fallback --top=3',
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            '1. kit_spare: 900.0MiB',
+            '2. mariadbd: 400.0MiB',
+            '3. forkit: 300.0MiB',
+            'Run the check with sudo to get the proportional share',
+        ],
+    },
+    {
+        # the check runs as root, so a tree outside unit-test/ is refused
+        'id': 'unknown-config-root-outside-unit-test',
+        'test': 'stdout/half-used,,0',
+        'params': '--config-root=/etc',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['A configuration root is accepted only inside the unit tests.'],
     },
     {
         'id': 'ok-half-used',
