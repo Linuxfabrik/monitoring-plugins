@@ -128,15 +128,20 @@ If you still choose it, keep the agent updated and restrict who can reach port 5
 
 ### Directory C:\Windows\TEMP lets other accounts replace its entries
 
-A plugin that keeps a cache or state file stops with `Directory C:\Windows\TEMP lets other accounts replace its entries, refusing to use it` or `... belongs to another account, refusing to use it`. This happens when the Icinga 2 agent runs as `LocalSystem`, whose temporary directory is `C:\Windows\Temp`, and an installer or an administrator has given other accounts more rights on it than Windows does. Such an account could swap the plugins' files for its own, so the plugins refuse to use the directory.
+A plugin that keeps a cache or state file stops with `Directory C:\Windows\TEMP lets other accounts replace its entries, refusing to use it` or `... belongs to another account, refusing to use it`. This happens when the Icinga 2 agent runs as `LocalSystem`, whose temporary directory is `C:\Windows\Temp`, and an installer or an administrator has given other accounts more rights on it than Windows does. Such an account could swap the plugins' files for its own, so the plugins refuse to use the directory. A common example is Microsoft Entra Connect (Azure AD Connect), whose sync service account `AAD_<id>` may hold Modify and Delete Subfolders and Files on `C:\Windows\Temp`.
 
-`icacls C:\Windows\Temp` shows the current permissions. To reset owner and permissions to the Windows default, and to delete the plugins' cache, which may have been tampered with, run in an elevated PowerShell:
+`icacls C:\Windows\Temp` shows the current permissions. To back them up, reset owner and permissions to the Windows default, and delete the plugins' cache, which may have been tampered with, run in an elevated PowerShell:
 
 ```powershell
+icacls C:\Windows\Temp /save C:\Windows\Temp-acl.bak
 $acl = Get-Acl -LiteralPath C:\Windows\Temp
 $acl.SetSecurityDescriptorSddlForm('O:SYG:SYD:PAI(A;OICIIO;GA;;;CO)(A;OICIIO;GA;;;SY)(A;;FA;;;SY)(A;OICIIO;GA;;;BA)(A;;FA;;;BA)(A;CI;0x100026;;;BU)')
 Set-Acl -LiteralPath C:\Windows\Temp -AclObject $acl
 Remove-Item -LiteralPath C:\Windows\Temp\linuxfabrik-monitoring-plugins-S-1-5-18 -Recurse -Force
 ```
 
-This is the default of Windows 10, Windows 11 and Windows Server 2016 to 2025: owner SYSTEM, full control for SYSTEM and Administrators, and Users may only create files and folders. If an application relied on the removed permissions, give it a directory of its own instead.
+This is the default of Windows 10, Windows 11 and Windows Server 2016 to 2025: owner SYSTEM, full control for SYSTEM and Administrators, and Users may only create files and folders. Any account in Users can still create files and folders in `C:\Windows\Temp` and keeps full control over its own, so applications that only use their own temporary files keep working. If an application relied on the removed permissions, give it a directory of its own instead. To restore the saved permissions:
+
+```powershell
+icacls C:\Windows /restore C:\Windows\Temp-acl.bak
+```
