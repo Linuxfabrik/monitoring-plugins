@@ -85,6 +85,7 @@ Icinga Director:
 * Collabora Online Service Set: Also runs collabora-stats, which needs the admin console password in `/var/spool/icinga2/.collabora`.
 * deb-updates, rpm-updates: Check for updates every 8 hours instead of once a day, and alert on a pending security update only after 30 hours.
 * FreeIPA Server Service Set: Also checks the result of ipa-healthcheck and its timer.
+* libvirtd, virtqemud Service Sets: Also check the virtlogd socket; virtqemud also checks the network, secret and storage daemons.
 * MariaDB and MySQL Metrics Service Sets: Also check long-running queries, which moved there from the Schemas Service Sets.
 * needs-restarting: Alerts on a pending reboot or service restart only after 24 hours instead of 4 hours.
 * OS - \* Basic Service Sets: `Rpm Updates` runs with sudo, so it also counts updates from repositories whose repo file only root may read; pending updates start their grace period over once.
@@ -114,10 +115,6 @@ Icinga Director:
 
 ### Fixed
 
-Build, CI/CD:
-
-* MSI: installing it over an earlier MSI updates the plugins; until now, the update was skipped without an error, and the host kept the plugins of its first MSI install
-
 Monitoring Plugins:
 
 * No traceback on `null` lists, no `None` or padding in tables (all redfish-\* checks).
@@ -138,6 +135,14 @@ Monitoring Plugins:
 * redfish-sensors: No false alarms from GPU energy counters and -1 thresholds, no leading underscore in iLO 5 fan perfdata ([#1722](https://github.com/Linuxfabrik/monitoring-plugins/issues/1722)).
 * rpm-updates: Lists packages with a dot in their name, such as `python3.13`, under their own name and version.
 * sshd-logfile: Reads the sshd journal on Debian and Ubuntu, so a host without recent logins no longer ends in UNKNOWN ([#1742](https://github.com/Linuxfabrik/monitoring-plugins/issues/1742)).
+
+Icinga Director:
+
+* libvirtd Service Set: No longer alerts on a KVM host without running virtual machines.
+
+Build, CI/CD:
+
+* MSI: installing it over an earlier MSI updates the plugins; until now, the update was skipped without an error, and the host kept the plugins of its first MSI install
 
 
 ## [v8.1.0] - 2026-10-27
