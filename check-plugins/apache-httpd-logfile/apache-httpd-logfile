@@ -30,7 +30,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026120101'
+__version__ = '2026120701'
 
 DESCRIPTION = """Scans the Apache HTTP Server error log for the events an administrator
 has to act on: children that died on a signal or had to be killed at a stop, a server that
@@ -1729,15 +1729,16 @@ def main():
         lib.base.cu(
             '`ErrorLog` hands the log to syslog, so it is not a file this check '
             'can open. Point `--server-log` at the systemd unit '
-            '(`--server-log=systemd:httpd.service`) or at the file the syslog '
-            'daemon writes.'
+            '(`--server-log=systemd:httpd.service`, on Debian and Ubuntu '
+            '`systemd:apache2.service`) or at the file the syslog daemon writes.'
         )
     if server_logs == [PIPE_TARGET]:
         lib.base.cu(
             '`ErrorLog` pipes the log into a program, so it is not a file this '
             'check can open. Name the file that program writes with '
             '`--server-log`, or point the parameter at the systemd unit '
-            '(`--server-log=systemd:httpd.service`).'
+            '(`--server-log=systemd:httpd.service`, on Debian and Ubuntu '
+            '`systemd:apache2.service`).'
         )
 
     # The plugin runs as root via sudo, so restrict an on-disk log to the system

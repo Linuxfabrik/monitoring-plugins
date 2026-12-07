@@ -315,6 +315,17 @@ CASES = [
         ],
     },
     {
+        # The hint names the unit the way the host runs it: on Debian and Ubuntu
+        # `sshd.service` is an alias, and its journal holds nothing (#1742).
+        'id': 'unknown-source-holds-no-sshd-line-hint-names-the-unit',
+        'params': [
+            f'--config-root={config_root("unit-debian")}',
+            f'--server-log={aged("not-an-sshd-log.txt")}',
+        ],
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['`--server-log=systemd:ssh.service`'],
+    },
+    {
         'id': 'unknown-no-log-and-no-unit-on-this-host',
         'params': [f'--config-root={config_root("nothing")}'],
         'assert-retc': STATE_UNKNOWN,
@@ -692,6 +703,8 @@ class TestSourceDetection(unittest.TestCase):
 
     def test_a_host_without_a_syslog_daemon_falls_back_to_the_unit(self):
         # Both names the distributions use, and both directories systemd reads.
+        # Debian and Ubuntu link `sshd.service` to `ssh.service` as an alias, and
+        # the journal files the entries under `ssh.service` only (#1742).
         self.assertIsNone(sshd_logfile.get_log_file_real_path(config_root('unit-rhel')))
         self.assertEqual(
             sshd_logfile.get_unit(config_root('unit-rhel')), 'sshd.service'

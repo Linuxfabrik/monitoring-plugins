@@ -29,7 +29,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026120101'
+__version__ = '2026120701'
 
 DESCRIPTION = """Scans the log of the OpenSSH server for the events an administrator has to
 act on: a server that refused to start, a host key it could not load, a key file it refused
@@ -1393,6 +1393,9 @@ def main():
     if evaluated_cnt and not recognized_cnt:
         if ack_conn is not None:
             lib.db_sqlite.close(ack_conn)
+        # The unit this host runs sshd as, so the hint works as given on Debian
+        # and Ubuntu too, where it is `ssh.service`.
+        unit = get_unit(args.CONFIG_ROOT) or UNIT_CANDIDATES[0]
         lib.base.oao(
             f'None of the {evaluated_cnt} '
             f'{lib.txt.pluralize("line", evaluated_cnt)} read from '
@@ -1401,7 +1404,7 @@ def main():
             f'window reaches back. sshd logs to the `AUTHPRIV` syslog '
             f'facility unless `SyslogFacility` says otherwise; point '
             f'`--server-log` at the file that facility ends up in, or at the '
-            f'unit in the journal (`--server-log=systemd:sshd.service`).',
+            f'unit in the journal (`--server-log=systemd:{unit}`).',
             STATE_UNKNOWN,
         )
 

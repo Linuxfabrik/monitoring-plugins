@@ -413,7 +413,7 @@ Not one line in the window carried a PHP-FPM log level or the prefix PHP writes,
 
 ### `error_log` is set to syslog
 
-PHP-FPM then hands its messages to the syslog daemon and writes no file of its own. Point the check at the unit instead, with `--server-log=systemd:php-fpm.service`, or at the file the syslog daemon writes them to.
+PHP-FPM then hands its messages to the syslog daemon and writes no file of its own. Point the check at the unit instead, with `--server-log=systemd:php-fpm.service` (on Debian and Ubuntu named after the PHP version, for example `systemd:php8.2-fpm.service`), or at the file the syslog daemon writes them to.
 
 ### No backtrace for a slow request
 
