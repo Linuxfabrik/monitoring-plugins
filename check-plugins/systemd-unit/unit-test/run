@@ -182,6 +182,52 @@ TESTS = [
         'test': 'stdout/timer-waiting,,0',
         'params': '--unit=lftest.timer --substate=waiting --substate=running',
         'assert-retc': STATE_OK,
+    },  # A pattern checks every loaded unit it matches, here both instances of a
+    # template unit, captured on Rocky 9 (systemd 252) with
+    # `systemctl show ... -- 'tomcat@*.service'`.
+    {
+        'id': 'ok-pattern-two-instances-running',
+        'test': 'stdout/pattern-two-instances-running,,0',
+        'params': (
+            '--unit=tomcat@*.service --activestate=active --substate=running '
+            '--unitfilestate=enabled'
+        ),
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            '2 units matching `tomcat@*.service` in the expected state',
+            '* tomcat@author.service is loaded, active, running',
+            '* tomcat@public.service is loaded, active, running',
+        ],
+    },
+    {
+        'id': 'warn-pattern-one-instance-stopped',
+        'test': 'stdout/pattern-one-instance-stopped,,0',
+        'params': (
+            '--unit=tomcat@*.service --activestate=active --substate=running '
+            '--unitfilestate=enabled'
+        ),
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            '1 of 2 units matching `tomcat@*.service` not in the expected state',
+            '* tomcat@author.service - ActiveState is "inactive"',
+        ],
+        'assert-not-in': ['tomcat@public.service -'],
+    },
+    # systemctl prints nothing for a pattern that matches no loaded unit.
+    {
+        'id': 'crit-pattern-no-match',
+        'test': 'stdout/pattern-no-match,,0',
+        'params': '--unit=tomcat@*.service --severity=crit',
+        'assert-retc': STATE_CRIT,
+        'assert-in': ['No loaded unit matches `tomcat@*.service`'],
+    },
+    # The unit reaches systemctl, which runs as root, as a positional argument.
+    {
+        'id': 'unknown-unit-looks-like-an-option',
+        'test': 'stdout/pattern-no-match,,0',
+        'params': '--unit=-H*',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-not-in': ['No loaded unit matches'],
     },
 ]
 
