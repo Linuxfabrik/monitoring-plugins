@@ -77,11 +77,12 @@ Monitoring Plugins:
 * redfish-systems: Names the HPE iLO and Dell iDRAC subsystems behind a bad health, each can be ignored.
 * rpm-updates: Counts Rocky Linux `security` repo hot-fixes as security updates.
 * scanrootkit: Reports indicators instead of rootkits, generic paths and files any user can create only warn, detects 3 more implants.
-* systemd-unit: Says why a failed unit failed, and shows its last log lines.
+* systemd-unit: Says why a failed unit failed, and shows its last log lines. `--unit` takes a pattern such as `tomcat@*.service` and checks every loaded unit it matches.
 * systemd-units-failed: Says why each unit failed, and shows its last log lines when the check may read the journal.
 
 Icinga Director:
 
+* Apache Tomcat Service Set: Checks every Tomcat unit (`tomcat*.service`), so instances such as `tomcat@author` and Debian's `tomcat9` no longer alert as a missing `tomcat.service`.
 * Collabora Online Service Set: Also runs collabora-stats, which needs the admin console password in `/var/spool/icinga2/.collabora`.
 * deb-updates, rpm-updates: Check for updates every 8 hours instead of once a day, and alert on a pending security update only after 30 hours.
 * FreeIPA Server Service Set: Also checks the result of ipa-healthcheck and its timer.
@@ -92,6 +93,7 @@ Icinga Director:
 * OS - \* Basic Service Sets: `Memory Paging` runs with sudo for exact swap per process; its rates start over once.
 * OS - \* Basic Service Sets: `Rpm Updates` runs with sudo, so it also counts updates from repositories whose repo file only root may read; pending updates start their grace period over once.
 * OS - \* Basic Service Sets: `Systemd Units Failed` no longer alerts on a failed `ipa-healthcheck.service`.
+* Samba Service Set: Checks `smb` only. `nmb` and `winbind` moved to the Samba NetBIOS and Samba Domain Member Service Sets; tag a host `samba-netbios` or `samba-domain-member` to keep checking them.
 * Service groups `LF P1 Availability` to `LF P4 Performance`: Sort every service by how urgently it needs attention, so a team can watch only what is down or about to fail.
 * WordPress Service Set: No longer runs the WordPress security scan, which moved to a WordPress Security Scan Service Set of its own; tag a host `wordpress-security-scan` to keep it.
 
