@@ -70,6 +70,12 @@ from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN  # noqa:
 #   shared-vmswap-* the same, but the smaps_rollup of one worker is missing, as it is
 #                 for another user's process without root, so the check falls back to
 #                 VmSwap for every process
+#   worker-turnover-* a php-fpm pool replacing two of its three workers, as php-fpm
+#                 does several times a minute on a busy host, next to a mariadbd. In
+#                 worker-turnover-2 nothing is written out to swap, and the share of
+#                 the master still grows a little, as it was measured on a live host.
+#                 In worker-turnover-swap-out-2 pages go out, all of them to mariadbd,
+#                 while the pool holds as much swap as before
 #   swap-out-*    captured on this workstation (Fedora 44, kernel 7.1, zram swap) from a
 #                 scope with MemoryHigh=150M allocating 1.5 GiB: the kernel parks the
 #                 pages in swap and hardly reads any of them back, which is the state
@@ -458,6 +464,46 @@ SCENARIOS = [
                 'sleep': 1.1,
                 'assert-retc': STATE_CRIT,
                 'assert-not-in': ['Gained the most swap'],
+            },
+        ],
+    },
+    {
+        # Workers that come and go take over swap their master already holds, so
+        # without any page written out there is no swap gained to show
+        'id': 'ok-no-swap-gained-without-pages-written-out',
+        'steps': [
+            {
+                'test': '',
+                'params': '--config-root=config/worker-turnover-1',
+                'assert-retc': STATE_OK,
+            },
+            {
+                'test': '',
+                'params': '--config-root=config/worker-turnover-2',
+                'sleep': 1.1,
+                'assert-retc': STATE_OK,
+                'assert-regex': r'swap out 0\.0?B/s',
+                'assert-not-in': ['Gained the most swap'],
+            },
+        ],
+    },
+    {
+        # Pages go out to mariadbd while the pool replaces two workers: the pool as a
+        # whole gained nothing, so only mariadbd is named
+        'id': 'crit-worker-turnover-is-no-swap-gained',
+        'steps': [
+            {
+                'test': '',
+                'params': '--config-root=config/worker-turnover-1',
+                'assert-retc': STATE_OK,
+            },
+            {
+                'test': '',
+                'params': '--config-root=config/worker-turnover-swap-out-2',
+                'sleep': 1.1,
+                'assert-retc': STATE_CRIT,
+                'assert-regex': r'(?s)Gained the most swap.*mariadbd ! 1 ',
+                'assert-not-in': ['php-fpm'],
             },
         ],
     },

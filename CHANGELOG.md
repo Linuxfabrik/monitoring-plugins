@@ -127,7 +127,7 @@ Monitoring Plugins:
 * apache-httpd-security: A lock file in `/tmp` or a core dump directory in the document root gets the advice to move it, instead of a `chmod` that would break `/tmp`.
 * dmesg: Ignores `SMBus base address uninitialized` on Intel hosts too.
 * graylog-version: No longer times out right after a reboot on RHEL 8.
-* memory-paging: Swap shared by forked workers counts once in the process table with sudo; without, a note says so.
+* memory-paging: Workers coming and going no longer show as swap gained, and swap they share counts once with sudo.
 * mysql-index-health: Never suggests dropping a primary key as a redundant index.
 * mysql-logfile: A MariaDB restart counts as one shutdown, and denied logins no longer come with "No errors or warnings found".
 * mysql-memory: No more false alarms from a large `max_allowed_packet` or `join_buffer_size` on MariaDB 11, and the Performance Schema memory is counted.

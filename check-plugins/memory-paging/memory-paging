@@ -26,7 +26,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026120701'
+__version__ = '2026120702'
 
 DESCRIPTION = """Reports how much a host pages, as per-second rates measured between two runs: the
 traffic it moves to and from swap, and how often a process had to wait for the disk
@@ -436,30 +436,50 @@ def read_processes(root):
 def group_processes(previous, current, seconds):
     """Return the processes grouped by name, with what each group did since `previous`.
 
-    A process that was not there before counts with everything it has so far, because
-    all of it happened within the interval. A process that ended in between is gone with
-    its numbers. Several workers of the same name (a pool of PHP processes) are one row.
+    Several workers of the same name (a pool of PHP processes) are one row. For the
+    major faults, a process that was not there before counts with everything it has so
+    far, because all of it happened within the interval, and a process that ended in
+    between is gone with its numbers.
+
+    The swap is compared per group, as the sum over all processes of that name now
+    against the sum then. A pool replaces its workers all the time: with `pm = dynamic`,
+    php-fpm forks them from its master and ends them again as the number of idle
+    workers moves between `pm.min_spare_servers` and `pm.max_spare_servers`
+    (`fpm_pctl_perform_idle_server_maintenance()` in sapi/fpm/fpm/fpm_process_ctl.c,
+    php-src master of 2026-10). Measured on a Nextcloud host (Rocky 10, kernel 6.12):
+    9 workers forked and 7 ended within a minute, with no page written out to swap.
+    A forked worker shares the swapped-out pages of its master, so a new one holds swap
+    without anything being pushed out, and with `SwapPss` the shares of the others
+    shift with every worker that comes or goes. Per process, all of that would look
+    like growth; per group, it cancels out.
 
     Returns a list of dicts with the keys `comm`, `processes`, `faults` (major faults per
-    second) and `growth` (swap the group gained per second, never negative, so memory
-    read back in does not hide memory pushed out).
+    second) and `growth` (swap the group gained per second, never negative: swap read
+    back in or freed is no swap gained).
     """
     groups = {}
+    swap_before = {}
     seconds = max(seconds, 1)
+    for process in previous.values():
+        swap_before[process['comm']] = (
+            swap_before.get(process['comm'], 0) + process['swap']
+        )
     for key, process in current.items():
         before = previous.get(key, {})
         group = groups.setdefault(
             process['comm'],
-            {'comm': process['comm'], 'processes': 0, 'faults': 0, 'growth': 0},
+            {'comm': process['comm'], 'processes': 0, 'faults': 0, 'swap': 0},
         )
         group['processes'] += 1
         group['faults'] += max(
             process['major_faults'] - before.get('major_faults', 0), 0
         )
-        group['growth'] += max(process['swap'] - before.get('swap', 0), 0)
+        group['swap'] += process['swap']
     for group in groups.values():
         group['faults'] /= seconds
-        group['growth'] /= seconds
+        group['growth'] = (
+            max(group.pop('swap') - swap_before.get(group['comm'], 0), 0) / seconds
+        )
     return list(groups.values())
 
 
@@ -788,9 +808,15 @@ def main():
                 lambda value: f'{lib.human.bytes2human(value)}/s',
             ),
         ):
-            if key == 'growth' and swap_source != previous_swap_source:
-                # SwapPss and VmSwap measure the same swap differently, so a change
-                # between them (sudo added or removed) is no growth
+            # Swap a process holds can also grow without anything being written out:
+            # a forked worker shares the swap of its parent from the start (see
+            # `group_processes()`). Only pages written out within the interval are
+            # memory pushed out, so without any there is nothing to show. SwapPss and
+            # VmSwap measure the same swap differently, so a change between them (sudo
+            # added or removed) is no growth either.
+            if key == 'growth' and (
+                rates['pswpout'] <= 0 or swap_source != previous_swap_source
+            ):
                 continue
             rows = sorted(
                 (group for group in groups if group[key] > 0),
