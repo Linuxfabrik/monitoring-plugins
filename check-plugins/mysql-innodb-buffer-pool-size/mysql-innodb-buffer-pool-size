@@ -381,11 +381,14 @@ def main():
     # MariaDB 10.6.28, 10.11, 11.4 and 11.8.9 `Innodb_buffer_pool_pages_free`
     # moved between 792 and 1549 for a scan depth of 1536, never towards 0. On
     # MySQL 8.0, 8.4.13 and 9.3 it moved between 0 and 1110 for a scan depth of
-    # 1024. Both overshoot the scan depth by a few pages when the load stops,
-    # hence the 25% on top. The reserve is per instance: MySQL 8.0.46 and 8.4.13
-    # with a 1 GiB pool (65536 pages) in 8 instances and 2.3 GiB of data moved
-    # between 0 free pages under read load and 8192 to 9586 when idle, which is
-    # 8 times the scan depth and a little more.
+    # 1024. Both overshoot the scan depth when the load stops, hence the 25% on
+    # top. The overshoot is an absolute number of pages, up to about 200 on
+    # MariaDB 10.6 to 11.8.9 with the scan depth at 256 and at 1536, so a scan
+    # depth far below its default leaves the pool short of full. The reserve is
+    # per instance: MySQL 8.0.46 and 8.4.13 with a 1 GiB pool (65536 pages) in 8
+    # instances and 2.3 GiB of data moved between 0 free pages under read load
+    # and 8192 to 9586 when idle, which is 8 times the scan depth and a little
+    # more.
     free_reserve = (
         int(myvar.get('innodb_lru_scan_depth') or 0)
         * (int(myvar.get('innodb_buffer_pool_instances') or 1) or 1)
