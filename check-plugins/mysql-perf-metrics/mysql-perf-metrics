@@ -22,7 +22,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026110203'
+__version__ = '2026120801'
 
 DESCRIPTION = """Audits MySQL/MariaDB configuration knobs that have a measurable impact
 on performance or correctness but no metric of their own. Highlights settings that
@@ -54,7 +54,8 @@ What gets checked:
 - `innodb_flush_neighbors`: HDD wins from grouping seek-adjacent dirty-page flushes,
   SSD/NVMe pays in extra writes for no latency benefit, so the right value depends on
   the storage class. Virtual disks are left out unless `--storage-type` names the class,
-  since their rotational flag says nothing about the storage behind them.
+  since their rotational flag says nothing about the storage behind them; the output
+  then reports the value as not judged.
 - `innodb_io_capacity`: caps InnoDB's background flushing rate and should be sized to
   the disk's measured IOPS. Only checked when `--storage-type=ssd` is passed explicitly:
   the storage auto-detection cannot be trusted on virtualised or network-backed disks
@@ -67,7 +68,9 @@ What gets checked:
 
 The storage-aware checks need to know the disk type. `innodb_flush_neighbors` uses
 auto-detection (it reads `/sys/block/*/queue/rotational` on the host the plugin runs
-on; `0` is the safe value on any non-seeking storage, so a misread costs nothing).
+on; `0` is the safe value on any non-seeking storage, so a misread costs nothing). A SCSI
+or SATA disk also has to report a rotation rate to count as HDD
+(`/sys/block/*/device/vpd_pgb1`); VMware virtual disks, for example, report none.
 `innodb_io_capacity` is only checked when `--storage-type=ssd` is passed explicitly,
 because the rotational flag reports `0` for virtio, RBD and emulated-NVMe devices
 regardless of the real backing store: a database on HDD-backed Ceph or a throttled
@@ -159,6 +162,11 @@ DEFAULT_TIMEOUT = 3
 _TRANSIENT_BLOCK_PREFIXES = ('dm-', 'loop', 'md', 'nbd', 'ram', 'sr', 'zram')
 # Paravirtualised disks (virtio_blk, Xen), whose rotational flag is the hypervisor's word.
 _VIRTUAL_BLOCK_PREFIXES = ('vd', 'xvd')
+# Medium rotation rate in the Block Device Characteristics VPD page (SBC-4, bytes 4-5):
+# 0x0000 not reported, 0x0001 non-rotating, 0x0401-0xFFFE rotations per minute, the
+# rest reserved. Only a rate in rpm proves a spinning disk.
+_ROTATION_RATE_MIN_RPM = 0x0401
+_ROTATION_RATE_MAX_RPM = 0xFFFE
 
 
 def parse_args():
@@ -250,6 +258,38 @@ def parse_args():
     return args
 
 
+def reports_rotation_rate(block):
+    """
+    Tell whether a rotational disk proves it spins by reporting a rotation rate.
+
+    The kernel marks every SCSI disk rotational unless the Block Device
+    Characteristics VPD page (B1) says non-rotating (`sd_read_block_characteristics()`
+    in `drivers/scsi/sd.c`), so a disk that reports no rate shows up as rotational
+    whatever the storage behind it. VMware virtual disks do exactly that, verified on
+    Rocky 9 with kernel 5.14 on VMware PVSCSI; libata passes on the rate a SATA disk
+    reports.
+
+    Parameters
+    ----------
+    block : str
+        The disk's directory below `/sys/block`, e.g. `/sys/block/sda`.
+
+    Returns
+    -------
+    bool
+        False if the page reports no rate in rpm. True if it does, and also without
+        the page (no SCSI disk, a kernel that does not expose it, a device without
+        page B1), so the rotational flag stands.
+    """
+    success, vpd = lib.disk.read_file(
+        os.path.join(block, 'device', 'vpd_pgb1'), binary=True, max_bytes=8
+    )
+    if not success or len(vpd) < 6:
+        return True
+    rate = int.from_bytes(vpd[4:6], 'big')
+    return _ROTATION_RATE_MIN_RPM <= rate <= _ROTATION_RATE_MAX_RPM
+
+
 def detect_storage_type(override):
     """Return one of ('ssd', 'hdd', 'mixed', 'unknown') describing the
     block-device class behind the host's data directory. `override` is
@@ -284,7 +324,7 @@ def detect_storage_type(override):
         rotational = rotational.strip()
         if rotational == '0':
             has_ssd = True
-        elif rotational == '1':
+        elif rotational == '1' and reports_rotation_rate(block):
             has_hdd = True
     if has_ssd and not has_hdd:
         return 'ssd'
@@ -524,10 +564,22 @@ def main():
             )
 
     # innodb_flush_neighbors: 0 is right for SSD/NVMe (no seek savings),
-    # 1 or 2 is right for HDD (group adjacent dirty-page flushes). Skip
-    # silently on 'mixed' / 'unknown' storage and when the variable is
-    # not exposed by the server.
+    # 1 or 2 is right for HDD (group adjacent dirty-page flushes). On 'mixed' /
+    # 'unknown' storage the value is reported unjudged, so the admin sees why the
+    # check did not run; `--storage-type=skip` is the admin's own choice and stays
+    # silent, as does a server that does not expose the variable.
     flush_neighbors = myvar.get('innodb_flush_neighbors')
+    if flush_neighbors is not None and storage_type in ('mixed', 'unknown'):
+        if args.STORAGE_TYPE != 'skip':
+            reason = (
+                'disks of both types'
+                if storage_type == 'mixed'
+                else 'disk type unknown'
+            )
+            facts.append(
+                f'`innodb_flush_neighbors` is `{flush_neighbors}`, not judged '
+                f'({reason}, set `--storage-type`)'
+            )
     if flush_neighbors is not None and storage_type in ('ssd', 'hdd'):
         try:
             flush_val = int(flush_neighbors)

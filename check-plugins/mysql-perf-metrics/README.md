@@ -75,29 +75,31 @@ isolation levels and non-MariaDB servers skip this check. -
 flushes, SSD/NVMe pays in extra writes for no latency benefit, so the right
 value depends on the storage class. Virtual disks are left out unless
 `--storage-type` names the class, since their rotational flag says nothing
-about the storage behind them. - `innodb_io_capacity`: caps InnoDB's
-background flushing rate and should be sized to the disk's measured IOPS. Only
-checked when `--storage-type=ssd` is passed explicitly: the storage
-auto-detection cannot be trusted on virtualised or network-backed disks (Ceph,
-cloud volumes) where a slow device still reports as non-rotational. -
-Deprecated configuration variables explicitly set via `my.cnf` or `SET
-GLOBAL`. The server tolerates these as no-ops, so they hide easily until the
-next major upgrade ships without them. Compile-time defaults are silent.
-MariaDB exposes a runtime deprecation flag; on MySQL a static list filtered
-through `performance_schema.variables_info.VARIABLE_SOURCE` catches the same
-cases. The storage-aware checks need to know the disk type.
-`innodb_flush_neighbors` uses auto-detection (it reads
-`/sys/block/*/queue/rotational` on the host the plugin runs on; `0` is the
-safe value on any non-seeking storage, so a misread costs nothing).
-`innodb_io_capacity` is only checked when `--storage-type=ssd` is passed
-explicitly, because the rotational flag reports `0` for virtio, RBD and
-emulated-NVMe devices regardless of the real backing store: a database on
-HDD-backed Ceph or a throttled cloud volume would be misread as fast local
-storage and told to raise the value, which can swamp a low-IOPS device. Pass
-`--storage-type=ssd` or `--storage-type=hdd` to override the auto-detection,
-or `--storage-type=skip` to disable the storage-aware checks entirely. Alerts
-when `innodb_stats_on_metadata` is on, when `concurrent_insert` is off, and
-when a deprecated variable was set explicitly.
+about the storage behind them; the output then reports the value as not
+judged. - `innodb_io_capacity`: caps InnoDB's background flushing rate and
+should be sized to the disk's measured IOPS. Only checked when
+`--storage-type=ssd` is passed explicitly: the storage auto-detection cannot
+be trusted on virtualised or network-backed disks (Ceph, cloud volumes) where
+a slow device still reports as non-rotational. - Deprecated configuration
+variables explicitly set via `my.cnf` or `SET GLOBAL`. The server tolerates
+these as no-ops, so they hide easily until the next major upgrade ships
+without them. Compile-time defaults are silent. MariaDB exposes a runtime
+deprecation flag; on MySQL a static list filtered through
+`performance_schema.variables_info.VARIABLE_SOURCE` catches the same cases.
+The storage-aware checks need to know the disk type. `innodb_flush_neighbors`
+uses auto-detection (it reads `/sys/block/*/queue/rotational` on the host the
+plugin runs on; `0` is the safe value on any non-seeking storage, so a misread
+costs nothing). A SCSI or SATA disk also has to report a rotation rate to
+count as HDD (`/sys/block/*/device/vpd_pgb1`); VMware virtual disks, for
+example, report none. `innodb_io_capacity` is only checked when
+`--storage-type=ssd` is passed explicitly, because the rotational flag reports
+`0` for virtio, RBD and emulated-NVMe devices regardless of the real backing
+store: a database on HDD-backed Ceph or a throttled cloud volume would be
+misread as fast local storage and told to raise the value, which can swamp a
+low-IOPS device. Pass `--storage-type=ssd` or `--storage-type=hdd` to override
+the auto-detection, or `--storage-type=skip` to disable the storage-aware
+checks entirely. Alerts when `innodb_stats_on_metadata` is on, when
+`concurrent_insert` is off, and when a deprecated variable was set explicitly.
 
 options:
   -h, --help            show this help message and exit
