@@ -3,19 +3,18 @@
 
 ## Overview
 
-Monitors a Valkey server via the `INFO` command and the `MEMORY DOCTOR` subcommand. Reports memory usage, fragmentation ratio, keyspace hit rate, connected clients, replication status, and persistence state. Alerts on memory consumption, high fragmentation, low hit rates, and OS-level misconfigurations such as overcommit and transparent huge pages.
+Monitors a Valkey server via the `INFO` command, reporting memory usage, fragmentation ratio, keyspace hit rate, connected clients, replication status, and persistence state. Alerts on memory consumption, on memory the server holds beyond its data (fragmentation, client and replica buffers, Lua scripts) once it takes a relevant share of the memory, on replicas falling back to a full sync, and on OS-level misconfigurations such as overcommit and transparent huge pages.
 
 **Important Notes:**
 
-* Tested with Valkey 7.2, 8.0 and 8.1
+* Tested with Valkey 7.2, 8.0, 8.1 and 9.0
+* Memory the server holds beyond its data counts once it reaches 100 MiB and 20% of `maxmemory` (of the system memory without `maxmemory`). Each finding names its most likely cause and what to do, see [Troubleshooting](#memory-the-server-holds-beyond-its-data).
 * The `*_per_second` and `cpu_*` metrics are rates between two check runs, kept per server, so they appear from the second run on and are missing for one run after a restart of Valkey
 * `--verbose` appends the `INFO` answer below the result, one field per line
-* "I'm here to keep you safe, Sam. I want to help you." comes from the character GERTY in the movie "Moon" (2009).
 
 **Data Collection:**
 
 * Executes `valkey-cli info default` to collect server, memory, keyspace, replication, persistence, CPU, and stats sections
-* Executes `valkey-cli memory doctor` to detect memory issues
 * Reads OS kernel parameters (`/proc/sys/vm/overcommit_memory`, `/sys/kernel/mm/transparent_hugepage/enabled`, `/proc/sys/net/core/somaxconn`, `/proc/sys/net/ipv4/tcp_max_syn_backlog`) to verify system-level configuration
 * Supports TLS connections via `--tls` and `--cacert`
 * Supports Unix socket connections via `--socket`
@@ -48,9 +47,11 @@ usage: valkey-status [-h] [-V] [--always-ok] [--cacert CACERT] [-c CRIT]
 
 Monitors a Valkey server via the INFO command. Reports memory usage,
 fragmentation ratio, keyspace hit rate, connected clients, replication status,
-and persistence state. Alerts on memory consumption, high fragmentation, low
-hit rates, and OS-level misconfigurations such as overcommit and transparent
-huge pages. Includes Valkey Memory Doctor diagnostics when available.
+and persistence state. Alerts on memory consumption, on memory the server
+holds beyond its data (fragmentation, client and replica buffers, Lua scripts)
+once it takes a relevant share of the memory, on replicas falling back to a
+full sync, and on OS-level misconfigurations such as overcommit and
+transparent huge pages.
 
 options:
   -h, --help            show this help message and exit
@@ -113,22 +114,21 @@ https://linuxfabrik.github.io/monitoring-plugins/check-plugins/valkey-status/
 Output:
 
 ```text
-Valkey v8.0.3 (based on Redis v7.2.4), standalone mode on 127.0.0.1:6379, /etc/valkey/valkey.conf,
-up 52m 17s, unlimited memory usage enabled, 0.0% memory usage (959.1KiB/3.8GiB, 959.1KiB peak,
-14.5MiB RSS), maxmemory-policy=noeviction, 0.0 evicted keys, 0.0 expired keys, hit rate 0%
-(0 hits, 0 misses), vm.overcommit_memory is not set to 1, kernel transparent_hugepage
-is not set to "madvise" or "never"
+Valkey v9.0.8 (based on Redis v7.2.4), standalone mode on 127.0.0.1:6379, up 1m 18s, 20.7% memory
+usage (106.2MiB/512.0MiB, 328.8MiB peak, 164.8MiB RSS), maxmemory-policy=noeviction, 1 DB (db0) with
+600000 keys, 0 evicted keys, 0 expired keys, hit rate 0% (0 hits, 0 misses), vm.overcommit_memory is
+not set to 1
 ```
 
 
 ## States
 
-* OK if memory usage is below the warning threshold and no OS or memory doctor issues are detected.
+* OK if memory usage is below the warning threshold and no OS-level misconfigurations or memory findings are detected.
 * WARN or CRIT if memory usage exceeds `--warning` (default: 90) or `--critical` (default: None).
 * WARN when `maxmemory` is 0 (unless `--ignore-maxmemory0`).
 * WARN on OS misconfigurations: `vm.overcommit_memory`, `transparent_hugepage`, `somaxconn` (each suppressible via the corresponding `--ignore-*` flag).
 * WARN if replicas were denied a partial resync since the previous check and had to fall back to a full sync, unless suppressed via `--ignore-sync-partial-err`. A denial before the previous check, still counted by the server until its restart, does not warn again.
-* WARN on memory doctor findings (peak-memory-only and jemalloc-related high-RSS are auto-suppressed).
+* WARN if the server holds memory beyond its data (RSS the data does not explain, client buffers, replica buffers, Lua scripts) of at least 100 MiB and 20% of `maxmemory`, or of the system memory without `maxmemory`.
 * WARN if `valkey-cli` cannot reach the server, or gets no answer within `--timeout`.
 * UNKNOWN if the login fails, because `--password` is missing or Valkey rejects the username or password.
 * `--always-ok` suppresses all alerts and always returns OK.
@@ -208,6 +208,19 @@ A replica lost its connection to this primary, asked to continue where it left o
 1. Look for the reason in the Valkey log of the primary: `for lack of backlog` or `Replication ID mismatch`.
 2. On `for lack of backlog`, the replication backlog is too small to cover the time a replica is away. Raise `repl-backlog-size` in `valkey.conf` (the default is 10 MB), or at runtime with `valkey-cli config set repl-backlog-size 64mb`.
 3. On `Replication ID mismatch`, the primary changed its replication history, for example after a restart without persistence. Check why the primary restarted or lost its data.
+
+### Memory the server holds beyond its data
+
+`RSS beyond the data`, `client buffers use`, `replica buffers use`, `Lua scripts use`
+
+The server holds memory that is not its data, and it takes at least 100 MiB and 20% of `maxmemory`. The finding names the most likely cause:
+
+1. `mostly fragmentation`: deleted or shrunk keys left the allocator's pages half empty. `valkey-cli config set activedefrag yes` compacts them at runtime, and `activedefrag yes` in the configuration keeps it that way. A server built against the system jemalloc (the Debian and Ubuntu packages) refuses this; there only a restart returns the memory.
+2. `mostly pages the allocator keeps`: free pages and the allocator's own metadata, typically after a peak. `valkey-cli memory purge` returns the free pages (Valkey does this on its own after 10 seconds). The metadata only goes away with a restart.
+3. `mostly memory outside the allocator`: memory of Lua scripts or of modules. `valkey-cli module list` shows the loaded modules.
+4. `client buffers use`: normal clients hold large output or query buffers, typically a Pub/Sub subscriber that does not read fast enough or a client sending large pipelines. `valkey-cli client list` shows them with a large `omem` or `qbuf`. These buffers count towards `maxmemory` and push out keys.
+5. `replica buffers use`: a replica does not keep up and the primary buffers what it has not received yet. Compare `master_repl_offset` with the `offset` of each replica in `valkey-cli info replication`, then check the network and the load of that replica.
+6. `Lua scripts use`: the application generates a new script per call instead of passing the variable parts as `KEYS` and `ARGV`. Fix the application, `valkey-cli script flush` empties the cache in the meantime.
 
 ## Credits, License
 

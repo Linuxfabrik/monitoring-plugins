@@ -21,6 +21,9 @@ from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 # image, started without a configuration file and later with `requirepass`. The
 # kernel settings (overcommit, transparent huge pages, somaxconn) are read from the
 # host running the test, so only the testcase that ignores them pins OK.
+# the OS checks read the test host, not the fixture
+IGNORE_OS = '--ignore-overcommit --ignore-somaxconn --ignore-thp'
+
 TESTS = [
     {
         'id': 'warn-valkey-8.1-standalone-maxmemory-unlimited',
@@ -106,6 +109,67 @@ TESTS = [
             '2 DBs (db0 db1) with 200 keys',
             "'keyspace_db0_expires'=100;;;0",
             "'keyspace_db1_keys'=100;;;0",
+        ],
+    },
+    # Memory the server holds beyond its data. The fixtures come from containers:
+    # 2.4M keys written and three quarters deleted again under `maxmemory 512mb`,
+    # then `activedefrag yes`.
+    {
+        'id': 'warn-valkey-9.0-fragmented',
+        'test': 'stdout/valkey-9.0-fragmented,,0',
+        'params': IGNORE_OS,
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            '238.3MiB RSS beyond the data (mostly fragmentation,'
+            ' `CONFIG SET activedefrag yes` compacts it',
+        ],
+        'assert-not-in': ['Sam', 'MEMORY PURGE'],
+    },
+    {
+        'id': 'ok-valkey-9.0-defragmented',
+        'test': 'stdout/valkey-9.0-defragmented,,0',
+        'params': IGNORE_OS,
+        'assert-retc': STATE_OK,
+        'assert-not-in': ['RSS beyond the data'],
+    },
+    # Valkey built against the system jemalloc reports `allocator_frag_bytes:0`
+    # however fragmented it is (Debian 13).
+    {
+        'id': 'warn-valkey-8.1-debian-fragmented-frag-bytes-zero',
+        'test': 'stdout/valkey-8.1-debian-fragmented,,0',
+        'params': IGNORE_OS,
+        'assert-retc': STATE_WARN,
+        'assert-in': ['233.0MiB RSS beyond the data (mostly fragmentation,'],
+    },
+    # A client that sent 8 GETs for a 50 MiB key without reading the replies.
+    {
+        'id': 'warn-valkey-9.0-slow-client',
+        'test': 'stdout/valkey-9.0-slow-client,,0',
+        'params': IGNORE_OS,
+        'assert-retc': STATE_WARN,
+        'assert-in': ['client buffers use 400.0MiB (`CLIENT LIST`'],
+        'assert-not-in': ['RSS beyond the data'],
+    },
+    # A paused replica while the master writes 180 MiB.
+    {
+        'id': 'warn-valkey-9.0-replica-lagging',
+        'test': 'stdout/valkey-9.0-replica-lagging,,0',
+        'params': IGNORE_OS,
+        'assert-retc': STATE_WARN,
+        'assert-in': ['replica buffers use 168.0MiB (a replica does not keep up'],
+    },
+    # 400000 scripts via SCRIPT LOAD. Valkey keeps the Lua VM outside
+    # `used_memory`; what libc adds on top of `used_memory_lua` stays visible as
+    # memory outside the allocator.
+    {
+        'id': 'warn-valkey-9.0-many-scripts',
+        'test': 'stdout/valkey-9.0-many-scripts,,0',
+        'params': IGNORE_OS,
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            'Lua scripts use 248.6MiB (400000 cached scripts',
+            '115.3MiB RSS beyond the data (mostly memory outside the allocator,'
+            ' used by Lua scripts',
         ],
     },
 ]
