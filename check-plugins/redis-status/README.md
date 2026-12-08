@@ -7,7 +7,7 @@ Monitors a Redis server via the `INFO` command, reporting memory usage, fragment
 
 **Important Notes:**
 
-* Supports Redis 5.0 and newer
+* Supports Redis 5.0.3 and newer
 * Memory the server holds beyond its data counts once it reaches 100 MiB and 20% of `maxmemory` (of the system memory without `maxmemory`). Each finding names its most likely cause and what to do, see [Troubleshooting](#memory-the-server-holds-beyond-its-data).
 * Requires the `redis-cli` command-line tool
 * The `*_per_second` and `cpu_*` metrics are rates between two check runs, kept per server, so they appear from the second run on and are missing for one run after a restart of Redis

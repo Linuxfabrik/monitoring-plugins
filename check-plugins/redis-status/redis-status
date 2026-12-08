@@ -28,7 +28,7 @@ from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 __author__ = """
 Linuxfabrik GmbH, Zurich/Switzerland;
 """
-__version__ = '2026120801'
+__version__ = '2026120802'
 
 DESCRIPTION = """Monitors a Redis server via the INFO command. Reports memory usage, fragmentation
 ratio, keyspace hit rate, connected clients, replication status, and persistence state.
@@ -228,15 +228,6 @@ def parse_args():
     return args
 
 
-def cli_ignores_env_auth(env, args):
-    """Whether the installed `redis-cli` predates 5.0.3 and so ignores `REDISCLI_AUTH`.
-    An unreadable version counts as new, keeping the password off the command line.
-    """
-    stdout, _, _ = run_cli(['redis-cli', '--version'], env, args)
-    match = re.search(r'(\d+)\.(\d+)\.(\d+)', stdout)
-    return bool(match) and tuple(int(part) for part in match.groups()) < (5, 0, 3)
-
-
 def get_memory_findings(result):
     """Return `(message, state)` tuples for the memory the server holds beyond its
     data: the RSS the data does not explain, client and replica buffers, and the Lua
@@ -419,20 +410,6 @@ def main():
     # fetch data using `x-cli info default`
     if args.TEST is None:
         stdout, stderr, retc = run_cli([*base_cmd, 'info', 'default'], env, args)
-        if (
-            args.PASSWORD
-            and stdout.startswith('NOAUTH')
-            and 'AUTH failed' not in stderr
-            and cli_ignores_env_auth(env, args)
-        ):
-            # A `redis-cli` older than 5.0.3 ignores `REDISCLI_AUTH` and sends no
-            # AUTH at all. Only for such a client the password goes on the command
-            # line, as it did before. A newer one answers a wrong password with
-            # NOAUTH as well (5.0.3 prints no `AUTH failed`), which is why the
-            # version decides and not the answer.
-            base_cmd += ['-a', args.PASSWORD]
-            stdout, stderr, retc = run_cli([*base_cmd, 'info', 'default'], env, args)
-        # do not echo the full cmd, it may contain the password
         # a refused login is judged below: redis-cli 6.2 exits 1 on it, 7.4 exits 0
         if retc != 0 and 'AUTH failed' not in stderr:
             lib.base.oao(
