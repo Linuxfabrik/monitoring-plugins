@@ -14,6 +14,7 @@ sys.path.insert(0, '..')
 
 import unittest
 
+import lib.base
 import lib.lftest
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
@@ -45,31 +46,6 @@ TESTS = [
         'assert-in': ['0.0%', 'total:'],
         # how much the host pages is a rate, and `memory-paging` reports it
         'assert-not-in': ['swapped in:', "'sin'=", "'sout'="],
-    },
-    {
-        'id': 'ok-top-processes-by-proportional-share',
-        'test': 'stdout/half-used,,0',
-        'params': '--config-root=config/swappss --top=3',
-        'assert-retc': STATE_OK,
-        'assert-in': [
-            '1. mariadbd: 400.0MiB',
-            '2. kit_spare: 120.0MiB',
-            '3. forkit: 35.0MiB',
-        ],
-        'assert-not-in': ['systemd', 'kthreadd', 'bash', 'count swap that processes'],
-    },
-    {
-        # one unreadable smaps_rollup puts every process on VmSwap, and says so
-        'id': 'ok-top-processes-fall-back-to-vmswap',
-        'test': 'stdout/half-used,,0',
-        'params': '--config-root=config/vmswap-fallback --top=3',
-        'assert-retc': STATE_OK,
-        'assert-in': [
-            '1. kit_spare: 900.0MiB',
-            '2. mariadbd: 400.0MiB',
-            '3. forkit: 300.0MiB',
-            'Run the check with sudo to get the proportional share',
-        ],
     },
     {
         # the check runs as root, so a tree outside unit-test/ is refused
@@ -176,6 +152,44 @@ class TestCheck(unittest.TestCase):
 
 
 lib.lftest.attach_tests(TestCheck, TESTS)
+
+
+# The top-processes table walks a /proc tree, which the check does on Linux only.
+PROC_TESTS = [
+    {
+        'id': 'ok-top-processes-by-proportional-share',
+        'test': 'stdout/half-used,,0',
+        'params': '--config-root=config/swappss --top=3',
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            '1. mariadbd: 400.0MiB',
+            '2. kit_spare: 120.0MiB',
+            '3. forkit: 35.0MiB',
+        ],
+        'assert-not-in': ['systemd', 'kthreadd', 'bash', 'count swap that processes'],
+    },
+    {
+        # one unreadable smaps_rollup puts every process on VmSwap, and says so
+        'id': 'ok-top-processes-fall-back-to-vmswap',
+        'test': 'stdout/half-used,,0',
+        'params': '--config-root=config/vmswap-fallback --top=3',
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            '1. kit_spare: 900.0MiB',
+            '2. mariadbd: 400.0MiB',
+            '3. forkit: 300.0MiB',
+            'Run the check with sudo to get the proportional share',
+        ],
+    },
+]
+
+
+@unittest.skipIf(lib.base.WINDOWS, 'the check lists no top processes on Windows')
+class TestTopProcesses(unittest.TestCase):
+    check = '../swap-usage'
+
+
+lib.lftest.attach_tests(TestTopProcesses, PROC_TESTS)
 
 
 if __name__ == '__main__':
