@@ -20,7 +20,7 @@ import lib.human
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102402'
+__version__ = '2026120801'
 
 DESCRIPTION = """Reports a single 0-100 health score for a MySQL/MariaDB server. Ports
 mysqltuner's `calculate_health_score()` weighting (Performance 40 / Security 30 /
@@ -62,6 +62,23 @@ SYSTEM_SCHEMAS = ('information_schema', 'mysql', 'performance_schema', 'sys')
 # size is large enough"; see `check-plugins/mysql-innodb-buffer-pool-size`
 # for the same constant. Used for the resilience log-safety component.
 LOG_SAFETY_THRESHOLD_BYTES = 256 * 1024 * 1024
+
+# Fix hint per component, shown when the component misses its maximum. An "aim for"
+# target is the value from which the component scores full points, so a server that
+# meets it is never told to aim for it.
+COMPONENT_HINTS = {
+    'Buffer pool hit rate': (
+        'aim for > 99%; see `mysql-innodb-buffer-pool-size` for fixes'
+    ),
+    'Connection usage': 'aim for < 80%; see `mysql-connections` for fixes',
+    'Log safety': 'see `mysql-innodb-buffer-pool-size` for fixes',
+    'Metadata': 'see `mysql-table-indexes` for fixes',
+    'Replication lag': 'see `mysql-replica-status` for fixes',
+    # TLS findings count here as well, and only `mysql-tls` reports them.
+    'Security issues': 'see `mysql-tls` and `mysql-user-security` for fixes',
+    'Temp tables on disk': 'aim for < 10%; see `mysql-temp-tables` for fixes',
+    'Thread cache hit rate': 'aim for > 90%; see `mysql-thread-cache` for fixes',
+}
 
 
 def parse_args():
@@ -538,10 +555,10 @@ def main():
         else f'redo cap {res_logs_val // (1024 * 1024)}MiB'
     )
 
-    def _line(label, value_text, score, max_score, hint):
+    def _line(label, value_text, score, max_score):
         """Append the fix hint only when the component is below its max."""
         base = f'* {label}: {value_text} ({score}/{max_score})'
-        return f'{base} - {hint}' if score < max_score else base
+        return f'{base} - {COMPONENT_HINTS[label]}' if score < max_score else base
 
     breakdown_lines = [
         'Component breakdown:',
@@ -550,56 +567,48 @@ def main():
             format_pct(perf_bp_val),
             perf_bp_score,
             10,
-            'aim for > 95%; see `mysql-innodb-buffer-pool-size` for fixes',
         ),
         _line(
             'Temp tables on disk',
             format_pct(perf_temp_val),
             perf_temp_score,
             10,
-            'aim for < 10%; see `mysql-temp-tables` for fixes',
         ),
         _line(
             'Thread cache hit rate',
             format_pct(perf_thread_val),
             perf_thread_score,
             10,
-            'aim for > 90%; see `mysql-thread-cache` for fixes',
         ),
         _line(
             'Connection usage',
             format_pct(perf_conn_val),
             perf_conn_score,
             10,
-            'aim for < 80%; see `mysql-connections` for fixes',
         ),
         _line(
             'Security issues',
             str(sec_count),
             sec_score,
             30,
-            'see `mysql-user-security` for fixes',
         ),
         _line(
             'Replication lag',
             lag_display,
             res_lag_score,
             10,
-            'see `mysql-replica-status` for fixes',
         ),
         _line(
             'Log safety',
             log_safety_line,
             res_logs_score,
             10,
-            'see `mysql-innodb-buffer-pool-size` for fixes',
         ),
         _line(
             'Metadata',
             f'{res_meta_val} InnoDB tables without `PRIMARY KEY`',
             res_meta_score,
             10,
-            'see `mysql-table-indexes` for fixes',
         ),
     ]
     sections.append('\n'.join(breakdown_lines))
