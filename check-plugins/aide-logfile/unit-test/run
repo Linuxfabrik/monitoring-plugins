@@ -336,7 +336,9 @@ TESTS = [
         'params': '--max-age 0',
         'assert-retc': STATE_OK,
         'assert-in': ['AIDE initialized its database ', 'no AIDE check has run since'],
-        'assert-regex': r"\|'entries'=35759;;;0$",
+        # the new database matches the file system, nothing is outstanding
+        'assert-regex': r"\|'added'=0;;;0 'changed'=0;;;0 'differences'=0;0;;0 "
+        r"'entries'=35759;;;0 'removed'=0;;;0$",
     },
     {
         # aide 0.17 still writes "AIDE initialized database at <path>"
@@ -389,8 +391,10 @@ TESTS = [
             ' and accepted 7 differences (2 added, 1 removed, 4 changed), no AIDE '
             'check has run since',
         ],
-        'assert-not-in': ['Added entries:', 'differences=', '[WARNING]'],
-        'assert-regex': r"\|'entries'=35760;;;0$",
+        'assert-not-in': ['Added entries:', '[WARNING]'],
+        # the accepted differences are no longer outstanding
+        'assert-regex': r"\|'added'=0;;;0 'changed'=0;;;0 'differences'=0;0;;0 "
+        r"'entries'=35760;;;0 'removed'=0;;;0$",
     },
     {
         'id': 'ok-update-moved-aide-0.19',

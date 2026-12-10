@@ -27,7 +27,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102502'
+__version__ = '2026121001'
 
 DESCRIPTION = """Evaluates the report of the last AIDE file integrity check, which a timer such
 as aidecheck.timer runs on the host at regular intervals, and reports the number of added,
@@ -805,10 +805,19 @@ def main():
     if in_progress:
         first, sep, rest = msg.partition('\n')
         msg = f'{first}, a new AIDE run is in progress (PID {in_progress}){sep}{rest}'
-    if compared and report['total'] is not None:
-        perfdata += lib.base.get_perfdata('added', report['added'], uom=None, _min=0)
+    if report['total'] is not None:
+        counts = {key: report[key] for key in GROUPS.values()}
+        if not compared:
+            # After `aide --init`, or an update whose new database replaced the old
+            # one, the database matches the file system, so no difference is
+            # outstanding until the next check. Reporting 0 instead of nothing
+            # keeps the graphs from breaking off for the hours until that check.
+            # Verified with aide 0.19.2 on Rocky 9.
+            counts = dict.fromkeys(counts, 0)
+            differences = 0
+        perfdata += lib.base.get_perfdata('added', counts['added'], uom=None, _min=0)
         perfdata += lib.base.get_perfdata(
-            'changed', report['changed'], uom=None, _min=0
+            'changed', counts['changed'], uom=None, _min=0
         )
         perfdata += lib.base.get_perfdata(
             'differences',
@@ -818,11 +827,9 @@ def main():
             crit=args.CRIT,
             _min=0,
         )
-    if report['total'] is not None:
         perfdata += lib.base.get_perfdata('entries', report['total'], uom=None, _min=0)
-    if compared and report['total'] is not None:
         perfdata += lib.base.get_perfdata(
-            'removed', report['removed'], uom=None, _min=0
+            'removed', counts['removed'], uom=None, _min=0
         )
 
     if report['appended']:
