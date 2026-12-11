@@ -7,7 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-**Highlights:** Two new checks catch failures that otherwise stay silent: `rpm-database` warns when the RPM database is broken and the host no longer receives updates, and `fail2ban-logfile` warns when fail2ban keeps running while its bans have no effect. With `blocky-logfile` and `blocky-stats`, the blocky DNS ad-blocker is monitored as well. The Director basket sorts every service into four priority groups, from LF P1 Availability to LF P4 Performance. Storage checks also catch rebuilding RAID volumes, unmounted NFS exports, missing md arrays and vanished multipath paths. Rewrite Nagios-range thresholds of `kvm-storage-pool` and `kvm-volume` in the disk-usage form.
+**Highlights:** New checks catch failures that otherwise stay silent, such as a broken RPM database, fail2ban bans without effect and crashing Collabora Online documents, and blocky is covered as well. Storage checks also report rebuilding RAID volumes, unmounted NFS exports and lost multipath paths, while the Director basket sorts every service into four priority groups. redis-status and valkey-status stop flagging harmless allocator overhead and only warn when wasted memory matters. Rewrite the Nagios-range thresholds of `kvm-storage-pool` and `kvm-volume` in the disk-usage form.
 
 ### Breaking Changes
 
@@ -22,6 +22,7 @@ Monitoring Plugins:
 
 * blocky-logfile: Warns when blocky failed to start, uses deprecated options, cannot download a list or gets no answer upstream.
 * blocky-stats: Reports what blocky blocks and fails to resolve, and warns when blocking is off or its lists are stale.
+* collabora-stats: Warns when Collabora Online document processes crash, documents fail to load or memory runs short.
 * fail2ban-logfile: Warns when fail2ban bans without effect: failed ban actions, lost firewall rules, banned clients that get through, and jails that stopped reading their log.
 * freeipa-logfile: Warns when the daily ipa-healthcheck run finds a problem on a FreeIPA server, or no longer runs.
 * icinga-director-basket-drift: Warns when Linuxfabrik objects in the Icinga Director differ from the basket of the installed plugins.
@@ -47,6 +48,7 @@ Monitoring Plugins:
 * apache-httpd-logfile: Denied requests and path scans Apache rejects by itself no longer alert by default, other failed requests only from 10 on.
 * apache-httpd-disclosure: Warns when the server echoes a TRACE request, which a stock installation does until `TraceEnable off` is set.
 * apache-httpd-security: Also checks whether TRACE is answered and how long the server waits for a slow client, which a stock installation fails until `Timeout 10` and `TraceEnable off` are set.
+* deb-updates, rpm-updates: Wait up to three minutes per package manager call by default, so a slow package cache refresh no longer ends in a timeout.
 * fail2ban: Warns when the firewall does not hold a ban fail2ban lists, for example after a firewall reload, for nftables, iptables, ipset and firewalld.
 * huawei-dorado-quota, huawei-pacific-quota: Also alert when a quota nears its limit on the number of files.
 * lvm-volumes: Warns while a RAID or mirror volume is not fully in sync.
@@ -63,7 +65,7 @@ Monitoring Plugins:
 * mysql-user-security: A legacy authentication plugin no longer alerts on MariaDB.
 * nextcloud-stats: The output says "enabled apps", since disabled apps are not part of the count.
 * nfs-exports: Warns when an export sits on a filesystem that is not mounted.
-* nfs-mounts: Warns when a server left requests unanswered since the last check, also when it answers again by the time the check runs.
+* nfs-mounts: Warns when a server left requests unanswered within the last 10 minutes, also when it answers again by the time the check runs.
 * nginx-security: Also checks how long the server waits for a slow client, which a stock installation fails until the four client timeouts are set, and whether it lists directories or leaves requests or errors unlogged.
 * ntp-offset: Checks every address of a server name such as a pool, and warns when they disagree.
 * openstack-cinder-list: Warns about volumes stuck in a transitional status such as `deleting`.
@@ -72,19 +74,30 @@ Monitoring Plugins:
 * postfix-logfile, sshd-logfile: A refused start or relay login stops alerting once a later one succeeds.
 * psi-cpu, psi-io, psi-irq, psi-memory: Alert on the five minute average instead of the last minute, so a job running for a few minutes no longer alerts.
 * psi-io: Higher default thresholds, a single busy reader no longer alerts.
+* redfish-sensors: Leaves a chassis health no sensor explains to redfish-systems, checks power supply redundancy ([#1721](https://github.com/Linuxfabrik/monitoring-plugins/issues/1721)).
+* redfish-systems: Names the HPE iLO and Dell iDRAC subsystems behind a bad health, each can be ignored.
+* redis-status, valkey-status: Warn only when wasted memory matters, with a working fix instead of the `MEMORY DOCTOR` report.
 * rpm-updates: Counts Rocky Linux `security` repo hot-fixes as security updates.
 * scanrootkit: Reports indicators instead of rootkits, generic paths and files any user can create only warn, detects 3 more implants.
-* systemd-unit: Says why a failed unit failed, and shows its last log lines.
+* systemd-unit: Says why a failed unit failed, and shows its last log lines. `--unit` takes a pattern such as `tomcat@*.service` and checks every loaded unit it matches.
 * systemd-units-failed: Says why each unit failed, and shows its last log lines when the check may read the journal.
 
 Icinga Director:
 
+* Apache Tomcat Service Set: Checks every Tomcat unit (`tomcat*.service`), so instances such as `tomcat@author` and Debian's `tomcat9` no longer alert as a missing `tomcat.service`.
+* Collabora Online Service Set: Also runs collabora-stats, which needs the admin console password in `/var/spool/icinga2/.collabora`.
 * deb-updates, rpm-updates: Check for updates every 8 hours instead of once a day, and alert on a pending security update only after 30 hours.
 * FreeIPA Server Service Set: Also checks the result of ipa-healthcheck and its timer.
+* libvirtd, virtqemud Service Sets: Also check the virtlogd socket; virtqemud also checks the network, secret and storage daemons.
 * MariaDB and MySQL Metrics Service Sets: Also check long-running queries, which moved there from the Schemas Service Sets.
 * needs-restarting: Alerts on a pending reboot or service restart only after 24 hours instead of 4 hours.
+* OS - \* Basic Service Sets, Proxmox Service Set: `Swap Usage` runs with sudo, for exact top processes.
+* OS - \* Basic Service Sets: `Memory Paging` runs with sudo for exact swap per process; its rates start over once.
+* OS - \* Basic Service Sets: `Rpm Updates` runs with sudo, so it also counts updates from repositories whose repo file only root may read; pending updates start their grace period over once.
 * OS - \* Basic Service Sets: `Systemd Units Failed` no longer alerts on a failed `ipa-healthcheck.service`.
+* Samba Service Set: Checks `smb` only. `nmb` and `winbind` moved to the Samba NetBIOS and Samba Domain Member Service Sets; tag a host `samba-netbios` or `samba-domain-member` to keep checking them.
 * Service groups `LF P1 Availability` to `LF P4 Performance`: Sort every service by how urgently it needs attention, so a team can watch only what is down or about to fail.
+* WordPress Service Set: No longer runs the WordPress security scan, which moved to a WordPress Security Scan Service Set of its own; tag a host `wordpress-security-scan` to keep it.
 
 Grafana:
 
@@ -101,6 +114,7 @@ Monitoring Plugins:
 
 * mysql-memory: No longer counts the Galera GCache, including its perfdata.
 * mysql-system: No longer checks `sunrpc.tcp_slot_table_entries`, including its perfdata and Grafana panel.
+* redis-status: No longer supports Redis older than 5.0.3, whose `redis-cli` cannot log in with `--password` anymore.
 
 Icinga Director:
 
@@ -109,24 +123,40 @@ Icinga Director:
 
 ### Fixed
 
-Build, CI/CD:
-
-* MSI: installing it over an earlier MSI updates the plugins; until now, the update was skipped without an error, and the host kept the plugins of its first MSI install
-
 Monitoring Plugins:
 
-* about-me: Rocket.Chat running as a rootless Podman container under `/opt/rocketchat` gets its tag again, hosts with the LFOps system update are detected without `notify-and-schedule`, and a `wiki` directory without MediaWiki no longer gets the `mediawiki` tag.
+* No traceback on `null` lists, no `None` or padding in tables (all redfish-\* checks).
+* A `--lookback` below one second ends in UNKNOWN instead of a window that counts nothing (icinga-topflap-services and the `*-logfile` checks for Apache, MySQL, PHP-FPM, Postfix and sshd).
+* about-me: Rocket.Chat running as a rootless Podman container under `/opt/rocketchat` gets its tag again, hosts with the LFOps system update are detected without `notify-and-schedule`, a `wiki` directory without MediaWiki no longer gets the `mediawiki` tag, services that run as instances of a template unit (such as `tomcat@author` or `openvpn-server@server`) are found, and a host with only the MariaDB or MySQL client is no longer tagged as a database server.
+* aide-logfile: The difference graphs no longer break off for hours after an accepted AIDE database update.
 * apache-httpd-logfile, mysql-logfile, php-fpm-logfile, postfix-logfile, sshd-logfile: An empty log right after a rotation no longer hides what the rotated log holds.
 * apache-httpd-security: A lock file in `/tmp` or a core dump directory in the document root gets the advice to move it, instead of a `chmod` that would break `/tmp`.
 * dmesg: Ignores `SMBus base address uninitialized` on Intel hosts too.
 * graylog-version: No longer times out right after a reboot on RHEL 8.
+* memory-paging: Workers coming and going no longer show as swap gained, and swap they share counts once with sudo.
+* mysql-health: The fix hints name the buffer pool hit rate that gives full points, and point to `mysql-tls` for TLS findings.
 * mysql-index-health: Never suggests dropping a primary key as a redundant index.
 * mysql-logfile: A MariaDB restart counts as one shutdown, and denied logins no longer come with "No errors or warnings found".
 * mysql-memory: No more false alarms from a large `max_allowed_packet` or `join_buffer_size` on MariaDB 11, and the Performance Schema memory is counted.
+* mysql-perf-metrics: No longer takes a VMware virtual disk for an HDD, and says when it cannot tell the disk type.
 * mysql-table-definition-cache: No longer counts the `information_schema` tables, which never take a slot in the cache.
 * needs-restarting: The first run after a reboot no longer breaks the RPM database on RHEL 8, and a broken RPM database returns UNKNOWN instead of a pending reboot.
 * nextcloud-status: An HTTP 404 names the wrong path in `--url`, and a web server error page is no longer quoted with its CSS.
+* redfish-logservices: Multi-line entries stay on one line.
+* redfish-memory: Slot column filled on HPE iLO ([#1723](https://github.com/Linuxfabrik/monitoring-plugins/issues/1723)).
+* redfish-sensors: No false alarms from GPU energy counters and -1 thresholds, no leading underscore in iLO 5 fan perfdata ([#1722](https://github.com/Linuxfabrik/monitoring-plugins/issues/1722)).
 * rpm-updates: Lists packages with a dot in their name, such as `python3.13`, under their own name and version.
+* scanrootkit: No longer reports WP-CLI (`/usr/bin/wp`) as RH-Sharpe's rootkit.
+* sshd-logfile: Reads the sshd journal on Debian and Ubuntu, so a host without recent logins no longer ends in UNKNOWN ([#1742](https://github.com/Linuxfabrik/monitoring-plugins/issues/1742)).
+* swap-usage: Top processes no longer count swap shared by forked workers repeatedly with sudo; without, a note says so.
+
+Icinga Director:
+
+* libvirtd Service Set: No longer alerts on a KVM host without running virtual machines.
+
+Build, CI/CD:
+
+* MSI: installing it over an earlier MSI updates the plugins; until now, the update was skipped without an error, and the host kept the plugins of its first MSI install
 
 
 ## [v8.1.0] - 2026-10-27

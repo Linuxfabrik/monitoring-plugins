@@ -18,15 +18,18 @@ import lib.base
 import lib.lftest
 import lib.shell
 import lib.systemd
+import lib.txt
 import lib.version
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026111101'
+__version__ = '2026120701'
 
 DESCRIPTION = """Checks the state of a specific systemd unit (service, socket, device, mount, timer,
 scope, etc.) via systemctl. Verifies the active state, sub-state, load state, and
-unit file state against expected values.
+unit file state against expected values. A shell-style pattern such as
+`tomcat@*.service` checks every loaded unit it matches, for example all instances of
+a template unit, and alerts if it matches none.
 Alerts when the unit is not in the expected state, and if it failed, says why, for
 example the exit status or the signal that killed it, and shows its last log lines.
 Requires root or sudo."""
@@ -60,6 +63,71 @@ def get_log_lines(unit, test):
     if stdout == path:
         return []
     return lib.systemd.log_lines(stdout, LOG_LINES, LOG_LINE_LENGTH)
+
+
+def check_unit(name, props, args):
+    """Return what keeps the unit `name` with the properties `props` from the expected
+    states, as one string with every finding followed by "; ", or an empty string.
+    """
+    loadstate = props.get('LoadState', '')
+    activestate = props.get('ActiveState', '')
+    substate = props.get('SubState', '')
+    unitfilestate = props.get('UnitFileState', '') or 'empty'
+    if args.LOADSTATE is not None and loadstate == 'not-found':
+        return (
+            f'Unit {name} not found, so check with '
+            f'`systemctl cat {name}` if service file is '
+            f'missing, and/or try re-installing the '
+            f'{name} application; '
+        )
+    problem_msg = ''
+    if args.LOADSTATE is not None and loadstate != args.LOADSTATE:
+        problem_msg += (
+            f'LoadState is "{loadstate}", but supposed to be "{args.LOADSTATE}"; '
+        )
+    if args.ACTIVESTATE and activestate not in args.ACTIVESTATE:
+        # ACTIVESTATE is not None and not empty
+        problem_msg += (
+            f'ActiveState is "{activestate}", but supposed to be "{args.ACTIVESTATE}"; '
+        )
+    if args.SUBSTATE and substate not in args.SUBSTATE:
+        # SUBSTATE is not None and not empty
+        problem_msg += (
+            f'SubState is "{substate}", but supposed to be "{args.SUBSTATE}"; '
+        )
+    if args.UNITFILESTATE is not None and unitfilestate != args.UNITFILESTATE:
+        problem_msg += (
+            f'UnitFileState is "{unitfilestate}", but supposed '
+            f'to be "{args.UNITFILESTATE}"; '
+        )
+    return problem_msg
+
+
+def describe_problem(name, props, problem_msg, args):
+    """Return the alert text for one unit: what is wrong, and for a unit that failed,
+    why and its last log lines.
+    """
+    # systemd keeps the result of a failed run until the unit is started again,
+    # also while it waits in auto-restart, so this is empty for a unit that was
+    # merely stopped
+    reason = lib.systemd.failure_reason(props)
+    unit = f'{name} ({reason})' if reason else name
+    msg = f'{unit} - {problem_msg[:-2]}'
+    # The journal of a container or of a user's service manager is somewhere
+    # else, so the last log lines and the command are for the system only. The
+    # journal knows the unit by its real name (`Id`), not by an alias or a name
+    # without suffix such as `sshd`.
+    unit_id = props.get('Id', '')
+    if reason and unit_id and not (args.MACHINE or args.USER):
+        lines = get_log_lines(unit_id, args.TEST)
+        if lines:
+            log = '\n'.join(lines)
+            msg += f'\n\nLast log lines of {unit_id}:\n{log}'
+        # always, since the last lines are only a first hint; no period after
+        # the command, so it can be copied as is
+        command = lib.systemd.journalctl_command([unit_id])
+        msg += f'\n\nShow the log with `sudo {command}`'
+    return msg
 
 
 def parse_args():
@@ -214,8 +282,11 @@ def parse_args():
     parser.add_argument(
         '--unit',
         help='Systemd unit name to check (service, timer, mount, etc.). '
+        'A shell-style pattern (`*`, `?`, `[...]`) checks every loaded unit it '
+        'matches, for example all instances of a template unit. '
         'Required. '
-        'Example: `--unit=sshd.service`.',
+        'Example: `--unit=sshd.service`. '
+        'Example: `--unit=tomcat@*.service`.',
         dest='UNIT',
         required=True,
     )
@@ -305,9 +376,15 @@ def main():
     if args.USER:
         options.append('--user')
 
-    # the unit reaches systemctl as a positional argument; reject a value that
-    # systemctl could read as an option (leading "-")
+    # The unit reaches systemctl as a positional argument, and this check typically
+    # runs as root via sudo. A value systemctl could read as an option (leading "-")
+    # is refused, and `--` ends the options in front of it all the same. A pattern is
+    # handed to systemctl unchanged: `systemctl show` expands it against the loaded
+    # units itself, the same way `systemctl list-units` does, and prints nothing for
+    # a pattern without a match. Verified against systemd 252 on Rocky 9 and in the
+    # source of systemd 239 (RHEL 8, `expand_names()`) and 258.
     lib.base.coe(lib.shell.safe_cli_value(args.UNIT, '--unit'))
+    is_pattern = any(char in args.UNIT for char in '*?[')
 
     command = [
         'systemctl',
@@ -315,6 +392,7 @@ def main():
         'show',
         '--property=Id,LoadState,ActiveState,SubState,UnitFileState,'
         f'{lib.systemd.SHOW_PROPERTIES}',
+        '--',
         args.UNIT,
     ]
 
@@ -332,25 +410,7 @@ def main():
 
     # init some vars
     state = STATE_OK
-    problem = False
-    problem_msg = ''
-
-    # analyze data
-    # systemctl prints the properties in its own order, not in the order they
-    # were asked for (`Result` comes before `Id`), and leaves out the ExecMain
-    # properties for a unit that is not a service, so they are read by name. A
-    # .device or a .scope has no UnitFileState, and the line arrives as
-    # "UnitFileState=". Verified on systemd 239 (ubi8), 252 (ubi9), 257 (ubi10,
-    # Debian 13) and 259 (Ubuntu 26.04).
-    props = (lib.systemd.parse_show(stdout) or [{}])[0]
-
-    loadstate = props.get('LoadState', '')
-    activestate = props.get('ActiveState', '')
-    substate = props.get('SubState', '')
-    unitfilestate = props.get('UnitFileState', '')
-
-    # build the message
-    msg = f'{args.UNIT} is {loadstate}, {activestate}, {substate}'
+    problem_state = STATE_CRIT if args.SEVERITY == 'crit' else STATE_WARN
 
     if args.LOADSTATE == 'None':
         args.LOADSTATE = None
@@ -361,68 +421,59 @@ def main():
     if args.UNITFILESTATE == 'None':
         args.UNITFILESTATE = None
 
-    if args.UNITFILESTATE is not None:
-        msg += f', UnitFileState is "{unitfilestate}".'
+    # analyze data
+    # systemctl prints the properties in its own order, not in the order they
+    # were asked for (`Result` comes before `Id`), and leaves out the ExecMain
+    # properties for a unit that is not a service, so they are read by name. A
+    # .device or a .scope has no UnitFileState, and the line arrives as
+    # "UnitFileState=". Verified on systemd 239 (ubi8), 252 (ubi9), 257 (ubi10,
+    # Debian 13) and 259 (Ubuntu 26.04).
+    units = lib.systemd.parse_show(stdout)
 
-    # now do the checks
-    if args.LOADSTATE is not None and loadstate == 'not-found':
-        problem = True
-        problem_msg += (
-            f'Unit {args.UNIT} not found, so check with '
-            f'`systemctl cat {args.UNIT}` if service file is '
-            f'missing, and/or try re-installing the '
-            f'{args.UNIT} application; '
+    # build the message
+    if not is_pattern:
+        props = (units or [{}])[0]
+        msg = (
+            f'{args.UNIT} is {props.get("LoadState", "")}, '
+            f'{props.get("ActiveState", "")}, {props.get("SubState", "")}'
         )
+        if args.UNITFILESTATE is not None:
+            msg += f', UnitFileState is "{props.get("UnitFileState", "")}".'
+        problem_msg = check_unit(args.UNIT, props, args)
+        if problem_msg:
+            msg = describe_problem(args.UNIT, props, problem_msg, args)
+            state = problem_state
+    elif not units:
+        # a template without a running or enabled instance, or software that is
+        # not there at all
+        msg = (
+            f'No loaded unit matches `{args.UNIT}`, so none of its instances '
+            'is enabled or running.'
+        )
+        state = problem_state
     else:
-        if args.LOADSTATE is not None and loadstate != args.LOADSTATE:
-            problem = True
-            problem_msg += (
-                f'LoadState is "{loadstate}", but supposed to be "{args.LOADSTATE}"; '
+        problems = []
+        lines = []
+        for props in units:
+            name = props.get('Id', '')
+            problem_msg = check_unit(name, props, args)
+            if problem_msg:
+                problems.append(describe_problem(name, props, problem_msg, args))
+            else:
+                lines.append(
+                    f'* {name} is {props.get("LoadState", "")}, '
+                    f'{props.get("ActiveState", "")}, {props.get("SubState", "")}'
+                )
+        count = f'{len(units)} {lib.txt.pluralize("unit", len(units))}'
+        if problems:
+            state = problem_state
+            msg = (
+                f'{len(problems)} of {count} matching `{args.UNIT}` not in the '
+                'expected state:\n\n' + '\n\n'.join(f'* {p}' for p in problems)
             )
-        if args.ACTIVESTATE and activestate not in args.ACTIVESTATE:
-            # ACTIVESTATE is not None and not empty
-            problem = True
-            problem_msg += (
-                f'ActiveState is "{activestate}", but supposed '
-                f'to be "{args.ACTIVESTATE}"; '
-            )
-        if args.SUBSTATE and substate not in args.SUBSTATE:
-            # SUBSTATE is not None and not empty
-            problem = True
-            problem_msg += (
-                f'SubState is "{substate}", but supposed to be "{args.SUBSTATE}"; '
-            )
-        if unitfilestate == '':
-            unitfilestate = 'empty'
-        if args.UNITFILESTATE is not None and unitfilestate != args.UNITFILESTATE:
-            problem = True
-            problem_msg += (
-                f'UnitFileState is "{unitfilestate}", but supposed '
-                f'to be "{args.UNITFILESTATE}"; '
-            )
-
-    if problem:
-        # systemd keeps the result of a failed run until the unit is started again,
-        # also while it waits in auto-restart, so this is empty for a unit that was
-        # merely stopped
-        reason = lib.systemd.failure_reason(props)
-        unit = f'{args.UNIT} ({reason})' if reason else args.UNIT
-        msg = f'{unit} - {problem_msg[:-2]}'
-        # The journal of a container or of a user's service manager is somewhere
-        # else, so the last log lines and the command are for the system only. The
-        # journal knows the unit by its real name (`Id`), not by an alias or a name
-        # without suffix such as `sshd`.
-        unit_id = props.get('Id', '')
-        if reason and unit_id and not (args.MACHINE or args.USER):
-            lines = get_log_lines(unit_id, args.TEST)
-            if lines:
-                log = '\n'.join(lines)
-                msg += f'\n\nLast log lines of {unit_id}:\n{log}'
-            # always, since the last lines are only a first hint; no period after
-            # the command, so it can be copied as is
-            command = lib.systemd.journalctl_command([unit_id])
-            msg += f'\n\nShow the log with `sudo {command}`'
-        state = STATE_CRIT if args.SEVERITY == 'crit' else STATE_WARN
+        else:
+            msg = f'{count} matching `{args.UNIT}` in the expected state:\n'
+            msg += '\n'.join(lines)
 
     # over and out
     lib.base.oao(msg, state, always_ok=args.ALWAYS_OK)

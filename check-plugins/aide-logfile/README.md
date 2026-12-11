@@ -136,11 +136,11 @@ sudo ./aide-logfile --critical=0 --max-age=48
 
 | Name | Type | Description |
 |----|----|----|
-| added | Number | Number of files AIDE found added in the last check or update run. |
-| changed | Number | Number of files AIDE found changed in the last check or update run. |
-| differences | Number | Number of added, removed and changed files together. |
+| added | Number | Number of files AIDE found added in the last check or update run, 0 once the database was initialized or the update accepted. |
+| changed | Number | Number of files AIDE found changed in the last check or update run, 0 once the database was initialized or the update accepted. |
+| differences | Number | Number of added, removed and changed files together, 0 once the database was initialized or the update accepted. |
 | entries | Number | Number of files and directories in the AIDE database. |
-| removed | Number | Number of files AIDE found removed in the last check or update run. |
+| removed | Number | Number of files AIDE found removed in the last check or update run, 0 once the database was initialized or the update accepted. |
 
 
 ## Troubleshooting

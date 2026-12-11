@@ -9,7 +9,7 @@ A Service Set activates one or more services on every host carrying its tag, wit
 
 Ship the Service Template in `build-basket` either way, and add a Service Set to `all-the-rest.json` only for the generic or bundled shape.
 
-Deliberate exception: a per-instance check whose subject is too important for an unconfigured host to stay silent may join a Set anyway. Its service reports UNKNOWN until the parameter is supplied; document that in the README so it is not read as a defect. Reference: [wordpress-security-scan](https://github.com/Linuxfabrik/monitoring-plugins/blob/main/check-plugins/wordpress-security-scan/README.md) in the WordPress Service Set, where `--url` cannot be guessed.
+Deliberate exception: a per-instance check whose subject is too important for an unconfigured host to stay silent may join a Set anyway. Its service reports UNKNOWN until the parameter is supplied; document that in the README so it is not read as a defect. Reference: [wordpress-security-scan](https://github.com/Linuxfabrik/monitoring-plugins/blob/main/check-plugins/wordpress-security-scan/README.md) in the WordPress Security Scan Service Set, where `--url` cannot be guessed.
 
 
 ## Icinga Director: Cluster Zones

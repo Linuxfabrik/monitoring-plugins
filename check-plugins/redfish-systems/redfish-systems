@@ -22,13 +22,16 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102301'
+__version__ = '2026120302'
 
 DESCRIPTION = """Checks the overall system health reported by a Redfish-compatible server via the
 Redfish API. Reports every system member with its identification (manufacturer, model,
 hostname, SKU, serial number), compute summary (processors, BIOS version, power state,
 indicator LED) and rolled-up health status, and alerts whenever any system's status leaves
-`OK`. Use `redfish-storage` for drive- and storage-controller-specific monitoring."""
+`OK`. Lists the reasons the controller gives for a health that is not OK: its status
+conditions and, on HPE iLO and Dell iDRAC, the health per subsystem ("BIOS/Hardware
+Health", "Network", "Power Supplies", ...), each of which can be ignored. Use
+`redfish-storage` for drive- and storage-controller-specific monitoring."""
 
 API_BASE = '/redfish/v1'
 DEFAULT_CACHE_EXPIRE = (
@@ -39,6 +42,7 @@ DEFAULT_NO_PROXY = False
 DEFAULT_RETRIES = 3  # extra attempts on a failed Redfish request
 DEFAULT_TIMEOUT = 8
 DEFAULT_VERBOSE = False
+SYSTEM_HEALTH_HINT = 'No cause given, see the BMC event log.'
 
 
 def parse_args():
@@ -70,6 +74,19 @@ def parse_args():
         dest='CACHE_EXPIRE',
         type=int,
         default=DEFAULT_CACHE_EXPIRE,
+    )
+
+    parser.add_argument(
+        '--ignore',
+        help='Ignore a reason for a system health that is not OK: a subsystem '
+        '(HPE iLO, Dell iDRAC) whose name, or a status condition whose message, '
+        'matches this Python regular '
+        'expression. Case-sensitive by default; use `(?i)` for case-insensitive '
+        'matching. Can be specified multiple times. '
+        'Example: `--ignore="^Network$"`.',
+        dest='IGNORE',
+        action='append',
+        default=None,
     )
 
     parser.add_argument(
@@ -197,6 +214,15 @@ def main():
             lib.base.cu(trace_path)
         lib.redfish.record_responses()
 
+    # set default values for append parameters that were not specified
+    if args.IGNORE is None:
+        args.IGNORE = []
+
+    # compile the ignore regexes once
+    ignore_patterns = [
+        lib.base.coe(p) for p in lib.txt.compile_regex(args.IGNORE, '--ignore')
+    ]
+
     # fetch data
     if args.TEST is not None:
         # do not call the API, replay the responses a --verbose run recorded instead. The
@@ -242,7 +268,7 @@ def main():
     #         "@odata.id": "/redfish/v1/Systems/437XR1138R2"
     #     }
     # ],
-    if len(result.get('Members', [])) == 0:
+    if len(result.get('Members') or []) == 0:
         lib.base.cu('Nothing to check, no Redfish members found.')
 
     # init some vars
@@ -261,7 +287,7 @@ def main():
     # (i.e. when it did not honour $expand on the collection above)
     system_members = lib.base.coe(
         lib.redfish.fetch_members(
-            result.get('Members', []),
+            result.get('Members') or [],
             args.URL,
             header=header,
             insecure=args.INSECURE,
@@ -281,7 +307,50 @@ def main():
         if args.INVENTORY:
             inventory.append(dict(systems))
         systems_state = lib.redfish.get_state(systems)
-        state = lib.base.get_worst(state, systems_state)
+        # the reasons the controller gives for the health: its status conditions and,
+        # on HPE iLO and Dell iDRAC, every subsystem that is not OK.
+        # (text, state, ignored)
+        # A subsystem only explains a health that is not OK: iLO 5 rates Network
+        # Warning on a ProLiant DL325 Gen10 Plus whose system health is OK.
+        reasons = []
+        for condition in systems['Status_Conditions']:
+            reasons.append(
+                (
+                    condition['Message'],
+                    lib.redfish.SEVERITY_TO_STATE.get(
+                        condition['Severity'].lower(), STATE_OK
+                    ),
+                    any(p.search(condition['Message']) for p in ignore_patterns),
+                )
+            )
+        for subsystem in systems['Subsystem_Health']:
+            if systems_state == STATE_OK:
+                break
+            subsystem_state = lib.redfish.get_state(
+                {'Status_Health': subsystem['Health']}
+            )
+            if subsystem_state == STATE_OK:
+                continue
+            reasons.append(
+                (
+                    f'{subsystem["Name"]}: {subsystem["Value"]}',
+                    subsystem_state,
+                    any(p.search(subsystem['Name']) for p in ignore_patterns),
+                )
+            )
+        # The reasons decide, the ignored ones left out, but never above the health
+        # itself. A health worse than every reason stays as it is, since nothing
+        # explains it that could be ignored.
+        explained_state = STATE_OK
+        reasons_state = STATE_OK
+        for _, reason_state, ignored in reasons:
+            explained_state = lib.base.get_worst(explained_state, reason_state)
+            if not ignored:
+                reasons_state = lib.base.get_worst(reasons_state, reason_state)
+        if systems_state > explained_state:
+            reasons_state = systems_state
+        reasons_state = min(reasons_state, systems_state)
+        state = lib.base.get_worst(state, reasons_state)
 
         # build the message
         msg += 'Member:'
@@ -306,7 +375,24 @@ def main():
         msg += f'LED: {systems["IndicatorLED"]}, ' if systems['IndicatorLED'] else ''
         msg += f'SKU: {systems["SKU"]}, ' if systems['SKU'] else ''
         msg += f'SerNo: {systems["SerialNumber"]}, ' if systems['SerialNumber'] else ''
-        msg = msg[:-2] + lib.base.state2str(systems_state, prefix=' ')
+        if systems_state != STATE_OK:
+            if systems['Status_Health']:
+                msg += f'Health: {systems["Status_Health"]}, '
+            if systems['Status_HealthRollup'] not in (
+                '',
+                None,
+                systems['Status_Health'],
+            ):
+                msg += f'HealthRollup: {systems["Status_HealthRollup"]}, '
+        msg = msg[:-2] + lib.base.state2str(reasons_state, prefix=' ')
+        for text, reason_state, ignored in reasons:
+            msg += f'\n* {text}'
+            if ignored:
+                msg += ' (ignored)'
+            else:
+                msg += lib.base.state2str(reason_state, prefix=' ')
+        if systems_state != STATE_OK and not reasons:
+            msg += f'\n{SYSTEM_HEALTH_HINT}'
         msg += '\n\n'
 
     # --inventory: emit the collected components as JSON and exit before

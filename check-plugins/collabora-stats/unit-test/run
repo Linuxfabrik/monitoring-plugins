@@ -1,0 +1,334 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8; py-indent-offset: 4 -*-
+#
+# Author:  Linuxfabrik GmbH, Zurich, Switzerland
+# Contact: info (at) linuxfabrik (dot) ch
+#          https://www.linuxfabrik.ch/
+# License: The Unlicense, see LICENSE file.
+
+# https://github.com/Linuxfabrik/monitoring-plugins/blob/main/CONTRIBUTING.md
+
+"""Unit tests for collabora-stats.
+
+Every `v*` fixture is the answer of `/cool/getMetrics` of a real CODE container
+(`collabora/code:25.04.9.4.1` and `26.04.6.2.1`), recorded in the state its name says:
+
+- `v26-04-cgroup-limit-600m`: started with `--memory=600m`, so the processes use more
+  than the limit Collabora derives from the cgroup, and `global_memory_free_bytes`
+  wraps around.
+- `v26-04-disk-space-low`: the jails on a nearly full tmpfs, then a document opened,
+  which Collabora refused with "diskfull".
+- `v26-04-kits-crashed-and-killed`: spare document processes sent SIGSEGV, SIGABRT and
+  SIGKILL.
+- `v26-04-one-document-open`: one text document opened from a WOPI stub over the
+  WebSocket.
+- `v26-04-resource-consuming-unterminated`: `per_document.cleanup` limits set to their
+  minimum, and the document process stopped with SIGSTOP, so that Collabora's SIGABRT
+  had no effect yet.
+- `v26-04-wopi-getfile-500`: a WOPI stub answering the document download with HTTP 500.
+
+`not-collabora` is the metrics endpoint of a blocky DNS proxy. Under `--test`, the
+plugin takes the previous run as all counters at zero, so the counters of a fixture are
+the increase within `--lookback`.
+
+The container tests run the plugin against every release in `IMAGES`: without
+credentials, with a wrong password, and twice with `--password-file`, so a change of the
+metrics or of the login in a new release fails here first.
+"""
+
+import os
+import subprocess  # nosec B404 - the test runs commands from argv lists, never through a shell
+import sys
+import tempfile
+
+sys.path.insert(0, '..')
+
+import unittest
+
+import lib.lftest
+from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
+
+TESTS = [
+    {
+        'id': 'ok-v26-04-idle',
+        'test': 'stdout/v26-04-idle,,0',
+        'params': '',
+        'assert-retc': STATE_OK,
+        'assert-regex': r'^0 open documents, 0 active views, 556\.5MiB of 24\.3GiB'
+        r' memory used \(2\.2%\)\n',
+        'assert-in': [
+            '4 spare document processes, 1 of 200K TCP connections',
+            "'memory_usage'=2.2%;90;;0;100",
+            "'kit_crashes'=0;0;;0",
+            "'connections_closed_bloated'=0;;;0",
+        ],
+        'assert-not-in': ['[WARNING]', 'view_load_time', 'Waiting for more data'],
+    },
+    {
+        # 25.04 does not report the connections closed for buffering too much
+        'id': 'ok-v25-04-idle',
+        'test': 'stdout/v25-04-idle,,0',
+        'params': '',
+        'assert-retc': STATE_OK,
+        'assert-in': ["'kit_crashes'=0;0;;0"],
+        'assert-not-in': ['[WARNING]', 'connections_closed_bloated'],
+    },
+    {
+        'id': 'ok-one-document-open',
+        'test': 'stdout/v26-04-one-document-open,,0',
+        'params': '',
+        'assert-retc': STATE_OK,
+        'assert-regex': r'^1 open document, 1 active view, ',
+        'assert-in': [
+            "'documents'=1;;;0",
+            "'views_active'=1;;;0",
+            "'view_load_time'=0.026s;;;0",
+            "'memory_kits'=35909632B;;;0",
+        ],
+        # the file name and the WOPI host of a document never reach the output
+        'assert-not-in': ['report.txt', 'lf-wopi', '[WARNING]'],
+    },
+    {
+        # the unsigned global_memory_free_bytes of about 18 EB must not leak through
+        'id': 'warn-memory-above-limit',
+        'test': 'stdout/v26-04-cgroup-limit-600m,,0',
+        'params': '',
+        'assert-retc': STATE_WARN,
+        'assert-regex': r'of 480\.0MiB memory used \(112\.5%\) \[WARNING\]',
+        'assert-in': ["'memory_usage'=112.5%;90;;0;100"],
+        'assert-not-in': ['EiB', '18446744073'],
+    },
+    {
+        'id': 'crit-memory-above-critical',
+        'test': 'stdout/v26-04-cgroup-limit-600m,,0',
+        'params': '--critical 100',
+        'assert-retc': STATE_CRIT,
+        'assert-in': ['(112.5%) [CRITICAL]', "'memory_usage'=112.5%;90;100;0;100"],
+    },
+    {
+        'id': 'ok-memory-above-limit-with-range',
+        'test': 'stdout/v26-04-cgroup-limit-600m,,0',
+        'params': '--warning 200',
+        'assert-retc': STATE_OK,
+    },
+    {
+        'id': 'warn-memory-range-below',
+        'test': 'stdout/v26-04-idle,,0',
+        'params': '--warning 5:',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['(2.2%) [WARNING]'],
+    },
+    {
+        # SIGSEGV and SIGABRT alert, a plain SIGKILL does not
+        'id': 'warn-kits-crashed',
+        'test': 'stdout/v26-04-kits-crashed-and-killed,,0',
+        'params': '',
+        'assert-retc': STATE_WARN,
+        'assert-regex': r'^2 document processes crashed or were aborted within the last'
+        r' 10m \[WARNING\]\. 0 open documents',
+        'assert-in': ["'kit_crashes'=2;0;;0", "'kit_kills'=1;;;0"],
+    },
+    {
+        'id': 'warn-wopi-download-failed',
+        'test': 'stdout/v26-04-wopi-getfile-500,,0',
+        'params': '',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            '1 document could not be loaded from the storage (WOPI host) within the'
+            ' last 10m [WARNING]',
+            "'storage_connection_errors'=1;0;;0",
+        ],
+    },
+    {
+        'id': 'warn-disk-space-low',
+        'test': 'stdout/v26-04-disk-space-low,,0',
+        'params': '',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            '1 document could not be loaded because of low local disk space within the'
+            ' last 10m [WARNING]',
+            "'storage_space_low_errors'=1;0;;0",
+            "'kit_kills'=1;;;0",
+        ],
+    },
+    {
+        'id': 'warn-resource-consuming-unterminated',
+        'test': 'stdout/v26-04-resource-consuming-unterminated,,0',
+        'params': '',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            '1 resource-consuming document could not be terminated [WARNING]',
+            '1 idle document above the memory or CPU limit of `per_document.cleanup`',
+            "'documents_unterminated'=1;0;;0",
+        ],
+        'assert-not-in': ['report.txt', 'lf-wopi'],
+    },
+    {
+        'id': 'ok-always-ok',
+        'test': 'stdout/v26-04-kits-crashed-and-killed,,0',
+        'params': '--always-ok',
+        'assert-retc': STATE_OK,
+        'assert-in': ['[WARNING]'],
+    },
+    {
+        'id': 'ok-no-perfdata',
+        'test': 'stdout/v26-04-idle,,0',
+        'params': '--no-perfdata',
+        'assert-retc': STATE_OK,
+        'assert-not-in': ['|'],
+    },
+    {
+        'id': 'unknown-not-collabora',
+        'test': 'stdout/not-collabora,,0',
+        'params': '',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['does not serve Collabora Online metrics.'],
+    },
+    {
+        'id': 'unknown-empty-response',
+        'test': 'stdout/empty-response,,0',
+        'params': '',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['does not serve Collabora Online metrics.'],
+    },
+    {
+        # credentials embedded in --url never reach a message
+        'id': 'unknown-not-collabora-hides-credentials',
+        'test': 'stdout/not-collabora,,0',
+        'params': '--url=http://admin:linuxfabrik@localhost:9980/cool/getMetrics',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['http://localhost:9980/cool/getMetrics does not serve'],
+        'assert-not-in': ['linuxfabrik@'],
+    },
+    {
+        'id': 'ok-password-file',
+        'test': 'stdout/v26-04-idle,,0',
+        'params': '--username=admin --password-file=fixtures/password',
+        'assert-retc': STATE_OK,
+        'assert-not-in': ['linuxfabrik'],
+    },
+    {
+        # the default username applies
+        'id': 'ok-password-file-without-username',
+        'test': 'stdout/v26-04-idle,,0',
+        'params': '--password-file=fixtures/password',
+        'assert-retc': STATE_OK,
+    },
+    {
+        'id': 'unknown-password-with-empty-username',
+        'test': 'stdout/v26-04-idle,,0',
+        'params': "--username='' --password-file=fixtures/password",
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['Provide the admin console username with --username.'],
+    },
+    {
+        'id': 'unknown-password-file-empty',
+        'test': 'stdout/v26-04-idle,,0',
+        'params': '--username=admin --password-file=fixtures/password-empty',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['The file given in --password-file is empty.'],
+    },
+    {
+        'id': 'unknown-password-file-missing',
+        'test': 'stdout/v26-04-idle,,0',
+        'params': '--username=admin --password-file=fixtures/does-not-exist',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['Cannot read the file given in --password-file'],
+    },
+    {
+        'id': 'unknown-lookback-zero',
+        'test': 'stdout/v26-04-idle,,0',
+        'params': '--lookback=0',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['--lookback must be at least 1 second.'],
+    },
+    {
+        'id': 'warn-lookback-names-the-window',
+        'test': 'stdout/v26-04-kits-crashed-and-killed,,0',
+        'params': '--lookback=3600',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['within the last 1h [WARNING]'],
+    },
+    {
+        'id': 'unknown-invalid-warning',
+        'test': 'stdout/v26-04-idle,,0',
+        'params': '--warning abc',
+        'assert-retc': STATE_UNKNOWN,
+    },
+]
+
+IMAGES = [
+    'docker.io/collabora/code:25.04.9.4.1',
+    'docker.io/collabora/code:26.04.6.2.1',
+]
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+class TestCheck(unittest.TestCase):
+    check = '../collabora-stats'
+
+
+def _run_plugin(url, tmpdir, *params):
+    result = subprocess.run(  # nosec B603 - argv list, no shell
+        ['../collabora-stats', f'--url={url}', *params],
+        cwd=HERE,
+        # a state database of its own, so an earlier run cannot make up the counters
+        env={**os.environ, 'TMPDIR': tmpdir},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return result.returncode, result.stdout + result.stderr
+
+
+def _check_image(test, image):
+    lib.lftest.require_container_runtime()
+    with (
+        tempfile.TemporaryDirectory() as tmpdir,
+        lib.lftest.run_container(
+            image,
+            env={
+                'extra_params': '--o:ssl.enable=false',
+                'password': 'linuxfabrik',  # nosec B105 - throwaway test container
+                'username': 'admin',
+            },
+            ports=[9980],
+            wait_log='Listening to client connections',
+        ) as container,
+    ):
+        host = container.get_container_host_ip()
+        port = container.get_exposed_port(9980)
+
+        retc, output = _run_plugin(f'http://{host}:{port}/cool/getMetrics', tmpdir)
+        test.assertEqual(retc, STATE_UNKNOWN, output)
+        test.assertIn('Failed to authenticate.', output)
+
+        url = f'http://{host}:{port}/cool/getMetrics'
+        credentials = ('--username=admin', '--password-file=fixtures/password')
+        retc, output = _run_plugin(url, tmpdir, *credentials)
+        test.assertEqual(retc, STATE_OK, output)
+        test.assertRegex(output, r'^0 open documents, 0 active views, ')
+        test.assertIn('Waiting for more data on crashes and errors', output)
+
+        retc, output = _run_plugin(url, tmpdir, '--username=admin', '--password=wrong')
+        test.assertEqual(retc, STATE_UNKNOWN, output)
+        test.assertIn('Failed to authenticate.', output)
+
+        retc, output = _run_plugin(url, tmpdir, *credentials)
+        test.assertEqual(retc, STATE_OK, output)
+        test.assertNotIn('Waiting for more data', output)
+        test.assertIn("'kit_crashes'=0;0;;0", output)
+
+
+lib.lftest.attach_tests(TestCheck, TESTS)
+lib.lftest.attach_each(
+    TestCheck,
+    IMAGES,
+    _check_image,
+    id_func=lambda image: 'ok_container_' + image.rsplit(':', 1)[1].replace('.', '_'),
+)
+
+
+if __name__ == '__main__':
+    unittest.main()

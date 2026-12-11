@@ -3,13 +3,13 @@
 
 ## Overview
 
-Checks that every mounted NFS filesystem still answers, by asking each one for its filesystem statistics and giving it a deadline. Two failures are invisible to the disk usage, inode and read-only checks, because those only look at local block devices: a stale file handle, where the mount stays "active" while every access returns an error, and a mount whose server no longer answers, where an access blocks instead of failing. The blocking one is the more damaging of the two, because a waiting process only gets out of that wait by being killed and every further access piles up behind it. The check itself never blocks. Each mount is asked in a process of its own, all of them at the same time, and a process that misses the deadline is killed, so the runtime stays within `--timeout` no matter how many mounts are unreachable. Reading the list of mounts is safe on its own, so a host whose server is gone still reports which mounts are affected. No elevated privileges are needed: asking for filesystem statistics works even on an export the user is not allowed to enter. Between two checks, the kernel's RPC counters tell whether the server left a request unanswered long enough for the client to send it again, which catches an outage that was over by the time the check asked. Supports filtering mount points by regular expression via `--match` and `--ignore`, and extended reporting via `--lengthy`. Alerts when a mount reports a stale file handle, misses the deadline, answers with an error, or had to retransmit requests since the last check.
+Checks that every mounted NFS filesystem still answers, by asking each one for its filesystem statistics and giving it a deadline. Two failures are invisible to the disk usage, inode and read-only checks, because those only look at local block devices: a stale file handle, where the mount stays "active" while every access returns an error, and a mount whose server no longer answers, where an access blocks instead of failing. The blocking one is the more damaging of the two, because a waiting process only gets out of that wait by being killed and every further access piles up behind it. The check itself never blocks. Each mount is asked in a process of its own, all of them at the same time, and a process that misses the deadline is killed, so the runtime stays within `--timeout` no matter how many mounts are unreachable. Reading the list of mounts is safe on its own, so a host whose server is gone still reports which mounts are affected. No elevated privileges are needed: asking for filesystem statistics works even on an export the user is not allowed to enter. The kernel's RPC counters tell whether the server left a request unanswered long enough for the client to send it again, which catches an outage that was over by the time the check asked. Such retransmissions are counted within `--lookback`, so a short outage keeps the check in its state long enough to reach a notification. Supports filtering mount points by regular expression via `--match` and `--ignore`, and extended reporting via `--lengthy`. Alerts when a mount reports a stale file handle, misses the deadline, answers with an error, or had to retransmit requests within `--lookback`.
 
 **Important Notes:**
 
 * A mount that does not answer is reported CRIT by default, a stale file handle likewise. Both are configurable, see `--hung-severity` and `--stale-severity`.
 * After the server comes back, the first access still has to wait for the client's connection to time out and be re-established. Measured on Rocky 10 with kernel 6.12, that took about 10 seconds, so the check can report the mount as not answering one more time before it goes green. This is what `max_check_attempts` and `retry_interval` are for; the shipped Icinga Director service template sets `retry_interval` to 60 seconds.
-* A mount whose client had to send requests again since the last check is reported WARN, see `--retrans-severity`. The client sends a request again only after the server left it unanswered for the mount's `timeo`, 60 seconds by default over TCP, so a retransmission is an outage, even one that was over by the time the check ran. Measured on Rocky 10 with kernel 6.12: steady reading and writing of 600 MB and a restart of the NFS server sent nothing again; 75 seconds without an answer at the default `timeo=600` sent 2 requests again, 30 seconds at `timeo=50` sent 7. The first run after a mount, and after the plugin was installed, has nothing to compare against and says nothing about retransmissions.
+* A mount whose client had to send requests again within `--lookback` (10 minutes by default) is reported WARN, see `--retrans-severity`. The client sends a request again only after the server left it unanswered for the mount's `timeo`, 60 seconds by default over TCP, so a retransmission is an outage, even one that was over by the time the check ran. The window keeps such an outage in WARN through the retries of the check, which would otherwise see nothing new and recover before the state turns hard. Measured on Rocky 10 with kernel 6.12: steady reading and writing of 600 MB and a restart of the NFS server sent nothing again; 75 seconds without an answer at the default `timeo=600` sent 2 requests again, 30 seconds at `timeo=50` sent 7. The first run after a mount, and after the plugin was installed, has nothing to compare against and says nothing about retransmissions.
 * A `soft` mount does not block, it returns an I/O error once it has given up. That is reported as an error and defaults to WARN, not CRIT, because the applications on the host keep running.
 * Whether the right data is behind a mount, and how full it is, is not part of this check. Space and inodes are reported by `disk-usage` and `fs-inodes`, a filesystem that never got mounted at all by `fs-mounts`, and the health of the NFS server itself by the systemd unit checks in the NFS Server Service Set.
 * A mount point named by `--ignore` is never asked anything, so excluding a mount that is known to be unreachable also takes it out of the check's runtime.
@@ -44,7 +44,7 @@ Checks that every mounted NFS filesystem still answers, by asking each one for i
 usage: nfs-mounts [-h] [-V] [--always-ok] [--brief]
                   [--error-severity {ok,warn,crit,unknown}]
                   [--hung-severity {ok,warn,crit,unknown}] [--ignore IGNORE]
-                  [--lengthy] [--match MATCH]
+                  [--lengthy] [--lookback LOOKBACK] [--match MATCH]
                   [--no-match-severity {ok,warn,crit,unknown}] [--no-perfdata]
                   [--retrans-severity {ok,warn,crit,unknown}]
                   [--stale-severity {ok,warn,crit,unknown}]
@@ -64,13 +64,14 @@ stays within --timeout no matter how many mounts are unreachable. Reading the
 list of mounts is safe on its own, so a host whose server is gone still
 reports which mounts are affected. No elevated privileges are needed: asking
 for filesystem statistics works even on an export the user is not allowed to
-enter. Between two checks, the kernel's RPC counters tell whether the server
-left a request unanswered long enough for the client to send it again, which
-catches an outage that was over by the time the check asked. Supports
-filtering mount points by regular expression via --match and --ignore, and
-extended reporting via --lengthy. Alerts when a mount reports a stale file
-handle, misses the deadline, answers with an error, or had to retransmit
-requests since the last check.
+enter. The kernel's RPC counters tell whether the server left a request
+unanswered long enough for the client to send it again, which catches an
+outage that was over by the time the check asked. Such retransmissions are
+counted within --lookback, so a short outage keeps the check in its state long
+enough to reach a notification. Supports filtering mount points by regular
+expression via --match and --ignore, and extended reporting via --lengthy.
+Alerts when a mount reports a stale file handle, misses the deadline, answers
+with an error, or had to retransmit requests within --lookback.
 
 options:
   -h, --help            show this help message and exit
@@ -96,6 +97,13 @@ options:
                         Can be specified multiple times. Example:
                         `(?i)linuxfabrik` for a case-insensitive match.
   --lengthy             Extended reporting.
+  --lookback LOOKBACK   Requests a mount had to send again are counted within
+                        this window. Time window in seconds to look back over,
+                        ending at the moment of the run. Only what falls
+                        within it is counted, so what is reported is how often
+                        something happened lately rather than a total that
+                        keeps growing for as long as the source is kept.
+                        Example: `--lookback=3600`. Default: 600 (seconds)
   --match MATCH         Filter by this Python regular expression. Case-
                         sensitive by default; use `(?i)` for case-insensitive
                         matching. Can be specified multiple times. If both
@@ -114,9 +122,9 @@ options:
                         dropped.
   --retrans-severity {ok,warn,crit,unknown}
                         State to report for a mount whose client had to send
-                        requests again since the last check, because the
-                        server left them unanswered for the mount's `timeo`
-                        (60 s by default over TCP). Default: warn
+                        requests again within --lookback, because the server
+                        left them unanswered for the mount's `timeo` (60 s by
+                        default over TCP). Default: warn
   --stale-severity {ok,warn,crit,unknown}
                         State to report for a mount that answers with a stale
                         file handle. The export it points at is gone, and the
@@ -215,7 +223,7 @@ Mountpoint   ! Source                           ! Vers ! Mode ! Response ! Retra
 /mnt/scratch ! nfs3.example.com:/export/scratch ! 4.2  ! soft ! 5s 20ms  ! -       ! input/output error [WARNING]
 ```
 
-A server that stopped answering for a while between two checks, and answers again by the time the next one runs:
+A server that stopped answering for a while within the last 10 minutes, and answers again by the time the check runs:
 
 ```bash
 ./nfs-mounts
@@ -224,7 +232,7 @@ A server that stopped answering for a while between two checks, and answers agai
 Output:
 
 ```text
-2 of 3 NFS mounts kept requests waiting since the last check:
+2 of 3 NFS mounts kept requests waiting in the last 10m:
 * /mnt/data (nfs1.example.com:/export/data): 1 request sent again
 * /mnt/backup (nfs2.example.com:/export/backup): 7 requests sent again
 Hint: a retransmission means the server did not answer a request in time, `sudo dmesg --ctime` shows when it was "not responding".
@@ -263,7 +271,7 @@ Report a mount that does not answer as a warning instead, on a host where NFS is
 * CRIT if a mount does not answer within `--timeout`. `--hung-severity` lowers or raises that case.
 * CRIT if a mount reports a stale file handle. `--stale-severity` lowers or raises that case.
 * WARN if a mount answers with any other error, for example the I/O error a `soft` mount reports once it has given up. `--error-severity` lowers or raises that case.
-* WARN if a mount that answers had to send requests again since the last check. `--retrans-severity` lowers or raises that case.
+* WARN if a mount that answers had to send requests again within `--lookback`. `--retrans-severity` lowers or raises that case.
 * UNKNOWN if the host does not provide `/proc/self/mounts`.
 * `--always-ok` suppresses all alerts and always returns OK.
 
@@ -276,7 +284,7 @@ Report a mount that does not answer as a warning instead, on a host where NFS is
 | nfs_mounts_hung            | Number  | Number of those that did not answer within `--timeout`. |
 | nfs_mounts_stale           | Number  | Number of those that reported a stale file handle. |
 | nfs_mounts_failed          | Number  | Number of those that answered with any other error. |
-| nfs_mounts_retrans         | Number  | Requests the checked mounts had to send again since the last check. Left out while no mount has a previous run to compare against. |
+| nfs_mounts_retrans         | Number  | Requests the checked mounts had to send again within `--lookback`. Left out while no mount has a previous run to compare against. |
 | nfs_mounts_slowest_seconds | Seconds | How long the slowest mount took to answer. Rises long before a failing server stops answering altogether. |
 
 
@@ -337,7 +345,7 @@ Be aware that `soft` trades a blocked process for a failed write. On a filesyste
 
 ### `requests sent again`
 
-The server left requests of this mount unanswered for at least the mount's `timeo` since the last check, so the client sent them again. The mount answers now, which means the outage was over by the time the check ran. The kernel logs when the server stopped and started answering:
+The server left requests of this mount unanswered for at least the mount's `timeo` within `--lookback`, so the client sent them again. The mount answers now, which means the outage was over by the time the check ran. The kernel logs when the server stopped and started answering:
 
 ```bash
 sudo dmesg --ctime | grep 'nfs: server'

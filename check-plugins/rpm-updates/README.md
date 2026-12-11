@@ -3,10 +3,11 @@
 
 ## Overview
 
-Checks for available RPM package updates on RHEL, CentOS, Fedora, and compatible systems. Reports the number and type of available advisories (bugfix, enhancement, security). An update counts as a security update if it carries a security advisory, or, where it is enabled, if it comes from the optional Rocky Linux `security` repository, which carries no advisories. Alerts when the number of pending updates reaches the warning threshold, and when the number of security updates reaches the critical threshold. This check only lists updates and never actually installs anything.
+Checks for available RPM package updates on RHEL, CentOS, Fedora, and compatible systems. Reports the number and type of available advisories (bugfix, enhancement, security). An update counts as a security update if it carries a security advisory, or, where it is enabled, if it comes from the optional Rocky Linux `security` repository, which carries no advisories. Alerts when the number of pending updates reaches the warning threshold, and when the number of security updates reaches the critical threshold. This check only lists updates and never actually installs anything. Requires root or sudo.
 
 **Important Notes:**
 
+* Requires root or sudo: yum and dnf skip a repo file the user cannot read, and a repo file that carries credentials is readable by root only. The updates from such a repository would be missing from the check without any hint. The Service Sets of the Icinga Director basket run the check with sudo
 * The `--query` parameter accepts an SQL WHERE clause to filter the list of available updates. The following database columns can be used:
     * `arch` (TEXT)
     * `package` (TEXT)
@@ -28,7 +29,7 @@ Checks for available RPM package updates on RHEL, CentOS, Fedora, and compatible
 * Stores all package and advisory information in a local SQLite database that lives only for the duration of the run, for SQL-based filtering via `--query`
 * Counts an update as security-critical (`S` in the "Type" column) in two cases. It carries a security advisory, as the errata in BaseOS and AppStream on RHEL and Rocky Linux and the security updates on Fedora do. Or, on Rocky Linux only, its newest version comes from the `security` repository (repo id `security`), which publishes urgent hot-fixes, mostly for the kernel, ahead of the regular errata and without any advisory metadata. That repository is optional and disabled by default (Rocky Linux 9 and 10 ship it with `enabled=0`, Rocky Linux 8 does not ship it at all); without it, only advisories count. Both kinds count towards `--critical`, `--grace-security` and `--only-critical`. Optionally narrows the report down to those updates (`--only-critical`); the security count is reported either way
 * Records when an update for a package first showed up, so `--grace-updates` and `--grace-security` can hold the alert back until the host has had a patch window. An update inside its grace period is still listed and still counted in the performance data, it just does not drive the check state yet. The clock keys on the package name, so a newer candidate version does not restart it, and it starts over if the package drops off the list and comes back. A security update is governed by `--grace-security` alone, which by default is `0D`, so security never waits. Both are `0D` out of the box; the shipped Icinga Director service template sets `--grace-updates=8D` to cover a weekly patch window, and `--grace-security=30h`, so a host that installs its security updates once a day only alerts when a run has been missed
-* Plugin execution may take more than 10 seconds due to yum operations (default timeout: 120 seconds)
+* Plugin execution may take more than 10 seconds due to yum operations (default timeout: 180 seconds per `yum` call)
 
 
 ## Fact Sheet
@@ -41,6 +42,7 @@ Checks for available RPM package updates on RHEL, CentOS, Fedora, and compatible
 | Can be called without parameters      | Yes |
 | Runs on                               | Linux |
 | Compiled for Windows                  | No |
+| Requirements                          | command-line tool `yum`; User with higher permissions |
 | Uses State File                       | `$TEMP/linuxfabrik-monitoring-plugins-rpm-updates.db` |
 
 
@@ -60,7 +62,8 @@ carries a security advisory, or, where it is enabled, if it comes from the
 optional Rocky Linux `security` repository, which carries no advisories.
 Alerts when the number of pending updates reaches the warning threshold, and
 when the number of security updates reaches the critical threshold. This check
-only lists updates and never actually installs anything.
+only lists updates and never actually installs anything. Requires root or
+sudo.
 
 options:
   -h, --help            show this help message and exit
@@ -100,7 +103,7 @@ options:
                         columns. If specified, a list of matching updates is
                         printed. Example: `--query='package like "bind9-%"'`.
                         Default: 1
-  --timeout TIMEOUT     Network timeout in seconds. Default: 120 (seconds)
+  --timeout TIMEOUT     Network timeout in seconds. Default: 180 (seconds)
   -w, --warning WARN    Minimum number of pending updates to trigger a
                         WARNING. Default: 1
 

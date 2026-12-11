@@ -29,7 +29,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026112402'
+__version__ = '2026120701'
 
 DESCRIPTION = """Scans the PHP-FPM error log for the events an administrator has to act
 on: rejected configurations, worker crashes, workers killed by the kernel's OOM killer,
@@ -1180,6 +1180,10 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    if args.LOOKBACK < 1:
+        lib.base.cu('--lookback must be at least 1 second.')
+
     # The hidden --config-root points the unit tests at a fixture tree. This check
     # runs as root, so only a tree inside its own unit-test/ directory counts: any
     # other would let a caller learn which files exist on the host.
@@ -1241,11 +1245,20 @@ def main():
             'parameter.'
         )
     if SYSLOG_TARGET in server_logs:
+        # The unit this host runs PHP-FPM as, so the hint works as given; Debian
+        # and Ubuntu name it after the PHP version.
+        units = lib.logsource.find_units(UNIT_CANDIDATES, args.CONFIG_ROOT)
+        if units:
+            unit_hint = f'`--server-log=systemd:{units[0]}`'
+        else:
+            unit_hint = (
+                '`--server-log=systemd:php-fpm.service`, on Debian and Ubuntu '
+                'for example `systemd:php8.2-fpm.service`'
+            )
         lib.base.cu(
             '`error_log` is set to syslog, so the log is not a file this check '
-            'can open. Point `--server-log` at the systemd unit '
-            '(`--server-log=systemd:php-fpm.service`) or at the file the syslog '
-            'daemon writes.'
+            f'can open. Point `--server-log` at the systemd unit ({unit_hint}) '
+            'or at the file the syslog daemon writes.'
         )
 
     # No position is kept on purpose: this check reports on a window of the log,

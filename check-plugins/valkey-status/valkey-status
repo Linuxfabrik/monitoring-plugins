@@ -28,13 +28,14 @@ __author__ = """
 Linuxfabrik GmbH, Zurich/Switzerland;
 enhanced by Claudio Kuenzler
 """
-__version__ = '2026102702'
+__version__ = '2026120801'
 
 DESCRIPTION = """Monitors a Valkey server via the INFO command. Reports memory usage, fragmentation
 ratio, keyspace hit rate, connected clients, replication status, and persistence state.
-Alerts on memory consumption, high fragmentation, low hit rates, and OS-level
-misconfigurations such as overcommit and transparent huge pages. Includes Valkey Memory
-Doctor diagnostics when available."""
+Alerts on memory consumption, on memory the server holds beyond its data (fragmentation,
+client and replica buffers, Lua scripts) once it takes a relevant share of the memory, on
+replicas falling back to a full sync, and on OS-level misconfigurations such as
+overcommit and transparent huge pages."""
 
 DEFAULT_CACERT = '/etc/pki/tls/certs/rootCA.pem'
 DEFAULT_CRIT = None
@@ -48,6 +49,12 @@ DEFAULT_PORT = '6379'
 DEFAULT_TIMEOUT = 8
 DEFAULT_VERBOSE = False
 DEFAULT_WARN = 90
+
+# Memory the server holds beyond its data counts once it reaches both. 100 MiB is the
+# default of `active-defrag-ignore-bytes`, below which Redis does not defragment
+# either.
+MEMORY_OVERHEAD_MIN_BYTES = 100 * 1024 * 1024
+MEMORY_OVERHEAD_MIN_SHARE = 20  # percent of maxmemory, without it of system memory
 
 
 def parse_args():
@@ -221,6 +228,127 @@ def parse_args():
     return args
 
 
+def get_memory_findings(result):
+    """Return `(message, state)` tuples for the memory the server holds beyond its
+    data: the RSS the data does not explain, client and replica buffers, and the Lua
+    script cache. Each counts once it reaches `MEMORY_OVERHEAD_MIN_BYTES` and
+    `MEMORY_OVERHEAD_MIN_SHARE` percent of the memory ceiling (`maxmemory`, without
+    it the system memory). `MEMORY DOCTOR` uses fixed ratios instead, and
+    flags 10 MiB of allocator metadata on a server with gigabytes of RAM.
+    """
+    ceiling = int(result['maxmemory']) or int(result['total_system_memory'])
+    threshold = max(
+        MEMORY_OVERHEAD_MIN_BYTES, ceiling * MEMORY_OVERHEAD_MIN_SHARE / 100
+    )
+    findings = []
+
+    # Valkey creates the Lua VM with `lua_open()`, which allocates through libc: its
+    # memory is part of the RSS, but not of `used_memory`, and would otherwise count
+    # as waste. Redis moved it into jemalloc with 7.4, Valkey did not. Verified
+    # against src/eval.c (8.0) and src/lua/engine_lua.c (8.1 to 9.x) of Valkey.
+    lua = int(result.get('used_memory_lua', 0))
+    lua_outside_used_memory = lua
+
+    # RSS the data does not explain. Its parts in INFO, verified against
+    # getMemoryOverheadData() in src/object.c of Valkey 8.0 to 9.x:
+    # allocator_active - allocator_allocated: fragmentation within the allocator's
+    #   pages, which active defragmentation compacts;
+    # allocator_rss_bytes: free pages the allocator keeps plus its metadata;
+    # rss_overhead_bytes: memory outside the allocator (Lua, modules, shared
+    #   libraries).
+    # `allocator_frag_bytes` is not used: a Valkey built against the system jemalloc
+    # always reports 0 there. Measured with Valkey 8.1.1 on Debian 13.
+    overhead = (
+        int(result['used_memory_rss'])
+        - int(result['used_memory'])
+        - lua_outside_used_memory
+    )
+    if overhead >= threshold:
+        allocator = result.get('mem_allocator', '')
+        fragmentation = int(result.get('allocator_active', 0)) - int(
+            result.get('allocator_allocated', 0)
+        )
+        kept_pages = int(result.get('allocator_rss_bytes', 0))
+        outside = int(result.get('rss_overhead_bytes', 0)) - lua_outside_used_memory
+        if not allocator.startswith('jemalloc'):
+            hint = (
+                f'the server uses {allocator} instead of jemalloc and fragments more,'
+                ' a restart returns the memory'
+            )
+        elif kept_pages > max(fragmentation, outside):
+            # The jemalloc background thread returns free pages after 10s, what is
+            # left is mostly metadata from an earlier peak. MEMORY PURGE returns
+            # free pages at once.
+            hint = (
+                'mostly pages the allocator keeps, `MEMORY PURGE` returns the free'
+                ' ones, metadata from an earlier peak only a restart'
+            )
+        elif outside > fragmentation:
+            # Lua allocates through libc, whose per-allocation overhead INFO does not
+            # count in `used_memory_lua`. Measured with Valkey 9.0.8.
+            hint = (
+                'mostly memory outside the allocator, used by Lua scripts or by'
+                ' modules (`MODULE LIST`)'
+            )
+        else:
+            # The Debian and Ubuntu builds link the system jemalloc and refuse
+            # `activedefrag`. Measured with Valkey 8.1.1 on Debian 13, while
+            # Valkey 8.1.10 on Rocky 10 defragments.
+            hint = (
+                'mostly fragmentation, `CONFIG SET activedefrag yes` compacts it,'
+                ' builds against the system jemalloc (Debian, Ubuntu) refuse that'
+                ' and need a restart'
+            )
+        findings.append(
+            (
+                f'{lib.human.bytes2human(overhead)} RSS beyond the data ({hint})',
+                STATE_WARN,
+            )
+        )
+
+    # Output and query buffers of normal clients count towards maxmemory and push
+    # out keys. A slow Pub/Sub subscriber or a large pipeline fills them.
+    clients = int(result.get('mem_clients_normal', 0))
+    if clients >= threshold:
+        findings.append(
+            (
+                f'client buffers use {lib.human.bytes2human(clients)} (`CLIENT LIST`'
+                ' shows the clients with a large `omem` or `qbuf`, often slow Pub/Sub'
+                ' subscribers or large pipelines)',
+                STATE_WARN,
+            )
+        )
+
+    # Data a replica has not received yet piles up on the master.
+    replicas = int(result.get('mem_clients_slaves', 0))
+    if replicas >= threshold:
+        findings.append(
+            (
+                f'replica buffers use {lib.human.bytes2human(replicas)} (a replica does'
+                ' not keep up, compare the `offset` of the replicas with'
+                ' `master_repl_offset` in `INFO replication`)',
+                STATE_WARN,
+            )
+        )
+
+    # Scripts generated per call instead of parameterized with KEYS and ARGV fill the
+    # cache. Since Valkey 8.0, EVAL keeps at most 500 of them, SCRIPT LOAD has no
+    # limit (src/eval.c, scriptsLRUAdd()).
+    scripts = lua + int(result.get('used_memory_scripts', 0))
+    if scripts >= threshold:
+        count = int(result.get('number_of_cached_scripts', 0))
+        findings.append(
+            (
+                f'Lua scripts use {lib.human.bytes2human(scripts)} ({count} cached'
+                ' scripts, pass the variable parts as KEYS and ARGV, `SCRIPT FLUSH`'
+                ' empties the cache)',
+                STATE_WARN,
+            )
+        )
+
+    return findings
+
+
 def run_cli(cmd, env, args):
     """Run a `valkey-cli` command line and return `(stdout, stderr, retc)`. A command
     that does not finish within `--timeout` is a WARN, any other failure to start it
@@ -325,20 +453,6 @@ def main():
                 continue
         except Exception:
             continue
-
-    # fetch data using `valkey-cli memory doctor`
-    result['memory_doctor'] = 'Hi Sam'
-    if args.TEST is None:
-        stdout, stderr, retc = run_cli([*base_cmd, 'memory', 'doctor'], env, args)
-        # do not echo the full cmd, it may contain the password
-        if retc != 0:
-            lib.base.oao(
-                f'`valkey-cli memory doctor` failed (exit {retc}): {stderr.strip()}',
-                STATE_WARN,
-                always_ok=args.ALWAYS_OK,
-            )
-        if not stdout.startswith('ERR '):
-            result['memory_doctor'] = stdout.strip()
 
     # Convert the cumulative INFO counters to per-second rates against the
     # previous run, stored in this plugin's own SQLite cache, instead of
@@ -587,88 +701,10 @@ def main():
             state = lib.base.get_worst(state, STATE_WARN)
         msg += ', '
 
-    # memory doctor
-
-    # Sam, I detected a few issues in this Valkey instance memory implants
-    if result['memory_doctor'].startswith('Sam, I detected a few issues'):
-        local_state = STATE_WARN
-        # have a look at https://github.com/valkey/valkey/blob/unstable/src/object.c
-
-        # * Peak memory: In the past this instance used more than 150% the memory that is
-        #   currently using. The allocator is normally not able to release memory after a peak,
-        #   so you can expect to see a big fragmentation ratio, however this is actually harmless
-        #   and is only due to the memory peak, and if the Valkey instance Resident Set Size
-        #   (RSS) is currently bigger than expected, the memory will be used as soon as you fill
-        #   the Valkey instance with more data. If the memory peak was only occasional and you
-        #   want to try to reclaim memory, please try the MEMORY PURGE command, otherwise
-        #   the only other option is to shutdown and restart the instance.\n\n");
-        if (
-            ' * Peak memory: ' in result['memory_doctor']
-            and result['memory_doctor'].count(' * ') == 1
-        ):
-            # just this one warning, which is harmless, so ignore this
-            local_state = STATE_OK
-
-        # * High total RSS: This instance has a memory fragmentation and RSS overhead greater than
-        #   1.4 (this means that the Resident Set Size of the Valkey process is much larger than the
-        #   sum of the logical allocations Valkey performed). This problem is usually due either to
-        #   a large peak memory (check if there is a peak memory entry above in the report) or may
-        #   result from a workload that causes the allocator to fragment memory a lot. If the
-        #   problem is a large peak memory, then there is no issue. Otherwise, make sure you are
-        #   using the Jemalloc allocator and not the default libc malloc. Note: The currently used
-        #   allocator is \"%s\".\n\n", ZMALLOC_LIB);
-        if ' * High total RSS: ' in result['memory_doctor']:
-            if ' * Peak memory: ' in result['memory_doctor']:
-                # if the problem is a large peak memory, then there is no issue
-                local_state = STATE_OK
-            if 'The currently used allocator is "jemalloc' in result['memory_doctor']:
-                # otherwise, make sure you are using the Jemalloc allocator and not the default libc
-                # malloc
-                local_state = STATE_OK
-
-        # * High allocator fragmentation: This instance has an allocator external fragmentation
-        #   greater than 1.1. This problem is usually due either to a large peak memory (check if
-        #   there is a peak memory entry above in the report) or may result from a workload that
-        #   causes the allocator to fragment memory a lot. You can try enabling 'activedefrag'
-        #   config option.\n\n");
-
-        # * High allocator RSS overhead: This instance has an RSS memory overhead is greater than
-        #   1.1 (this means that the Resident Set Size of the allocator is much larger than the sum
-        #   what the allocator actually holds). This problem is usually due to a large peak memory
-        #   (check if there is a peak memory entry above in the report), you can try the MEMORY
-        #   PURGE command to reclaim it.\n\n");
-
-        # * High process RSS overhead: This instance has non-allocator RSS memory overhead is
-        #   greater than 1.1 (this means that the Resident Set Size of the Valkey process is much
-        #   larger than the RSS the allocator holds). This problem may be due to Lua scripts or
-        #   Modules.\n\n");
-
-        # * Big replica buffers: The replica output buffers in this instance are greater than 10MB
-        #   for each replica (on average). This likely means that there is some replica instance
-        #   that is struggling receiving data, either because it is too slow or because of
-        #   networking issues. As a result, data piles on the master output buffers. Please try to
-        #   identify what replica is not receiving data correctly and why. You can use the INFO
-        #   output in order to check the replicas delays and the CLIENT LIST command to check the
-        #   output buffers of each replica.\n\n");
-
-        # * Big client buffers: The clients output buffers in this instance are greater than 200K
-        #   per client (on average). This may result from different causes, like Pub/Sub clients
-        #   subscribed to channels bot not receiving data fast enough, so that data piles on the
-        #   Valkey instance output buffer, or clients sending commands with large replies or very
-        #   large sequences of commands in the same pipeline. Please use the CLIENT LIST command in
-        #   order to investigate the issue if it causes problems in your instance, or to understand
-        #   better why certain clients are using a big amount of memory.\n\n");
-
-        # * Many scripts: There seem to be many cached scripts in this instance (more than 1000).
-        #   This may be because scripts are generated and `EVAL`ed, instead of being parameterized
-        #   (with KEYS and ARGV), `SCRIPT LOAD`ed and `EVALSHA`ed. Unless `SCRIPT FLUSH` is called
-        #   periodically, the scripts' caches may end up consuming most of your memory.\n\n");
-
-        msg = f'{msg[:-2]}. '
-        msg += (
-            f'{result["memory_doctor"]}{lib.base.state2str(local_state, prefix=" ")}, '
-        )
-        state = lib.base.get_worst(state, local_state)
+    # memory the server holds beyond its data
+    for finding, finding_state in get_memory_findings(result):
+        msg += f'{finding}{lib.base.state2str(finding_state, prefix=" ")}, '
+        state = lib.base.get_worst(state, finding_state)
 
     # effective memory ceiling: maxmemory if set, otherwise total system memory
     mem_ceiling = int(float(result['maxmemory'])) or int(

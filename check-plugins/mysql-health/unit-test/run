@@ -38,6 +38,8 @@ Requirements:
   `TESTCONTAINERS_RYUK_DISABLED`
 """
 
+import importlib.machinery
+import importlib.util
 import os
 import re
 import subprocess  # nosec B404 - the test runs commands from argv lists, never through a shell
@@ -56,6 +58,58 @@ CONTAINERFILES = sorted(
     for name in os.listdir(CONTAINERFILES_DIR)
     if os.path.isfile(os.path.join(CONTAINERFILES_DIR, name))
 )
+
+
+def _load_plugin_module(name):
+    loader = importlib.machinery.SourceFileLoader(
+        name.replace('-', '_'),
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', name),
+    )
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+class TestComponentHints(unittest.TestCase):
+    """A server that meets the "aim for" target of a component must score full
+    points there; otherwise the hint sends the admin after a value already reached
+    (seen: "Buffer pool hit rate: 98.7% (5/10) - aim for > 95%")."""
+
+    def target(self, plugin, label):
+        match = re.match(r'aim for ([<>]) ([\d.]+)%', plugin.COMPONENT_HINTS[label])
+        self.assertIsNotNone(match, plugin.COMPONENT_HINTS[label])
+        # half a percent past the target, in thousandths of the total
+        offset = 0.5 if match.group(1) == '>' else -0.5
+        return int((float(match.group(2)) + offset) * 1000)
+
+    def test_buffer_pool_target_scores_full(self):
+        plugin = _load_plugin_module('mysql-health')
+        hits = self.target(plugin, 'Buffer pool hit rate')
+        mystat = {
+            'Innodb_buffer_pool_read_requests': hits,
+            'Innodb_buffer_pool_reads': 100000 - hits,
+        }
+        self.assertEqual(plugin.score_perf_bp(mystat)[0], 10)
+
+    def test_connection_target_scores_full(self):
+        plugin = _load_plugin_module('mysql-health')
+        used = self.target(plugin, 'Connection usage')
+        mystat = {'Max_used_connections': used}
+        myvar = {'max_connections': 100000}
+        self.assertEqual(plugin.score_perf_conn(mystat, myvar)[0], 10)
+
+    def test_temp_tables_target_scores_full(self):
+        plugin = _load_plugin_module('mysql-health')
+        on_disk = self.target(plugin, 'Temp tables on disk')
+        mystat = {'Created_tmp_tables': 100000, 'Created_tmp_disk_tables': on_disk}
+        self.assertEqual(plugin.score_perf_temp(mystat)[0], 10)
+
+    def test_thread_cache_target_scores_full(self):
+        plugin = _load_plugin_module('mysql-health')
+        hits = self.target(plugin, 'Thread cache hit rate')
+        mystat = {'Connections': 100000, 'Threads_created': 100000 - hits}
+        self.assertEqual(plugin.score_perf_thread(mystat)[0], 10)
 
 
 class TestCheck(unittest.TestCase):
@@ -121,6 +175,13 @@ def _check_image(test, containerfile):
         # the score entirely would still trip the test.
         test.assertIn(result.returncode, (STATE_OK, STATE_WARN))
         test.assertRegex(combined, r'Health Score: \d+/100')
+        # No container configures TLS completely, and only `mysql-tls` reports
+        # those findings, so the hint has to send the admin there too.
+        test.assertRegex(
+            combined,
+            r'Security issues: \d+ \(\d+/30\) - see `mysql-tls` and '
+            r'`mysql-user-security` for fixes',
+        )
         issues_before = _security_issues(combined)
 
         # no score reaches 101, but a cold server is not judged yet

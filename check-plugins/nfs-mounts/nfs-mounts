@@ -29,7 +29,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026112501'
+__version__ = '2026120101'
 
 DESCRIPTION = """Checks that every mounted NFS filesystem still answers, by asking each one for its
 filesystem statistics and giving it a deadline.
@@ -46,16 +46,18 @@ is safe on its own, so a host whose server is gone still reports which mounts ar
 affected.
 No elevated privileges are needed: asking for filesystem statistics works even on an
 export the user is not allowed to enter.
-Between two checks, the kernel's RPC counters tell whether the server left a request
-unanswered long enough for the client to send it again, which catches an outage that was
-over by the time the check asked.
+The kernel's RPC counters tell whether the server left a request unanswered long enough
+for the client to send it again, which catches an outage that was over by the time the
+check asked. Such retransmissions are counted within --lookback, so a short outage keeps
+the check in its state long enough to reach a notification.
 Supports filtering mount points by regular expression via --match and --ignore, and
 extended reporting via --lengthy.
 Alerts when a mount reports a stale file handle, misses the deadline, answers with an
-error, or had to retransmit requests since the last check."""
+error, or had to retransmit requests within --lookback."""
 
 DEFAULT_ERROR_SEVERITY = 'warn'
 DEFAULT_HUNG_SEVERITY = 'crit'
+DEFAULT_LOOKBACK = 600
 DEFAULT_NO_MATCH_SEVERITY = 'ok'
 DEFAULT_RETRANS_SEVERITY = 'warn'
 DEFAULT_STALE_SEVERITY = 'crit'
@@ -157,6 +159,17 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--lookback',
+        help='Requests a mount had to send again are counted within this window. '
+        + lib.args.help('--lookback')
+        + ' Example: `--lookback=3600`. '
+        'Default: %(default)s (seconds)',
+        dest='LOOKBACK',
+        type=int,
+        default=DEFAULT_LOOKBACK,
+    )
+
+    parser.add_argument(
         '--match',
         help=lib.args.help('--match'),
         dest='MATCH',
@@ -183,7 +196,7 @@ def parse_args():
     parser.add_argument(
         '--retrans-severity',
         help='State to report for a mount whose client had to send requests again '
-        'since the last check, because the server left them unanswered for the '
+        'within --lookback, because the server left them unanswered for the '
         "mount's `timeo` (60 s by default over TCP). "
         'Default: %(default)s',
         dest='RETRANS_SEVERITY',
@@ -384,7 +397,7 @@ def load_test_fixture(raw_json):
     answered right away, which keeps a fixture of healthy mounts short.
 
     Two optional keys stand in for the RPC counters: `mountstats`, the raw text of
-    /proc/self/mountstats, and `previous`, the counters of the run before as a dict
+    /proc/self/mountstats, and `previous`, the counters the window starts from, as a dict
     keyed by mount point with `ops`, `retrans` and `timeouts`. Without `previous` the
     fixture is a first run, which has nothing to compare against.
     """
@@ -496,6 +509,9 @@ def main():
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
 
+    if args.LOOKBACK < 1:
+        lib.base.cu('--lookback must be at least 1 second.')
+
     # set default values for append parameters that were not specified
     if args.IGNORE is None:
         args.IGNORE = []
@@ -522,8 +538,8 @@ def main():
     table_data = []
     problems = []
     counts = {'error': 0, 'hung': 0, 'retrans': 0, 'stale': 0}
-    # Retransmissions since the last check, summed over the mounts that have a previous
-    # run to compare against. None while none has, so a first run reports no zero it
+    # Retransmissions within --lookback, summed over the mounts that have a previous run
+    # to compare against. None while none has, so a first run reports no zero it
     # never measured.
     retrans_total = None
     unusable = 0
@@ -564,7 +580,10 @@ def main():
             # Keyed by source and mount point, so another export mounted at the same
             # place starts a history of its own.
             delta = lib.db_sqlite.deltas(
-                COUNTER_DB, f'{item["source"]} {mount_point}', counters[mount_point]
+                COUNTER_DB,
+                f'{item["source"]} {mount_point}',
+                counters[mount_point],
+                lookback=args.LOOKBACK,
             )
             if delta is not None:
                 moved[mount_point] = delta
@@ -587,8 +606,10 @@ def main():
         retrans = moved.get(item['mount_point'], {}).get('retrans')
         if retrans is not None:
             retrans_total = (retrans_total or 0) + retrans
-        # A mount that answers now may still have kept requests waiting since the last
-        # check. A mount that does not answer already says more than that.
+        # A mount that answers now may still have kept requests waiting within the
+        # window. A mount that does not answer already says more than that. The window,
+        # rather than the last run alone, keeps the state up through the retries until
+        # it is a hard one: the retry would otherwise see nothing new and recover.
         if retrans and result['outcome'] == 'ok':
             local_state = lib.base.str2state(args.RETRANS_SEVERITY)
             status = f'{retrans} {lib.txt.pluralize("request", retrans)} sent again'
@@ -639,7 +660,8 @@ def main():
         else:
             msg = (
                 f'{count} of {checked} NFS {lib.txt.pluralize("mount", checked)} '
-                f'kept requests waiting since the last check:'
+                f'kept requests waiting in the last '
+                f'{lib.human.seconds2human(args.LOOKBACK)}:'
             )
         if count == 1:
             # show the mount point on the first line when there is only one hit

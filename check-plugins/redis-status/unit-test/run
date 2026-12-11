@@ -17,37 +17,16 @@ import unittest
 import lib.lftest
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
+# the OS checks read the test host, not the fixture
+IGNORE_OS = '--ignore-overcommit --ignore-somaxconn --ignore-thp'
+
 TESTS = [
-    {
-        'id': 'warn-redis-3.2-standalone',
-        'test': 'stdout/redis-3.2-standalone,,0',
-        'assert-retc': STATE_WARN,
-        'assert-in': [
-            'Redis v3.2.12, standalone mode on 127.0.0.1:6379, /etc/redis.conf',
-        ],
-    },
     {
         'id': 'warn-redis-6.0-standalone',
         'test': 'stdout/redis-6.0-standalone,,0',
         'assert-retc': STATE_WARN,
         'assert-in': [
             'Redis v6.0.15, standalone mode on 127.0.0.1:6379, /etc/redis.conf',
-        ],
-    },
-    {
-        'id': 'warn-redis-3.0-standalone-v1',
-        'test': 'stdout/redis-3.0-standalone-v1,,0',
-        'assert-retc': STATE_WARN,
-        'assert-in': [
-            'Redis v3.0.7.9, standalone mode on 127.0.0.1:6379, /path/to/redis.conf',
-        ],
-    },
-    {
-        'id': 'warn-redis-3.0-standalone-v2',
-        'test': 'stdout/redis-3.0-standalone-v2,,0',
-        'assert-retc': STATE_WARN,
-        'assert-in': [
-            'Redis v3.0.7.9, standalone mode on 127.0.0.1:6379, /path/to/redis.conf',
         ],
     },
     {
@@ -113,10 +92,10 @@ TESTS = [
     # --verbose: the result stays the first line, the INFO answer follows it,
     # without the carriage returns of the protocol (this fixture keeps them).
     {
-        'id': 'parses-redis-3.0-verbose-follows-result',
-        'test': 'stdout/redis-3.0-standalone-v2,,0',
+        'id': 'parses-redis-5.0-verbose-follows-result',
+        'test': 'stdout/redis-5.0-fragmented,,0',
         'params': '--verbose',
-        'assert-regex': r'^Redis v3\.0\.[^\n]*\n\n# Server\nredis_version:',
+        'assert-regex': r'^Redis v5\.0\.[^\n]*\n\n# Server\nredis_version:',
         'assert-not-in': ['\r', '\n\n\n'],
     },
     # Durations idle at -1 are reported as 0s. In-progress flags and the raw
@@ -148,6 +127,87 @@ TESTS = [
             "'keyspace_db1_keys'=100;;;0",
             "'key_count'=200;;;0",
         ],
+    },
+    # Memory the server holds beyond its data. The fixtures come from containers:
+    # 2.4M keys written and three quarters deleted again under `maxmemory 512mb`,
+    # then `activedefrag yes` and, on Redis 5, `MEMORY PURGE`.
+    {
+        'id': 'warn-redis-8.2-fragmented',
+        'test': 'stdout/redis-8.2-fragmented,,0',
+        'params': IGNORE_OS,
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            '256.4MiB RSS beyond the data (mostly fragmentation,'
+            ' `CONFIG SET activedefrag yes` compacts it',
+        ],
+        'assert-not-in': ['Sam', 'MEMORY PURGE'],
+    },
+    {
+        'id': 'ok-redis-8.2-defragmented',
+        'test': 'stdout/redis-8.2-defragmented,,0',
+        'params': IGNORE_OS,
+        'assert-retc': STATE_OK,
+        'assert-not-in': ['RSS beyond the data'],
+    },
+    {
+        'id': 'warn-redis-5.0-fragmented',
+        'test': 'stdout/redis-5.0-fragmented,,0',
+        'params': IGNORE_OS,
+        'assert-retc': STATE_WARN,
+        'assert-in': ['RSS beyond the data (mostly fragmentation,'],
+    },
+    # Redis 5 has no jemalloc background thread: after defragmenting, the free
+    # pages stay with the allocator until MEMORY PURGE.
+    {
+        'id': 'warn-redis-5.0-defragmented-pages-kept',
+        'test': 'stdout/redis-5.0-defragmented,,0',
+        'params': IGNORE_OS,
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            '269.2MiB RSS beyond the data (mostly pages the allocator keeps,'
+            ' `MEMORY PURGE` returns the free ones',
+        ],
+    },
+    {
+        'id': 'ok-redis-5.0-purged',
+        'test': 'stdout/redis-5.0-purged,,0',
+        'params': IGNORE_OS,
+        'assert-retc': STATE_OK,
+    },
+    # A client that sent 8 GETs for a 50 MiB key without reading the replies.
+    {
+        'id': 'warn-redis-8.2-slow-client',
+        'test': 'stdout/redis-8.2-slow-client,,0',
+        'params': IGNORE_OS,
+        'assert-retc': STATE_WARN,
+        'assert-in': ['client buffers use 400.0MiB (`CLIENT LIST`'],
+        'assert-not-in': ['RSS beyond the data'],
+    },
+    # A paused replica while the master writes 180 MiB.
+    {
+        'id': 'warn-redis-8.2-replica-lagging',
+        'test': 'stdout/redis-8.2-replica-lagging,,0',
+        'params': IGNORE_OS,
+        'assert-retc': STATE_WARN,
+        'assert-in': ['replica buffers use 176.7MiB (a replica does not keep up'],
+    },
+    # 400000 distinct scripts. Redis 7.2 keeps the Lua VM outside `used_memory`
+    # (its RSS must not count as waste), Redis 8.2 inside.
+    {
+        'id': 'warn-redis-7.2-many-scripts-eval',
+        'test': 'stdout/redis-7.2-many-scripts,,0',
+        'params': IGNORE_OS,
+        'assert-retc': STATE_WARN,
+        'assert-in': ['Lua scripts use 264.2MiB (400000 cached scripts'],
+        'assert-not-in': ['RSS beyond the data'],
+    },
+    {
+        'id': 'warn-redis-8.2-many-scripts-loaded',
+        'test': 'stdout/redis-8.2-many-scripts,,0',
+        'params': IGNORE_OS,
+        'assert-retc': STATE_WARN,
+        'assert-in': ['Lua scripts use 268.3MiB (400000 cached scripts'],
+        'assert-not-in': ['RSS beyond the data'],
     },
 ]
 

@@ -44,7 +44,7 @@ except ImportError:
 
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026112001 / v8.1.0'
+__version__ = '2026120702 / v8.1.0'
 
 DESCRIPTION = """Collects and displays key system information: OS and kernel version, CPU
 configuration (physical, logical, and usable cores plus frequency), RAM, disk count,
@@ -370,8 +370,7 @@ def get_lftags(distro):
         ...). Admin-intent semantics avoids false positives from transitive
         dependencies.
       - `expr`:    list of expressions evaluated at function call time
-        (truthy/falsy). Typical: `run_cmd(['systemctl', 'is-enabled', '<unit>'],
-        ignore_output=True)` or `lib.disk.file_exists(..., allow_empty=True)` /  `lib.disk.dir_exists(...)`.
+        (truthy/falsy). Typical: `is_enabled('<unit>')` or `lib.disk.file_exists(..., allow_empty=True)` /  `lib.disk.dir_exists(...)`.
 
     If you add software that no package manager tracks and you only spot
     it via a directory or binary, mirror it in `get_software_found()` so
@@ -379,17 +378,32 @@ def get_lftags(distro):
     """
     # cache values referenced by lftag expressions below
     db_flavor = lib.db_mysql.get_flavor()
+    # get_flavor() falls back to the client binaries, so a host with the client alone
+    # (a web server talking to a remote database) would pass as a database server.
+    # The server packages of MariaDB and MySQL ship one of these units, and
+    # `systemctl list-unit-files` exits 1 when it finds none of them. Verified against
+    # systemd 252 on Rocky 9, with MariaDB from MariaDB's repository.
+    if not run_cmd(
+        [
+            'systemctl',
+            'list-unit-files',
+            '--no-legend',
+            'mariadb.service',
+            'mysql.service',
+            'mysqld.service',
+        ],
+        ignore_output=True,
+    ):
+        db_flavor = None
     os_family = distro['os_family']
     # A libvirt host runs either the monolithic daemon or the modular one, never
     # both. Each is asked about by service and by socket: a socket-activated daemon
     # reports its own service as disabled, because the socket carries the
     # enablement, so asking only about the service misses the whole installation.
-    libvirtd_enabled = run_cmd(
-        ['systemctl', 'is-enabled', 'libvirtd.service'], ignore_output=True
-    ) or run_cmd(['systemctl', 'is-enabled', 'libvirtd.socket'], ignore_output=True)
-    virtqemud_enabled = run_cmd(
-        ['systemctl', 'is-enabled', 'virtqemud.service'], ignore_output=True
-    ) or run_cmd(['systemctl', 'is-enabled', 'virtqemud.socket'], ignore_output=True)
+    libvirtd_enabled = is_enabled('libvirtd.service') or is_enabled('libvirtd.socket')
+    virtqemud_enabled = is_enabled('virtqemud.service') or is_enabled(
+        'virtqemud.socket'
+    )
     # Fan readings are what separates real hardware from a guest, and a fan is
     # listed even while it is not spinning, so the signal is its presence and not
     # its speed. Fans beat temperatures here because a guest can be handed an ACPI
@@ -438,60 +452,36 @@ def get_lftags(distro):
         {
             'sw': 'acme.sh',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'acme-sh.timer'], ignore_output=True
-                )
-            ],
+            'expr': [is_enabled('acme-sh.timer')],
         },
         {
             'sw': 'AIDE',
             'package': [],
             # the unit name of the CIS benchmarks, which the AIDE Service Set watches
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'aidecheck.timer'], ignore_output=True
-                )
-            ],
+            'expr': [is_enabled('aidecheck.timer')],
         },
         {
             'sw': 'Apache httpd',
             'package': [],
             'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'httpd.service'], ignore_output=True
-                ),
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'apache2.service'], ignore_output=True
-                ),
+                is_enabled('httpd.service'),
+                is_enabled('apache2.service'),
             ],
         },
         {
             'sw': 'Apache Solr',
             'package': [],
-            'expr': [
-                run_cmd(['systemctl', 'is-enabled', 'solr.service'], ignore_output=True)
-            ],
+            'expr': [is_enabled('solr.service')],
         },
         {
             'sw': 'Apache Tomcat',
             'package': ['tomcat', 'tomcat7', 'tomcat8', 'tomcat9', 'tomcat10'],
             'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'tomcat.service'], ignore_output=True
-                ),
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'tomcat7.service'], ignore_output=True
-                ),
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'tomcat8.service'], ignore_output=True
-                ),
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'tomcat9.service'], ignore_output=True
-                ),
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'tomcat10.service'], ignore_output=True
-                ),
+                is_enabled('tomcat.service'),
+                is_enabled('tomcat7.service'),
+                is_enabled('tomcat8.service'),
+                is_enabled('tomcat9.service'),
+                is_enabled('tomcat10.service'),
                 lib.disk.dir_exists('/opt/apache-tomcat'),
                 lib.disk.dir_exists('/opt/tomcat'),
             ],
@@ -499,22 +489,14 @@ def get_lftags(distro):
         {
             'sw': 'BIND',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'named.service'], ignore_output=True
-                )
-            ],
+            'expr': [is_enabled('named.service')],
         },
         {
             # The unit the LFOps role and the blocky documentation install; blocky
             # ships as a single binary without a package.
             'sw': 'Blocky',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'blocky.service'], ignore_output=True
-                )
-            ],
+            'expr': [is_enabled('blocky.service')],
         },
         {
             'sw': 'Bonding',
@@ -524,21 +506,12 @@ def get_lftags(distro):
         {
             'sw': 'BorgBackup',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'borg-backup-daily.timer'],
-                    ignore_output=True,
-                )
-            ],
+            'expr': [is_enabled('borg-backup-daily.timer')],
         },
         {
             'sw': 'Chronyd',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'chronyd.service'], ignore_output=True
-                )
-            ],
+            'expr': [is_enabled('chronyd.service')],
         },
         {
             'sw': 'ClamAV',
@@ -546,41 +519,27 @@ def get_lftags(distro):
             # the scanner daemon is clamd@scan on the RHEL family and clamav-daemon on
             # Debian and Ubuntu
             'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'clamd@scan.service'],
-                    ignore_output=True,
-                ),
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'clamav-daemon.service'],
-                    ignore_output=True,
-                ),
+                is_enabled('clamd@scan.service'),
+                is_enabled('clamav-daemon.service'),
             ],
         },
         {
             'sw': 'Collabora Online',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'coolwsd.service'], ignore_output=True
-                )
-            ],
+            'expr': [is_enabled('coolwsd.service')],
         },
         {'sw': 'Composer', 'package': ['composer'], 'expr': []},
         {
             'sw': 'coturn',
             'package': ['coturn'],
-            'expr': [run_cmd(['systemctl', 'is-enabled', 'coturn.service'])],
+            'expr': [is_enabled('coturn.service')],
         },
         {'sw': 'Data Partition', 'package': [], 'expr': [has_data_partition]},
         # {'sw': 'DHCP Client', 'package': [], 'expr': []},
         {
             'sw': 'Docker',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'docker.service'], ignore_output=True
-                )
-            ],
+            'expr': [is_enabled('docker.service')],
         },
         # Swarm membership is read from the state Docker keeps on disk instead of
         # from `docker info`, because the daemon is socket-activated on most
@@ -606,138 +565,78 @@ def get_lftags(distro):
         {
             'sw': 'Duplicity',
             'package': [],
-            'expr': [
-                run_cmd(['systemctl', 'is-enabled', 'duba.timer'], ignore_output=True)
-            ],
+            'expr': [is_enabled('duba.timer')],
         },
         {
             'sw': 'Elasticsearch',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'elasticsearch.service'],
-                    ignore_output=True,
-                )
-            ],
+            'expr': [is_enabled('elasticsearch.service')],
         },
         {
             'sw': 'Exim4',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'exim4.service'], ignore_output=True
-                )
-            ],
+            'expr': [is_enabled('exim4.service')],
         },
         {
             'sw': 'Fail2Ban',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'fail2ban.service'], ignore_output=True
-                )
-            ],
+            'expr': [is_enabled('fail2ban.service')],
         },
         {
             'sw': 'Fangfrisch',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'fangfrisch.timer'], ignore_output=True
-                )
-            ],
+            'expr': [is_enabled('fangfrisch.timer')],
         },
         {
             'sw': 'FirewallD',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'firewalld.service'], ignore_output=True
-                )
-            ],
+            'expr': [is_enabled('firewalld.service')],
         },
         # {'sw': 'FortiOS 6', 'package': [], 'expr': []},
         {
             'sw': 'FreeIPA Server',
             'package': [],
-            'expr': [
-                run_cmd(['systemctl', 'is-enabled', 'ipa.service'], ignore_output=True)
-            ],
+            'expr': [is_enabled('ipa.service')],
         },
         {
             'sw': 'Fwbuilder',
             'package': [],
-            'expr': [
-                run_cmd(['systemctl', 'is-enabled', 'fwb.service'], ignore_output=True)
-            ],
+            'expr': [is_enabled('fwb.service')],
         },
         {
             'sw': 'GitLab',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'gitlab-runsvdir.service'],
-                    ignore_output=True,
-                )
-            ],
+            'expr': [is_enabled('gitlab-runsvdir.service')],
         },
         {
             'sw': 'Gluster Host',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'glusterd.service'], ignore_output=True
-                )
-            ],
+            'expr': [is_enabled('glusterd.service')],
         },
         {
             'sw': 'Grafana',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'grafana-server.service'],
-                    ignore_output=True,
-                )
-            ],
+            'expr': [is_enabled('grafana-server.service')],
         },
         {
             'sw': 'Grav',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'grav-selfupgrade.timer'],
-                    ignore_output=True,
-                )
-            ],
+            'expr': [is_enabled('grav-selfupgrade.timer')],
         },
         {
             'sw': 'Graylog Server',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'graylog-server.service'],
-                    ignore_output=True,
-                )
-            ],
+            'expr': [is_enabled('graylog-server.service')],
         },
         {
             'sw': 'H-Net eFaktura',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'hnet-securesvc.service'],
-                    ignore_output=True,
-                )
-            ],
+            'expr': [is_enabled('hnet-securesvc.service')],
         },
         {
             'sw': 'HAProxy',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'haproxy.service'], ignore_output=True
-                )
-            ],
+            'expr': [is_enabled('haproxy.service')],
         },
         # {'sw': 'Huawei Dorado', 'package': [], 'expr': []},
         # {'sw': 'Huawei Pacific', 'package': [], 'expr': []},
@@ -749,20 +648,12 @@ def get_lftags(distro):
         {
             'sw': 'Icinga 2',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'icinga2.service'], ignore_output=True
-                )
-            ],
+            'expr': [is_enabled('icinga2.service')],
         },
         {
             'sw': 'Icinga DB',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'icingadb.service'], ignore_output=True
-                )
-            ],
+            'expr': [is_enabled('icingadb.service')],
         },
         {
             # LFOps installs the Director from the release tarball, so the
@@ -774,82 +665,48 @@ def get_lftags(distro):
             'package': ['icinga-director'],
             'expr': [
                 lib.disk.dir_exists('/usr/share/icingaweb2/modules/director'),
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'icinga-director.service'],
-                    ignore_output=True,
-                ),
+                is_enabled('icinga-director.service'),
             ],
         },
         {
             'sw': 'InfluxDB',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'influxdb.service'], ignore_output=True
-                )
-            ],
+            'expr': [is_enabled('influxdb.service')],
         },
         {
             'sw': 'InfluxDB Dump',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'influxdb-dump.timer'],
-                    ignore_output=True,
-                )
-            ],
+            'expr': [is_enabled('influxdb-dump.timer')],
         },
         # {'sw': 'Infomaniak Swiss Backup', 'package': [], 'expr': []},
         {'sw': 'IPMI', 'package': ['ipmitool'], 'expr': []},
         {
             'sw': 'iSCSI',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'iscsi.service'], ignore_output=True
-                )
-            ],
+            'expr': [is_enabled('iscsi.service')],
         },
         {
             'sw': 'Jitsi',
             'package': ['jitsi-videobridge2'],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'jitsi-videobridge2.service'],
-                    ignore_output=True,
-                )
-            ],
+            'expr': [is_enabled('jitsi-videobridge2.service')],
         },
         {
             'sw': 'JumpCloud Agent',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'jcagent.service'], ignore_output=True
-                )
-            ],
+            'expr': [is_enabled('jcagent.service')],
         },
         {
             'sw': 'kdump',
             'package': [],
             'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'kdump.service'], ignore_output=True
-                ),
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'kdump-tools.service'],
-                    ignore_output=True,
-                ),
+                is_enabled('kdump.service'),
+                is_enabled('kdump-tools.service'),
             ],
         },
         {
             'sw': 'Keycloak',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'keycloak.service'], ignore_output=True
-                )
-            ],
+            'expr': [is_enabled('keycloak.service')],
         },
         {
             'sw': 'KVM Host',
@@ -869,20 +726,12 @@ def get_lftags(distro):
         {
             'sw': 'Logstash Client',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'filebeat.service'], ignore_output=True
-                )
-            ],
+            'expr': [is_enabled('filebeat.service')],
         },
         {
             'sw': 'Logstash Server',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'logstash.service'], ignore_output=True
-                )
-            ],
+            'expr': [is_enabled('logstash.service')],
         },
         {
             'sw': 'Lynis',
@@ -895,7 +744,7 @@ def get_lftags(distro):
             'package': [],
             'expr': [
                 lib.disk.file_exists(lib.lynis.REPORT),
-                run_cmd(['systemctl', 'is-enabled', 'lynis.timer'], ignore_output=True),
+                is_enabled('lynis.timer'),
             ],
         },
         {
@@ -911,12 +760,7 @@ def get_lftags(distro):
         {
             'sw': 'MariaDB Dump',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'mariadb-dump.timer'],
-                    ignore_output=True,
-                )
-            ],
+            'expr': [is_enabled('mariadb-dump.timer')],
         },
         # MariaDB-* variants below are facets of the same server; we cannot
         # tell from the host which service sets the admin wants applied, so
@@ -930,18 +774,9 @@ def get_lftags(distro):
             'sw': 'Mastodon',
             'package': [],
             'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'mastodon-sidekiq.service'],
-                    ignore_output=True,
-                ),
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'mastodon-streaming.service'],
-                    ignore_output=True,
-                ),
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'mastodon-web.service'],
-                    ignore_output=True,
-                ),
+                is_enabled('mastodon-sidekiq.service'),
+                is_enabled('mastodon-streaming.service'),
+                is_enabled('mastodon-web.service'),
             ],
         },
         {
@@ -974,9 +809,7 @@ def get_lftags(distro):
             'sw': 'Metabase',
             'package': [],
             'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'metabase.service'], ignore_output=True
-                ),
+                is_enabled('metabase.service'),
                 lib.disk.dir_exists('/opt/metabase'),
             ],
         },
@@ -988,40 +821,22 @@ def get_lftags(distro):
         {
             'sw': 'MongoDB',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'mongod.service'], ignore_output=True
-                )
-            ],
+            'expr': [is_enabled('mongod.service')],
         },
         {
             'sw': 'MongoDB Dump',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'mongodb-dump.timer'],
-                    ignore_output=True,
-                )
-            ],
+            'expr': [is_enabled('mongodb-dump.timer')],
         },
         {
             'sw': 'Moodle',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'moodle-cron.timer'], ignore_output=True
-                )
-            ],
+            'expr': [is_enabled('moodle-cron.timer')],
         },
         {
             'sw': 'Multipath',
             'package': ['device-mapper-multipath', 'multipath-tools'],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'multipathd.service'],
-                    ignore_output=True,
-                )
-            ],
+            'expr': [is_enabled('multipathd.service')],
         },
         {
             'sw': 'mydumper',
@@ -1056,22 +871,12 @@ def get_lftags(distro):
         {
             'sw': 'Networking (ifupdown)',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'networking.service'],
-                    ignore_output=True,
-                )
-            ],
+            'expr': [is_enabled('networking.service')],
         },
         {
             'sw': 'Nextcloud',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'nextcloud-jobs.timer'],
-                    ignore_output=True,
-                )
-            ],
+            'expr': [is_enabled('nextcloud-jobs.timer')],
         },
         {
             'sw': 'NFS Client',
@@ -1081,29 +886,18 @@ def get_lftags(distro):
         {
             'sw': 'NFS Server',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'nfs-server.service'],
-                    ignore_output=True,
-                )
-            ],
+            'expr': [is_enabled('nfs-server.service')],
         },
         {
             'sw': 'Nginx',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'nginx.service'], ignore_output=True
-                )
-            ],
+            'expr': [is_enabled('nginx.service')],
         },
         {'sw': 'NodeBB', 'package': [], 'expr': [lib.disk.dir_exists('/opt/nodebb')]},
         {
             'sw': 'NTPd',
             'package': [],
-            'expr': [
-                run_cmd(['systemctl', 'is-enabled', 'ntpd.service'], ignore_output=True)
-            ],
+            'expr': [is_enabled('ntpd.service')],
         },
         {
             'sw': 'OnlyOffice',
@@ -1123,19 +917,12 @@ def get_lftags(distro):
         {
             'sw': 'OpenVAS',
             'package': [],
-            'expr': [
-                run_cmd(['systemctl', 'is-enabled', 'gsad.service'], ignore_output=True)
-            ],
+            'expr': [is_enabled('gsad.service')],
         },
         {
             'sw': 'OpenVPN Server',
             'package': ['openvpn'],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'openvpn-server@server.service'],
-                    ignore_output=True,
-                )
-            ],
+            'expr': [is_enabled('openvpn-server@server.service')],
         },
         {
             'sw': f'OS - {distro.get("os_info")}, family "{os_family}"',
@@ -1150,11 +937,7 @@ def get_lftags(distro):
         {
             'sw': 'PHP-FPM',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'php-fpm.service'], ignore_output=True
-                )
-            ],
+            'expr': [is_enabled('php-fpm.service')],
         },
         {
             'sw': 'pip',
@@ -1165,47 +948,25 @@ def get_lftags(distro):
             'sw': 'Podman',
             'package': ['podman'],
             'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'podman.socket'], ignore_output=True
-                ),
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'podman-auto-update.timer'],
-                    ignore_output=True,
-                ),
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'podman-restart.service'],
-                    ignore_output=True,
-                ),
+                is_enabled('podman.socket'),
+                is_enabled('podman-auto-update.timer'),
+                is_enabled('podman-restart.service'),
             ],
         },
         {
             'sw': 'Postfix MTA',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'postfix.service'], ignore_output=True
-                )
-            ],
+            'expr': [is_enabled('postfix.service')],
         },
         {
             'sw': 'PostgreSQL',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'postgresql.service'],
-                    ignore_output=True,
-                )
-            ],
+            'expr': [is_enabled('postgresql.service')],
         },
         {
             'sw': 'PostgreSQL Dump',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'postgresql-dump.timer'],
-                    ignore_output=True,
-                )
-            ],
+            'expr': [is_enabled('postgresql-dump.timer')],
         },
         {'sw': 'Proxmox', 'package': [], 'expr': [lib.disk.dir_exists('/etc/pve')]},
         {'sw': 'Python', 'package': ['python3', 'python2'], 'expr': []},
@@ -1213,22 +974,13 @@ def get_lftags(distro):
         {
             'sw': 'RabbitMQ Server',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'rabbitmq-server.service'],
-                    ignore_output=True,
-                )
-            ],
+            'expr': [is_enabled('rabbitmq-server.service')],
         },
         # {'sw': 'Redfish', 'package': [], 'expr': []},
         {
             'sw': 'Redis',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'redis.service'], ignore_output=True
-                )
-            ],
+            'expr': [is_enabled('redis.service')],
         },
         {
             'sw': 'restic',
@@ -1239,10 +991,7 @@ def get_lftags(distro):
             'sw': 'Rocket.Chat',
             'package': [],
             'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'rocketchat.service'],
-                    ignore_output=True,
-                ),
+                is_enabled('rocketchat.service'),
                 # home of the user running Rocket.Chat as a rootless Podman container,
                 # as set up by the LFOps rocketchat role
                 lib.disk.dir_exists('/opt/rocketchat'),
@@ -1251,27 +1000,27 @@ def get_lftags(distro):
         {
             'sw': 'rsyncd',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'rsyncd.service'], ignore_output=True
-                )
-            ],
+            'expr': [is_enabled('rsyncd.service')],
         },
         {
             'sw': 'rsyslog',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'rsyslog.service'], ignore_output=True
-                )
-            ],
+            'expr': [is_enabled('rsyslog.service')],
         },
         {
             'sw': 'Samba',
             'package': [],
-            'expr': [
-                run_cmd(['systemctl', 'is-enabled', 'smb.service'], ignore_output=True)
-            ],
+            'expr': [is_enabled('smb.service')],
+        },
+        {
+            'sw': 'Samba Domain Member',
+            'package': [],
+            'expr': [is_enabled('winbind.service')],
+        },
+        {
+            'sw': 'Samba NetBIOS',
+            'package': [],
+            'expr': [is_enabled('nmb.service')],
         },
         {'sw': 'Scanrootkit', 'package': [], 'expr': [True]},
         {
@@ -1282,109 +1031,60 @@ def get_lftags(distro):
         {
             'sw': 'smartmontools',
             'package': ['smartmontools'],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'smartd.service'], ignore_output=True
-                )
-            ],
+            'expr': [is_enabled('smartd.service')],
         },
         {
             'sw': 'snmpd',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'snmpd.service'], ignore_output=True
-                )
-            ],
+            'expr': [is_enabled('snmpd.service')],
         },
         {
             'sw': 'Splunk',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'splunk.service'], ignore_output=True
-                )
-            ],
+            'expr': [is_enabled('splunk.service')],
         },
         # {'sw': 'Starface PBX', 'package': [], 'expr': []},
         {
             'sw': 'strongSwan IPSec',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'strongswan.service'],
-                    ignore_output=True,
-                )
-            ],
+            'expr': [is_enabled('strongswan.service')],
         },
         {
             'sw': 'syslog-ng',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'syslog-ng.service'], ignore_output=True
-                )
-            ],
+            'expr': [is_enabled('syslog-ng.service')],
         },
         {
             'sw': 'System Update',
             'package': [],
             # the timer of the regular lane; notify-and-schedule.timer is opt-in
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'update-and-reboot.timer'],
-                    ignore_output=True,
-                )
-            ],
+            'expr': [is_enabled('update-and-reboot.timer')],
         },
         {
             'sw': 'System Update (Security Lane)',
             'package': [],
             # the timer of a daily run that installs security updates only
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'security-update.timer'],
-                    ignore_output=True,
-                )
-            ],
+            'expr': [is_enabled('security-update.timer')],
         },
         {
             'sw': 'Systemd Timesyncd',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'systemd-timesyncd.service'],
-                    ignore_output=True,
-                )
-            ],
+            'expr': [is_enabled('systemd-timesyncd.service')],
         },
         {
             'sw': 'TuneD',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'tuned.service'], ignore_output=True
-                )
-            ],
+            'expr': [is_enabled('tuned.service')],
         },
         {
             'sw': 'UPS (Network UPS Tools, nut)',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'nut-server.service'],
-                    ignore_output=True,
-                )
-            ],
+            'expr': [is_enabled('nut-server.service')],
         },
         {
             'sw': 'Valkey',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'valkey.service'], ignore_output=True
-                )
-            ],
+            'expr': [is_enabled('valkey.service')],
         },
         {
             'sw': 'virtqemud',
@@ -1394,11 +1094,7 @@ def get_lftags(distro):
         {
             'sw': 'vsftpd',
             'package': [],
-            'expr': [
-                run_cmd(
-                    ['systemctl', 'is-enabled', 'vsftpd.service'], ignore_output=True
-                )
-            ],
+            'expr': [is_enabled('vsftpd.service')],
         },
         {'sw': 'Wildfly', 'package': [], 'expr': [lib.disk.dir_exists('/opt/wildfly')]},
         {
@@ -1915,6 +1611,24 @@ def has_nfs_filesystem():
                 if fields[2] in ('nfs', 'nfs4'):
                     return True
     return False
+
+
+def is_enabled(unit):
+    """Return whether systemd enables `unit` or any instance of its template.
+
+    Software that runs as instances of a template unit (`tomcat@author.service`,
+    `openvpn-server@server.service`) has no plain `tomcat.service`, and the instance
+    names are the admin's choice. `systemctl is-enabled tomcat@.service` reports
+    `indirect` and exits 0 once any instance is enabled, and `disabled` with exit 1
+    while none is, so the template is asked about after the unit itself. Verified
+    against systemd 252 on Rocky 9.
+    """
+    name, _, suffix = unit.rpartition('.')
+    template = f'{name.split("@")[0]}@.{suffix}'
+    units = [unit] if template == unit else [unit, template]
+    return any(
+        run_cmd(['systemctl', 'is-enabled', item], ignore_output=True) for item in units
+    )
 
 
 def run_cmd(cmd, ignore_output=False):

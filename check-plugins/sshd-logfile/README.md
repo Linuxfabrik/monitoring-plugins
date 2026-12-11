@@ -31,7 +31,7 @@ Scans the log of the OpenSSH server for the events an administrator has to act o
 **Data Collection:**
 
 * Takes the first of `/var/log/secure` and `/var/log/auth.log` that exists.
-* Falls back to `systemd:sshd.service`, or to `systemd:ssh.service` on the distributions that use that name, deciding by which of the two has a unit file below `/etc/systemd/system`, `/usr/lib/systemd/system` or `/lib/systemd/system`.
+* Falls back to `systemd:sshd.service`, or to `systemd:ssh.service` on the distributions that use that name, deciding by which of the two has a unit file below `/etc/systemd/system`, `/usr/lib/systemd/system` or `/lib/systemd/system`. An alias counts as the unit it points at: on Debian and Ubuntu, `sshd.service` is an alias of `ssh.service`, so the check reads `systemd:ssh.service`.
 * Supports reading from a file path, `docker:CONTAINER`, `podman:CONTAINER`, `kubectl:CONTAINER` or `systemd:UNITNAME` via `--server-log`, which can be given several times; everything named is read as one window. A wildcard is not expanded, so name each file.
 * On a host that systemd runs, reads the journal of the sshd unit along with the file where `--server-log` names nothing, and counts an event the two share once.
 * Reads at most the last 30000 lines of the source, the most recent rotated file included, and reports how many lines it actually saw, which files they came from, whether it stopped at that cap, and which stretch of time they cover.
@@ -419,13 +419,13 @@ Read the most recent 30K lines from 2 sources:
 The syslog file only holds what a running sshd wrote. A server that never came up wrote its reason to standard error and exited.
 
 1. `systemctl status sshd` (or `ssh`) says whether it is running, and [systemd-unit](https://linuxfabrik.github.io/monitoring-plugins/check-plugins/systemd-unit/) is what monitors that.
-2. `--server-log=systemd:sshd.service` points this check at the journal instead of at the file, where a rejected configuration and a host key sshd could not read are visible.
+2. `--server-log=systemd:sshd.service` (`systemd:ssh.service` on Debian and Ubuntu) points this check at the journal instead of at the file, where a rejected configuration and a host key sshd could not read are visible.
 3. `sshd -t` names the directive sshd refused, without touching the running server.
 
 ### The check reports no sshd line although sshd is running
 
 1. `SyslogFacility` in `/etc/ssh/sshd_config` decides where sshd's lines go. Anything other than `AUTH` or `AUTHPRIV` sends them to a file this check does not probe for; name that file with `--server-log`.
-2. A host without a syslog daemon keeps no such file at all. Read the journal instead: `--server-log=systemd:sshd.service`.
+2. A host without a syslog daemon keeps no such file at all. Read the journal instead: `--server-log=systemd:sshd.service`, or `--server-log=systemd:ssh.service` on Debian and Ubuntu.
 3. Where sshd is socket-activated with `Accept=yes`, every connection runs as `sshd@...service` and the journal of `sshd.service` holds only the listener. Read the file, or the whole journal through the generic [journald-query](https://linuxfabrik.github.io/monitoring-plugins/check-plugins/journald-query/) check.
 
 ### The check is permanently yellow on an internet-facing host

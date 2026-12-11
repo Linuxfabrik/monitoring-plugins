@@ -46,6 +46,41 @@ TESTS = [
         'assert-in': ['[CRITICAL]'],
     },
     {
+        # Without Status.Conditions the member line names the health, and a hint
+        # says where to look for the cause.
+        'id': 'crit-hardware-fault-names-health',
+        'test': 'stdout/hardware-fault,,0',
+        'params': COMMON,
+        'assert-retc': STATE_CRIT,
+        'assert-regex': (
+            r'SerNo: 437XR1138R2, Health: Critical \[CRITICAL\]\n'
+            r'No cause given, see the BMC event log\.\n'
+        ),
+    },
+    {
+        # Status.Conditions gives the cause, so each condition is listed with its
+        # severity and the hint is left out. The line break the controller put
+        # into a message does not reach the output.
+        'id': 'crit-hardware-fault-lists-conditions',
+        'test': 'stdout/hardware-fault-with-conditions,,0',
+        'params': COMMON,
+        'assert-retc': STATE_CRIT,
+        'assert-in': [
+            'Health: Critical [CRITICAL]\n'
+            '* Fault detected on drive 2 in disk drive bay 1. [CRITICAL]\n'
+            '* Memory module DIMM 3 reports correctable errors. [WARNING]\n',
+        ],
+        'assert-not-in': ['BMC event log'],
+    },
+    {
+        # A healthy system does not print its health.
+        'id': 'ok-healthy-server-health-not-printed',
+        'test': 'stdout/healthy-server,,0',
+        'params': COMMON,
+        'assert-retc': STATE_OK,
+        'assert-not-in': ['Health:', 'BMC event log'],
+    },
+    {
         # --inventory emits the parsed components as JSON (one object keyed by
         # component type) and exits OK, so several Redfish checks can be merged
         # with `jq --slurp`.
@@ -63,6 +98,86 @@ TESTS = [
         'params': f'{COMMON} --verbose',
         'assert-retc': STATE_OK,
         'assert-in': ['### GET /redfish/v1/Systems'],
+    },
+    {
+        # HPE iLO names the subsystems behind a system health that is not OK, as
+        # its web interface does. Recorded from the "hpe" mockup of libredfish
+        # (MIT, github.com/NVIDIA/libredfish, tests/mockups/hpe).
+        'id': 'crit-hpe-subsystem-named',
+        'test': 'stdout/hpe-storage-critical,,0',
+        'params': COMMON,
+        'assert-retc': STATE_CRIT,
+        'assert-regex': (
+            r'Health: Critical \[CRITICAL\]\n\* Storage: Critical \[CRITICAL\]\n'
+        ),
+        # neither the summary nor the agent state is a subsystem of its own
+        'assert-not-in': ['Aggregate', 'Agentless', 'BMC event log'],
+    },
+    {
+        # An ignored subsystem does not count, but is listed.
+        'id': 'ok-hpe-subsystem-ignored',
+        'test': 'stdout/hpe-storage-critical,,0',
+        'params': f'{COMMON} --ignore=^Storage$',
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            'Everything is ok.',
+            'Health: Critical\n* Storage: Critical (ignored)\n',
+        ],
+    },
+    {
+        # A pattern that matches nothing changes nothing.
+        'id': 'crit-hpe-ignore-other-subsystem',
+        'test': 'stdout/hpe-storage-critical,,0',
+        'params': f'{COMMON} --ignore=Network',
+        'assert-retc': STATE_CRIT,
+        'assert-in': ['* Storage: Critical [CRITICAL]'],
+    },
+    {
+        # iLO 5 rates the subsystem Network Warning while the system is OK. A
+        # subsystem only explains a health, it raises none. Recorded from the
+        # DL325_NO_RAID1 mockup of HPE's iLO Redfish emulator (BSD-3-Clause,
+        # github.com/HewlettPackard/ilo-redfish-emulator).
+        'id': 'ok-ilo5-subsystem-warning-system-ok',
+        'test': 'stdout/ilo5-network-warning-system-ok,,0',
+        'params': COMMON,
+        'assert-retc': STATE_OK,
+        'assert-not-in': ['Network', '[WARNING]'],
+    },
+    {
+        # Dell iDRAC names the subsystems behind the health in its rollup status:
+        # "Error" is critical, "Degraded" a warning. Recorded from the PowerEdge
+        # XR8620t corpus of redfish_ctl (MIT, github.com/spyroot/redfish_ctl),
+        # whose second power supply is missing.
+        'id': 'crit-dell-subsystems-named',
+        'test': 'stdout/dell-xr8620t-psu-absent,,0',
+        'params': COMMON,
+        'assert-retc': STATE_CRIT,
+        'assert-in': [
+            '* Licensing: Degraded [WARNING]\n',
+            '* Power Supplies: Error [CRITICAL]\n',
+            '* System Event Log: Error [CRITICAL]\n',
+        ],
+        'assert-not-in': ['Intrusion', 'BMC event log'],
+    },
+    {
+        # with the critical subsystems ignored, the degraded one decides
+        'id': 'warn-dell-critical-subsystems-ignored',
+        'test': 'stdout/dell-xr8620t-psu-absent,,0',
+        'params': (
+            f'{COMMON} --ignore="^Power Supplies$" --ignore="^System Event Log$"'
+        ),
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            '* Power Supplies: Error (ignored)\n',
+            '* Licensing: Degraded [WARNING]\n',
+        ],
+    },
+    {
+        # an invalid --ignore regex is a wrong parameter
+        'id': 'unknown-invalid-ignore-regex',
+        'test': 'stdout/hpe-storage-critical,,0',
+        'params': f'{COMMON} --ignore=(',
+        'assert-retc': STATE_UNKNOWN,
     },
     {
         # A missing fixture must surface as STATE_UNKNOWN with a

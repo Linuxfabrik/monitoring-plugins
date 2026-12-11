@@ -20,12 +20,13 @@ import lib.base
 import lib.db_sqlite
 import lib.disk
 import lib.human
+import lib.lftest
 import lib.time
 import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102301'
+__version__ = '2026120702'
 
 DESCRIPTION = """Reports how much a host pages, as per-second rates measured between two runs: the
 traffic it moves to and from swap, and how often a process had to wait for the disk
@@ -39,7 +40,9 @@ for them again, which means the working set no longer fits into memory. Pages wr
 out alone can be the kernel parking what nobody has touched in hours, which is what swap
 is there for.
 Tables name the processes behind the numbers: those that waited for the disk most and
-those whose memory has just been pushed out to swap.
+those whose memory has just been pushed out to swap. With root or sudo, swap that
+several processes share is split among them; without, it counts in full for each of
+them.
 Supports extended reporting via --lengthy.
 Alerts when the rate read back in leaves the warning or critical range for `--count`
 runs in a row. The rate written out and the major fault rate alert only where a threshold
@@ -107,10 +110,10 @@ DEFAULT_WARN = '1M'
 DEFAULT_WARN_MAJOR_FAULTS = None
 DEFAULT_WARN_SWAP_OUT = None
 
-# Where the per-process figures come from. The stat file of a process is readable for
-# every user, and so is its status file, which is why this check still needs no root.
-# Both are cut off after this many bytes, because a file below /proc that grows without
-# end must not exhaust the memory of the check.
+# Where the per-process figures come from. The stat and status files of a process are
+# readable for every user, its smaps_rollup only for root (see `read_swap_pss()`). All
+# of them are cut off after this many bytes, because a file below /proc that grows
+# without end must not exhaust the memory of the check.
 PROC_DIR = '/proc'
 PROC_MAX_BYTES = 8192
 
@@ -302,25 +305,76 @@ def read_swaps(root):
     return devices
 
 
+def read_swap_pss(path):
+    """Return the proportional swap usage (`SwapPss`) of a process in bytes, or None.
+
+    `SwapPss` divides a swapped-out page by the number of references to its swap slot
+    (`swp_swapcount()` in `smaps_pte_entry()`, `fs/proc/task_mmu.c`), so a page that
+    forked processes share counts once in total, while `VmSwap` counts it in full for
+    each of them. The kernel serves `smaps_rollup` (since Linux 4.14) only to a reader
+    with ptrace read access to the process: for other users' processes that is root
+    with CAP_SYS_PTRACE (`proc_mem_open(inode, PTRACE_MODE_READ)`). `SwapPss` comes
+    from the swap entries in the page tables of the process, which are exactly what
+    `VmSwap` (`MM_SWAPENTS`) counts, so a process with `VmSwap` 0 has `SwapPss` 0 as
+    well. Verified against the Linux source and Linux 6.12 on Rocky 10.
+
+    Parameters
+    ----------
+    path : str
+        The directory of the process below /proc.
+
+    Returns
+    -------
+    int or None
+        The proportional swap usage in bytes, or None if `smaps_rollup` cannot be
+        read or holds no `SwapPss` line.
+    """
+    success, raw = lib.disk.read_file(
+        os.path.join(path, 'smaps_rollup'), binary=True, max_bytes=PROC_MAX_BYTES
+    )
+    if not success:
+        return None
+    match = re.search(r'^SwapPss:\s+(\d+)\s*kB', lib.txt.to_text(raw), re.MULTILINE)
+    if not match:
+        return None
+    return int(match.group(1)) * 1024
+
+
 def read_processes(root):
-    """Return the processes below /proc as `{(pid, starttime): details}`.
+    """Return the processes below /proc and where their swap figures come from.
 
     `details` holds the name of the process (`comm`), the number of major faults it
     caused so far and the swap it holds in bytes. The start time is part of the key, so
     a PID the kernel handed to another process in the meantime is not mistaken for the
     one before it.
 
-    Both files are readable for every user. A process that ends while it is being read,
-    or whose files show something unexpected, is left out: one missing process does not
-    change the picture. Both files are decoded the way unreliable external bytes are,
-    because a process name is chosen by whoever started the process.
+    The swap is the proportional share (`SwapPss`) where it is readable for every
+    process with swapped-out pages, otherwise `VmSwap` for all of them, so the figures
+    never mix both kinds of value. The stat and status files are readable for every
+    user. A process that ends while it is being read, or whose files show something
+    unexpected, is left out: one missing process does not change the picture. The
+    files are decoded the way unreliable external bytes are, because a process name is
+    chosen by whoever started the process.
+
+    Parameters
+    ----------
+    root : str
+        The directory that stands for `/`.
+
+    Returns
+    -------
+    tuple
+        - **processes** (`dict`): `{(pid, starttime): details}`.
+        - **swap_source** (`str`): `SwapPss` or `VmSwap`, the field the swap figures
+          come from.
     """
     base = lib.disk.under_root(root, PROC_DIR)
     try:
         names = os.listdir(base)
     except OSError:
-        return {}
+        return {}, 'SwapPss'
     processes = {}
+    pss_readable = True
     for name in names:
         if not name.isdigit():
             continue
@@ -343,7 +397,7 @@ def read_processes(root):
             starttime = int(fields[19])
         except (IndexError, ValueError):
             continue
-        swap = 0
+        vmswap = 0
         success, raw_status = lib.disk.read_file(
             os.path.join(base, name, 'status'), binary=True, max_bytes=PROC_MAX_BYTES
         )
@@ -353,45 +407,79 @@ def read_processes(root):
                 r'^VmSwap:\s+(\d+)\s*kB', lib.txt.to_text(raw_status), re.MULTILINE
             )
             if match:
-                swap = int(match.group(1)) * 1024
+                vmswap = int(match.group(1)) * 1024
+        swap_pss = 0
+        if vmswap and pss_readable:
+            swap_pss = read_swap_pss(os.path.join(base, name))
+            if swap_pss is None:
+                # a process that has exited meanwhile is no reason to give up on SwapPss
+                if os.path.isdir(os.path.join(base, name)):
+                    pss_readable = False
+                swap_pss = 0
         # The name ends up in a table in front of an administrator, so nothing in it may
         # break the table or the performance data.
         comm = re.sub(r'[\x00-\x1f\x7f|]', '?', stat[start + 1 : end])
         processes[(int(name), starttime)] = {
             'comm': comm,
             'major_faults': major_faults,
-            'swap': swap,
+            'swap_pss': swap_pss,
+            'vmswap': vmswap,
         }
-    return processes
+    swap_source = 'SwapPss' if pss_readable else 'VmSwap'
+    for process in processes.values():
+        vmswap = process.pop('vmswap')
+        swap_pss = process.pop('swap_pss')
+        process['swap'] = swap_pss if pss_readable else vmswap
+    return processes, swap_source
 
 
 def group_processes(previous, current, seconds):
     """Return the processes grouped by name, with what each group did since `previous`.
 
-    A process that was not there before counts with everything it has so far, because
-    all of it happened within the interval. A process that ended in between is gone with
-    its numbers. Several workers of the same name (a pool of PHP processes) are one row.
+    Several workers of the same name (a pool of PHP processes) are one row. For the
+    major faults, a process that was not there before counts with everything it has so
+    far, because all of it happened within the interval, and a process that ended in
+    between is gone with its numbers.
+
+    The swap is compared per group, as the sum over all processes of that name now
+    against the sum then. A pool replaces its workers all the time: with `pm = dynamic`,
+    php-fpm forks them from its master and ends them again as the number of idle
+    workers moves between `pm.min_spare_servers` and `pm.max_spare_servers`
+    (`fpm_pctl_perform_idle_server_maintenance()` in sapi/fpm/fpm/fpm_process_ctl.c,
+    php-src master of 2026-10). Measured on a Nextcloud host (Rocky 10, kernel 6.12):
+    9 workers forked and 7 ended within a minute, with no page written out to swap.
+    A forked worker shares the swapped-out pages of its master, so a new one holds swap
+    without anything being pushed out, and with `SwapPss` the shares of the others
+    shift with every worker that comes or goes. Per process, all of that would look
+    like growth; per group, it cancels out.
 
     Returns a list of dicts with the keys `comm`, `processes`, `faults` (major faults per
-    second) and `growth` (swap the group gained per second, never negative, so memory
-    read back in does not hide memory pushed out).
+    second) and `growth` (swap the group gained per second, never negative: swap read
+    back in or freed is no swap gained).
     """
     groups = {}
+    swap_before = {}
     seconds = max(seconds, 1)
+    for process in previous.values():
+        swap_before[process['comm']] = (
+            swap_before.get(process['comm'], 0) + process['swap']
+        )
     for key, process in current.items():
         before = previous.get(key, {})
         group = groups.setdefault(
             process['comm'],
-            {'comm': process['comm'], 'processes': 0, 'faults': 0, 'growth': 0},
+            {'comm': process['comm'], 'processes': 0, 'faults': 0, 'swap': 0},
         )
         group['processes'] += 1
         group['faults'] += max(
             process['major_faults'] - before.get('major_faults', 0), 0
         )
-        group['growth'] += max(process['swap'] - before.get('swap', 0), 0)
+        group['swap'] += process['swap']
     for group in groups.values():
         group['faults'] /= seconds
-        group['growth'] /= seconds
+        group['growth'] = (
+            max(group.pop('swap') - swap_before.get(group['comm'], 0), 0) / seconds
+        )
     return list(groups.values())
 
 
@@ -430,6 +518,11 @@ def main():
             'This check belongs on a Linux host.'
         )
     root = args.CONFIG_ROOT
+    # The hidden --config-root points the unit tests at a fixture tree. With sudo this
+    # check runs as root, so only a tree inside its own unit-test/ directory counts: any
+    # other would let a caller learn which files exist on the host.
+    if root != '/':
+        root = lib.base.coe(lib.lftest.fixture_root(root))
     counters = read_vmstat(root)
     if not counters:
         lib.base.cu(
@@ -478,8 +571,9 @@ def main():
     # Keep what the next run needs: the last `count` rates, to tell a burst from a trend,
     # and the processes as they are now, to see what each of them did in between.
     now = lib.time.now()
-    processes = read_processes(root) if top else {}
+    processes, swap_source = read_processes(root) if top else ({}, '')
     previous_processes = {}
+    previous_swap_source = ''
     previous_time = now
     conn = lib.base.coe(
         lib.db_sqlite.connect(
@@ -509,6 +603,19 @@ def main():
             'major_faults': row['major_faults'],
             'swap': row['swap'],
         }
+    # The swap of the processes is only comparable with the previous run if both come
+    # from the same field: SwapPss with root, VmSwap without.
+    lib.base.coe(
+        lib.db_sqlite.create_table(
+            conn, 'swap_source TEXT NOT NULL', table='swap_source'
+        )
+    )
+    for row in lib.base.coe(lib.db_sqlite.select(conn, 'SELECT * FROM swap_source')):
+        previous_swap_source = row['swap_source']
+    lib.base.coe(lib.db_sqlite.delete(conn, 'DELETE FROM swap_source'))
+    lib.base.coe(
+        lib.db_sqlite.insert(conn, {'swap_source': swap_source}, table='swap_source')
+    )
     lib.base.coe(lib.db_sqlite.delete(conn, 'DELETE FROM processes'))
     for (pid, starttime), process in processes.items():
         lib.base.coe(
@@ -701,6 +808,16 @@ def main():
                 lambda value: f'{lib.human.bytes2human(value)}/s',
             ),
         ):
+            # Swap a process holds can also grow without anything being written out:
+            # a forked worker shares the swap of its parent from the start (see
+            # `group_processes()`). Only pages written out within the interval are
+            # memory pushed out, so without any there is nothing to show. SwapPss and
+            # VmSwap measure the same swap differently, so a change between them (sudo
+            # added or removed) is no growth either.
+            if key == 'growth' and (
+                rates['pswpout'] <= 0 or swap_source != previous_swap_source
+            ):
+                continue
             rows = sorted(
                 (group for group in groups if group[key] > 0),
                 key=lambda group: (-group[key], group['comm']),
@@ -722,6 +839,12 @@ def main():
                     header=['Process', 'Count', header],
                 ).rstrip()
             )
+            if key == 'growth' and swap_source == 'VmSwap':
+                msg += (
+                    '\nSwap that processes share, for example forked workers, counts in'
+                    ' full for each of them here. Run the check with sudo to get the'
+                    ' proportional share of each process.'
+                )
 
     # build table output
     if args.LENGTHY:

@@ -11,6 +11,7 @@
 """See the check's README for more details."""
 
 import argparse
+import os
 import re
 import sys
 
@@ -24,22 +25,25 @@ import lib.url
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026082501'
+__version__ = '2026120101'
 
 DESCRIPTION = """Monitors HAProxy performance and health via the stats endpoint. Reports
 frontend and backend session usage, request rates, response times, error rates, and server
 states. Alerts when session usage exceeds the configured thresholds. Proxies, frontends,
 backends or individual servers can be filtered out with --ignore (e.g. an on-demand certbot
-backend that is only UP during cert renewal). HTTP basic auth is supplied through the URL
-itself (`https://user:linuxfabrik@host/server-status`); the credentials are stripped from the
-URL before the request is sent and instead carried in an `Authorization: Basic` header so
-they never reach the request line or any proxy access log. Supports extended reporting
-via --lengthy."""
+backend that is only UP during cert renewal). For HTTP basic auth, the user name goes into
+the URL (`https://stats@host/server-status`) and the password into the file given by
+--password-file, which keeps it out of the configuration and the process list. A password
+in the URL is used as well. The credentials are stripped from the URL before the request is
+sent and carried in an `Authorization: Basic` header, so they never reach the request line
+or any proxy access log. Supports extended reporting via --lengthy."""
 
 DEFAULT_CRIT = 95  # %
 DEFAULT_INSECURE = False
 DEFAULT_LENGTHY = False
 DEFAULT_NO_PROXY = False
+# A path, which bandit mistakes for a hardcoded password (B105).
+DEFAULT_PASSWORD_FILE = '/var/spool/icinga2/.haproxy'  # nosec B105
 DEFAULT_TIMEOUT = 3
 DEFAULT_URL = 'unix:///run/haproxy.sock'
 DEFAULT_WARN = 80  # %
@@ -142,6 +146,18 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--password-file',
+        help='Path to a file holding the HTTP basic auth password, read from its first '
+        'line, for a `--url` that names the user but no password. Keeps the password '
+        'out of the process list, where a command-line argument is visible to every '
+        'user on the host. Without this parameter, the plugin reads the default file '
+        'if it exists. Keep the file readable only by the monitoring user. '
+        f'Default: {DEFAULT_PASSWORD_FILE}',
+        dest='PASSWORD_FILE',
+        default=None,
+    )
+
+    parser.add_argument(
         '--proxy',
         help=lib.args.help('--proxy'),
         dest='PROXY',
@@ -168,10 +184,12 @@ def parse_args():
         '--url',
         help='HAProxy stats URI. '
         'Accepts `unix:///path/to/haproxy.sock` or an HTTP(S) URL. '
-        'For HTTP basic auth, embed the credentials in the URL itself; '
-        'the plugin strips them from the netloc before the request is '
-        'sent and carries them in an `Authorization: Basic` header. '
+        'For HTTP basic auth, put the user name into the URL and the password '
+        'into `--password-file`, or both into the URL; the plugin strips them '
+        'from the netloc before the request is sent and carries them in an '
+        '`Authorization: Basic` header. '
         'Example: `--url=https://webserver:8443/server-status`. '
+        'Example: `--url=https://stats@webserver:8443/server-status`. '
         'Example: `--url=https://stats:linuxfabrik@webserver:8443/server-status`. '
         'Default: %(default)s',
         dest='URL',
@@ -238,6 +256,16 @@ def main():
     except re.error as e:
         lib.base.cu(f'Invalid regular expression: {e}')
 
+    # An explicit --password-file has to be readable. The default one is optional, so
+    # that a stats page without authentication, or with the password in the URL, works
+    # without it, and it is never read under --test, where the host's file must not
+    # count.
+    password = None
+    if args.PASSWORD_FILE:
+        password = lib.args.load_secret(args.PASSWORD_FILE)
+    elif args.TEST is None and os.path.exists(DEFAULT_PASSWORD_FILE):
+        password = lib.args.load_secret(DEFAULT_PASSWORD_FILE)
+
     # fetch data
     result = ''
     if args.TEST is None:
@@ -255,18 +283,25 @@ def main():
             # `;csv` query that the haproxy stats endpoint expects to
             # the stripped URL afterwards so the userinfo split stays
             # confined to lib.url.split_basic_auth().
-            stripped_url, headers = lib.url.split_basic_auth(url)
+            stripped_url, headers = lib.url.split_basic_auth(url, password=password)
             stripped_url += ';csv'
-            result = lib.base.coe(
-                lib.url.fetch(
-                    stripped_url,
-                    header=headers,
-                    insecure=args.INSECURE,
-                    no_proxy=args.NO_PROXY,
-                    proxy=args.PROXY,
-                    timeout=args.TIMEOUT,
-                )
+            success, result = lib.url.fetch(
+                stripped_url,
+                header=headers,
+                insecure=args.INSECURE,
+                no_proxy=args.NO_PROXY,
+                proxy=args.PROXY,
+                timeout=args.TIMEOUT,
             )
+            if not success and result.startswith('HTTP error "401 '):
+                lib.base.cu(
+                    'Failed to authenticate. Put the user name of `stats auth` into '
+                    '--url, in front of the host name and separated from it by an `@`, '
+                    'and the password into '
+                    f'`{args.PASSWORD_FILE or DEFAULT_PASSWORD_FILE}`, readable only '
+                    'by the monitoring user.'
+                )
+            result = lib.base.coe((success, result))
         elif url.startswith('unix://'):
             result = lib.base.coe(
                 lib.net.fetch_socket(

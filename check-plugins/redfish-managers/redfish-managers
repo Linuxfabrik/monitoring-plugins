@@ -22,7 +22,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102301'
+__version__ = '2026120301'
 
 DESCRIPTION = """Checks the health of all managers (BMCs such as iLO, iDRAC, or a generic BMC) of a
 Redfish-compatible server via the Redfish API. Reports every manager with its
@@ -277,7 +277,7 @@ def main():
     #         "@odata.id": "/redfish/v1/Managers/BMC"
     #     }
     # ],
-    if len(result.get('Members', [])) == 0:
+    if len(result.get('Members') or []) == 0:
         lib.base.cu('Nothing to check, no Redfish members found.')
 
     # init some vars
@@ -296,7 +296,7 @@ def main():
     # (i.e. when it did not honour $expand on the collection above)
     manager_members = lib.base.coe(
         lib.redfish.fetch_members(
-            result.get('Members', []),
+            result.get('Members') or [],
             args.URL,
             header=header,
             insecure=args.INSECURE,

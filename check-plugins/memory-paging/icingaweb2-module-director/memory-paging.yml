@@ -1,3 +1,13 @@
 ---
+# The Service Sets use the sudo variant: only root reads /proc/<pid>/smaps_rollup of
+# other users' processes, and without it the table of processes that gained swap counts
+# swap that several processes share in full for each of them. Verified against Linux
+# 6.12 on Rocky 10.
+variants:
+  - linux
+  - sudo
+
 overwrites:
   '["ServiceTemplate"]["tpl-service-memory-paging"]["enable_perfdata"]': true
+
+  '["ServiceTemplate"]["tpl-service-memory-paging-sudo"]["enable_perfdata"]': true
