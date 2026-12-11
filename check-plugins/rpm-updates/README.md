@@ -29,7 +29,7 @@ Checks for available RPM package updates on RHEL, CentOS, Fedora, and compatible
 * Stores all package and advisory information in a local SQLite database that lives only for the duration of the run, for SQL-based filtering via `--query`
 * Counts an update as security-critical (`S` in the "Type" column) in two cases. It carries a security advisory, as the errata in BaseOS and AppStream on RHEL and Rocky Linux and the security updates on Fedora do. Or, on Rocky Linux only, its newest version comes from the `security` repository (repo id `security`), which publishes urgent hot-fixes, mostly for the kernel, ahead of the regular errata and without any advisory metadata. That repository is optional and disabled by default (Rocky Linux 9 and 10 ship it with `enabled=0`, Rocky Linux 8 does not ship it at all); without it, only advisories count. Both kinds count towards `--critical`, `--grace-security` and `--only-critical`. Optionally narrows the report down to those updates (`--only-critical`); the security count is reported either way
 * Records when an update for a package first showed up, so `--grace-updates` and `--grace-security` can hold the alert back until the host has had a patch window. An update inside its grace period is still listed and still counted in the performance data, it just does not drive the check state yet. The clock keys on the package name, so a newer candidate version does not restart it, and it starts over if the package drops off the list and comes back. A security update is governed by `--grace-security` alone, which by default is `0D`, so security never waits. Both are `0D` out of the box; the shipped Icinga Director service template sets `--grace-updates=8D` to cover a weekly patch window, and `--grace-security=30h`, so a host that installs its security updates once a day only alerts when a run has been missed
-* Plugin execution may take more than 10 seconds due to yum operations (default timeout: 120 seconds)
+* Plugin execution may take more than 10 seconds due to yum operations (default timeout: 180 seconds per `yum` call)
 
 
 ## Fact Sheet
@@ -103,7 +103,7 @@ options:
                         columns. If specified, a list of matching updates is
                         printed. Example: `--query='package like "bind9-%"'`.
                         Default: 1
-  --timeout TIMEOUT     Network timeout in seconds. Default: 120 (seconds)
+  --timeout TIMEOUT     Network timeout in seconds. Default: 180 (seconds)
   -w, --warning WARN    Minimum number of pending updates to trigger a
                         WARNING. Default: 1
 
