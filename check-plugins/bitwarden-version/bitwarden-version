@@ -1,0 +1,349 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8; py-indent-offset: 4 -*-
+#
+# Author:  Linuxfabrik GmbH, Zurich, Switzerland
+# Contact: info (at) linuxfabrik (dot) ch
+#          https://www.linuxfabrik.ch/
+# License: The Unlicense, see LICENSE file.
+
+# https://github.com/Linuxfabrik/monitoring-plugins/blob/main/CONTRIBUTING.md
+
+"""See the check's README for more details."""
+
+import argparse
+import json
+import re
+import sys
+
+import lib.args
+import lib.base
+import lib.cache
+import lib.lftest
+import lib.time
+import lib.url
+import lib.version
+from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
+
+__author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
+__version__ = '2026121001'
+
+DESCRIPTION = """Checks if a newer version of Bitwarden is available by comparing the installed
+version, queried from the config API of a self-hosted Bitwarden server, against the
+latest release on the GitHub releases API. Alerts when the installed version is
+outdated."""
+
+DEFAULT_CACHE_EXPIRE = 24  # hours
+DEFAULT_INSECURE = False
+DEFAULT_NO_PROXY = False
+DEFAULT_TIMEOUT = 3
+# The nginx container of a Bitwarden server listens on 8080, which the installer
+# publishes on port 80 of the host by default (`HttpPort` in bitwarden/server
+# util/Setup/Configuration.cs, `80:8080` in the bitwarden-lite compose file).
+DEFAULT_URL = 'http://localhost'
+
+# The releases of a self-hosted Bitwarden server are those of bitwarden/self-host.
+GITHUB_REPO = 'self-host'
+GITHUB_USER = 'bitwarden'
+
+
+def parse_args():
+    """Parse command line arguments using argparse."""
+    parser = argparse.ArgumentParser(
+        description=DESCRIPTION,
+        epilog=lib.args.epilog(__file__),
+        formatter_class=lib.args.HelpFormatter,
+    )
+
+    parser.add_argument(
+        '-V',
+        '--version',
+        action='version',
+        version=f'%(prog)s: v{__version__} by {__author__}',
+    )
+
+    parser.add_argument(
+        '--always-ok',
+        help=lib.args.help('--always-ok'),
+        dest='ALWAYS_OK',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
+        '--cache-expire',
+        # in hours, unlike lib.args.help('--cache-expire'), which says minutes
+        help='The amount of time after which the cached latest release expires, '
+        'in hours. '
+        'Default: %(default)s',
+        dest='CACHE_EXPIRE',
+        type=int,
+        default=DEFAULT_CACHE_EXPIRE,
+    )
+
+    parser.add_argument(
+        '--insecure',
+        help=lib.args.help('--insecure'),
+        dest='INSECURE',
+        action='store_true',
+        default=DEFAULT_INSECURE,
+    )
+
+    parser.add_argument(
+        '--no-perfdata',
+        help=lib.args.help('--no-perfdata'),
+        dest='NO_PERFDATA',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
+        '--no-proxy',
+        help=lib.args.help('--no-proxy'),
+        dest='NO_PROXY',
+        action='store_true',
+        default=DEFAULT_NO_PROXY,
+    )
+
+    parser.add_argument(
+        '--proxy',
+        help=lib.args.help('--proxy'),
+        dest='PROXY',
+        default=None,
+    )
+
+    parser.add_argument(
+        '--test',
+        help=lib.args.help('--test'),
+        dest='TEST',
+        type=lib.args.csv,
+    )
+
+    parser.add_argument(
+        '--timeout',
+        help=lib.args.help('--timeout') + ' Default: %(default)s (seconds)',
+        dest='TIMEOUT',
+        type=int,
+        default=DEFAULT_TIMEOUT,
+    )
+
+    parser.add_argument(
+        '--url',
+        help='Bitwarden server URL, the address the clients use, without `/api`. '
+        'Example: `--url=https://vault.example.com`. '
+        'Default: %(default)s',
+        dest='URL',
+        default=DEFAULT_URL,
+    )
+
+    args, _ = parser.parse_known_args()
+    return args
+
+
+def load_json(text):
+    """Decode a test fixture the way `lib.url.fetch_json()` decodes a response."""
+    try:
+        return (True, json.loads(text))
+    except ValueError as e:
+        return (False, f'{e}. No JSON object could be decoded.')
+
+
+def one_line(value, maxlen=40):
+    """Shorten a value the server sent to a few words on one line.
+
+    It ends up in the message, and the server at `--url` chooses it.
+    """
+    text = ' '.join(str(value).split())
+    if len(text) > maxlen:
+        text = f'{text[:maxlen]}...'
+    return text
+
+
+def get_installed_version(document, url):
+    """Take the version a Bitwarden server runs from its `/api/config` answer.
+
+    The answer is that of `ConfigResponseModel` in bitwarden/server: `version` is the
+    version of the API service, `server` is never set and therefore null on a Bitwarden
+    server. Verified against ghcr.io/bitwarden/api 2026.10.1 and vault.bitwarden.com
+    (2026.11.3).
+
+    Third-party servers set `server` to name themselves and report in `version` the
+    Bitwarden API they imitate, not their own release, which would never match a
+    Bitwarden release. Verified against Vaultwarden 1.37.5, which answers
+    `"server": {"name": "Vaultwarden", ...}, "version": "2026.6.0"`.
+
+    Returns a `(success, result)` tuple suitable for `lib.base.coe()`.
+    """
+    if not isinstance(document, dict) or 'version' not in document:
+        return (
+            False,
+            f'Bitwarden not found at `{url}`. Use --url to point at the server.',
+        )
+
+    server = document.get('server')
+    if server is not None:
+        name = server.get('name') if isinstance(server, dict) else None
+        name = one_line(name) if isinstance(name, str) and name.strip() else ''
+        what = name if name else 'a third-party server'
+        return (
+            False,
+            f'`{url}` is {what}, not a Bitwarden server.'
+            f' The version it reports is not a Bitwarden release.',
+        )
+
+    version = one_line(document['version'])
+    if re.match(r'\d+(?:\.\d+)+', version) is None:
+        return (
+            False,
+            f'Bitwarden at `{url}` reports a version this check cannot read:'
+            f' `{version}`.',
+        )
+    return (True, version)
+
+
+def get_core_version(document):
+    """Take the server version from the `version.json` of a self-host release.
+
+    The file names three versions. `coreVersion` is the one of the server images and
+    therefore of the API service, which is what `/api/config` reports; `webVersion` and
+    `keyConnectorVersion` move on their own. Verified against bitwarden/self-host
+    v2026.11.1, whose `coreVersion` is 2026.11.3.
+
+    Returns a `(success, result)` tuple suitable for `lib.base.coe()`.
+    """
+    try:
+        version = re.match(r'\d+(?:\.\d+)+', document['versions']['coreVersion'])
+    except (KeyError, TypeError):
+        version = None
+    if version is None:
+        return (
+            False,
+            'The latest Bitwarden release on GitHub names no server version to'
+            ' compare against.',
+        )
+    return (True, version.group())
+
+
+def get_latest_version(expire, args):
+    """Get the server version of the latest self-host release, first from the cache.
+
+    Returns a `(success, result)` tuple suitable for `lib.base.coe()`.
+    """
+    latest_version = lib.cache.get('bitwarden-version')
+    if latest_version:
+        return (True, latest_version)
+
+    # nothing found in cache, ask GitHub. Its /releases/latest endpoint returns the
+    # most recent non-prerelease, non-draft release. The release tag is not the server
+    # version: v2026.11.1 ships the server 2026.11.3, so read `version.json` at that
+    # tag. The container registry is no alternative, it also carries server versions
+    # that no self-host release ships: ghcr.io/bitwarden/api has 2026.11.1 and
+    # 2026.11.2, the releases went from 2026.11.0 straight to 2026.11.3, and its
+    # `latest` tag is labelled `hotfix-rc`. Verified on 2026-12-11.
+    success, tag = lib.url.get_latest_version_from_github(
+        GITHUB_USER,
+        GITHUB_REPO,
+        insecure=args.INSECURE,
+        no_proxy=args.NO_PROXY,
+        proxy=args.PROXY,
+        timeout=args.TIMEOUT,
+    )
+    if not success:
+        return (success, tag)
+    # the tag ends up in the path of the next request
+    if not tag or not re.fullmatch(r'v?\d+(?:\.\d+)+', str(tag)):
+        # GitHub answered, but named no release. Say so instead of caching the
+        # empty answer and comparing the installed version against nothing.
+        return (False, 'GitHub reports no Bitwarden release to compare against.')
+
+    success, document = lib.url.fetch_json(
+        f'https://raw.githubusercontent.com/{GITHUB_USER}/{GITHUB_REPO}/{tag}/version.json',
+        insecure=args.INSECURE,
+        no_proxy=args.NO_PROXY,
+        proxy=args.PROXY,
+        timeout=args.TIMEOUT,
+    )
+    if not success:
+        return (success, document)
+    success, latest_version = get_core_version(document)
+    if not success:
+        return (success, latest_version)
+
+    lib.cache.set('bitwarden-version', latest_version, lib.time.now() + expire)
+    return (True, latest_version)
+
+
+def main():
+    """The main function. This is where the magic happens."""
+
+    # parse the command line
+    try:
+        args = parse_args()
+    except SystemExit:
+        sys.exit(STATE_UNKNOWN)
+
+    # fetch data
+    url = args.URL.rstrip('/')
+    if args.TEST is None:
+        success, config = lib.url.fetch_json(
+            f'{url}/api/config',
+            insecure=args.INSECURE,
+            no_proxy=args.NO_PROXY,
+            proxy=args.PROXY,
+            timeout=args.TIMEOUT,
+        )
+        lib.base.coe((success, config))
+        installed_version = lib.base.coe(get_installed_version(config, url))
+        latest_version = lib.base.coe(
+            get_latest_version(args.CACHE_EXPIRE * 60 * 60, args)
+        )
+    else:
+        # In test mode, the first --test slot (the "stdout" slot of lib.lftest.test)
+        # carries the answer of `/api/config` and the second one (the "stderr" slot)
+        # the `version.json` of the latest release, so the test does not depend on a
+        # live server and a live GitHub fetch.
+        stdout, stderr, _ = lib.lftest.test(args.TEST)
+        config = lib.base.coe(load_json(stdout))
+        installed_version = lib.base.coe(get_installed_version(config, url))
+        latest_version = lib.base.coe(get_core_version(lib.base.coe(load_json(stderr))))
+
+    # init some vars
+    perfdata = ''
+    state = STATE_OK
+    # lib.version reads a suffix as version parts (4.5rc1 -> 4.51), use the core
+    installed_core = re.match(r'\d+(?:\.\d+)*', installed_version).group()
+
+    # analyze data
+    if lib.version.version(installed_core) < lib.version.version(latest_version):
+        state = STATE_WARN
+
+    # build the message
+    if state == STATE_OK:
+        msg = f'Bitwarden v{installed_version} is up to date'
+    else:
+        msg = (
+            f'Bitwarden v{installed_version} installed,'
+            f' Bitwarden v{latest_version} available'
+            f'{lib.base.state2str(state, prefix=" ")}'
+        )
+    perfdata += lib.base.get_perfdata(
+        'bitwarden-version',
+        lib.version.version2float(installed_core),
+        uom=None,
+        _min=0,
+    )
+
+    # over and out
+    lib.base.oao(
+        msg,
+        state,
+        perfdata,
+        always_ok=args.ALWAYS_OK,
+        no_perfdata=args.NO_PERFDATA,
+    )
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception:
+        lib.base.cu()

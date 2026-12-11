@@ -44,7 +44,7 @@ except ImportError:
 
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026120702 / v8.1.0'
+__version__ = '2026121101 / v8.1.0'
 
 DESCRIPTION = """Collects and displays key system information: OS and kernel version, CPU
 configuration (physical, logical, and usable cores plus frequency), RAM, disk count,
@@ -490,6 +490,19 @@ def get_lftags(distro):
             'sw': 'BIND',
             'package': [],
             'expr': [is_enabled('named.service')],
+        },
+        {
+            # The self-hosted Bitwarden server as the LFOps bitwarden_server role
+            # sets it up: rootless Podman containers of the user `bitwarden-server`,
+            # updated by a system timer.
+            'sw': 'Bitwarden Server',
+            'package': [],
+            'expr': [
+                is_enabled('bitwarden-server-update.timer'),
+                lib.disk.file_exists(
+                    '/usr/local/libexec/bitwarden-server-update', allow_empty=True
+                ),
+            ],
         },
         {
             # The unit the LFOps role and the blocky documentation install; blocky
@@ -1338,6 +1351,12 @@ def get_software_found():
         {'sw': 'Atlassian Jira', 'expr': [lib.disk.dir_exists('/opt/atlassian/jira')]},
         {'sw': 'Atomicorp', 'expr': [lib.disk.dir_exists('/opt/atomicorp')]},
         {'sw': 'Bacchus', 'expr': [lib.disk.dir_exists('/opt/bacchus')]},
+        {
+            'sw': 'Bitwarden Server',
+            # default home of the user running Bitwarden as rootless Podman
+            # containers, as set up by the LFOps bitwarden_server role
+            'expr': [lib.disk.dir_exists('/opt/bitwarden-server')],
+        },
         {
             'sw': 'Blocky',
             # the single binary the LFOps role and the blocky documentation install

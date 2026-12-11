@@ -1,0 +1,221 @@
+{
+    "Command": {
+        "cmd-check-bitwarden-version": {
+            "arguments": {
+                "--always-ok": {
+                    "set_if": "$bitwarden_version_always_ok$"
+                },
+                "--cache-expire": {
+                    "value": "$bitwarden_version_cache_expire$"
+                },
+                "--insecure": {
+                    "set_if": "$bitwarden_version_insecure$"
+                },
+                "--no-perfdata": {
+                    "set_if": "$bitwarden_version_no_perfdata$"
+                },
+                "--no-proxy": {
+                    "set_if": "$bitwarden_version_no_proxy$"
+                },
+                "--proxy": {
+                    "value": "$bitwarden_version_proxy$"
+                },
+                "--timeout": {
+                    "value": "$bitwarden_version_timeout$"
+                },
+                "--url": {
+                    "value": "$bitwarden_version_url$"
+                }
+            },
+            "command": "/usr/lib64/nagios/plugins/bitwarden-version",
+            "disabled": false,
+            "fields": [
+                {
+                    "datafield_id": 1,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 2,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 3,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 4,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 5,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 6,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 7,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 8,
+                    "is_required": "n",
+                    "var_filter": null
+                }
+            ],
+            "imports": [],
+            "is_string": null,
+            "methods_execute": "PluginCheck",
+            "object_name": "cmd-check-bitwarden-version",
+            "object_type": "object",
+            "timeout": "10",
+            "vars": {},
+            "zone": null,
+            "uuid": "bbf0ca04-6d0b-478c-b011-ee3d8cb2e99b"
+        }
+    },
+    "ServiceTemplate": {
+        "tpl-service-bitwarden-version": {
+            "action_url": null,
+            "apply_for": null,
+            "assign_filter": null,
+            "check_command": "cmd-check-bitwarden-version",
+            "check_interval": 86400,
+            "check_period": null,
+            "check_timeout": null,
+            "command_endpoint": null,
+            "disabled": false,
+            "display_name": null,
+            "enable_active_checks": null,
+            "enable_event_handler": null,
+            "enable_flapping": null,
+            "enable_notifications": true,
+            "enable_passive_checks": null,
+            "enable_perfdata": true,
+            "event_command": null,
+            "fields": [],
+            "flapping_threshold_high": null,
+            "flapping_threshold_low": null,
+            "groups": [],
+            "host": null,
+            "icon_image": "bitwarden-version.svg",
+            "icon_image_alt": null,
+            "imports": [
+                "tpl-service-generic"
+            ],
+            "max_check_attempts": 5,
+            "notes": "Checks if a newer version of Bitwarden is available by comparing the installed version, queried from the config API of a self-hosted Bitwarden server, against the latest release on the GitHub releases API. Alerts when the installed version is outdated.",
+            "notes_url": "https://linuxfabrik.github.io/monitoring-plugins/check-plugins/bitwarden-version/",
+            "object_name": "tpl-service-bitwarden-version",
+            "object_type": "template",
+            "retry_interval": 300,
+            "service_set": null,
+            "template_choice": null,
+            "use_agent": null,
+            "use_var_overrides": null,
+            "vars": {
+                "criticality": "C",
+                "bitwarden_version_always_ok": false,
+                "bitwarden_version_cache_expire": 24,
+                "bitwarden_version_insecure": false,
+                "bitwarden_version_no_perfdata": false,
+                "bitwarden_version_no_proxy": false,
+                "bitwarden_version_timeout": 3,
+                "bitwarden_version_url": "http://localhost"
+            },
+            "volatile": null,
+            "zone": null,
+            "uuid": "c7060229-56ea-4042-ac98-7e41e4c3b079"
+        }
+    },
+    "Datafield": {
+        "1": {
+            "varname": "bitwarden_version_always_ok",
+            "caption": "Bitwarden Version: Always OK?",
+            "description": "Always returns OK.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "459cbf6c-a9bb-463b-a822-a57fcdf1bb30"
+        },
+        "2": {
+            "varname": "bitwarden_version_cache_expire",
+            "caption": "Bitwarden Version: Cache Expire",
+            "description": "The amount of time after which the cached latest release expires, in hours.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "f71c22b0-9bea-4d36-b734-778b6721e4ad"
+        },
+        "3": {
+            "varname": "bitwarden_version_insecure",
+            "caption": "Bitwarden Version: Insecure?",
+            "description": "This option explicitly allows insecure SSL connections.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "e203dc9b-774f-4540-938e-43f77b0c7074"
+        },
+        "4": {
+            "varname": "bitwarden_version_no_perfdata",
+            "caption": "Bitwarden Version: No Perfdata?",
+            "description": "Suppress the performance data section from the output. The status message and the exit code are unaffected, so alerting keeps working while trending data is dropped.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "2705e141-0d2e-40c0-85dc-9e7896f694eb"
+        },
+        "5": {
+            "varname": "bitwarden_version_no_proxy",
+            "caption": "Bitwarden Version: No Proxy?",
+            "description": "Do not use a proxy, not even one the environment names. Overrides `--proxy`.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "9d1cfe70-68ad-401b-910d-99864fa8761b"
+        },
+        "6": {
+            "varname": "bitwarden_version_proxy",
+            "caption": "Bitwarden Version: Proxy",
+            "description": "Proxy to reach the target through. The scheme defaults to `http` when omitted. Overrides the proxy the environment names (`http_proxy`, `https_proxy`, `all_proxy`) together with the exceptions it lists in `no_proxy`, and is itself overridden by `--no-proxy`. Without either parameter the environment applies. Credentials belong into the environment variable rather than here, because a command-line argument is visible to every user on the host. Example: `--proxy=http://proxy.example.com:3128`.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "8c0a72a9-45af-4251-bdaa-ca5b20c43937"
+        },
+        "7": {
+            "varname": "bitwarden_version_timeout",
+            "caption": "Bitwarden Version: Timeout",
+            "description": "Network timeout in seconds.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "e1f46ec1-73e0-448f-a206-6794aaa81d6a"
+        },
+        "8": {
+            "varname": "bitwarden_version_url",
+            "caption": "Bitwarden Version: URL",
+            "description": "Bitwarden server URL, the address the clients use, without `/api`. Example: `--url=https://vault.example.com`.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "e880444a-a898-4862-a804-d69061938fc0"
+        }
+    }
+}

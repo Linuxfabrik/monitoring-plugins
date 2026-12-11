@@ -1,0 +1,303 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8; py-indent-offset: 4 -*-
+#
+# Author:  Linuxfabrik GmbH, Zurich, Switzerland
+# Contact: info (at) linuxfabrik (dot) ch
+#          https://www.linuxfabrik.ch/
+# License: The Unlicense, see LICENSE file.
+
+# https://github.com/Linuxfabrik/monitoring-plugins/blob/main/CONTRIBUTING.md
+
+"""Unit tests for the bitwarden-version check plugin.
+
+This plugin does not query endoflife.date - it compares the version a
+Bitwarden server reports on `/api/config` to the server version of the
+latest `bitwarden/self-host` release on GitHub. To keep the unit tests
+hermetic the test mode pins both halves of the comparison via the two
+payload slots of `lib.lftest.test()`:
+
+  * the first slot (the "stdout" slot) carries the answer of
+    `/api/config`
+  * the second slot (the "stderr" slot) carries the `version.json` of
+    the release the plugin would otherwise fetch from GitHub
+
+The `/api/config` fixtures were captured from running containers:
+`bitwarden-2026.10.1` from `ghcr.io/bitwarden/api:2026.10.1`,
+`vaultwarden-1.37.5` from `docker.io/vaultwarden/server`. The
+`self-host-*` fixtures are the `version.json` files at those tags of
+`bitwarden/self-host`; `self-host-v2026.11.1` is a release whose tag
+differs from its server version (2026.11.3).
+
+`TestCachedRelease` runs the plugin without `--test` against a local HTTP
+server and a seeded cache, see there.
+"""
+
+import sys
+
+sys.path.insert(0, '..')
+
+import http.server
+import os
+import shutil
+import subprocess  # nosec B404 - the test runs commands from argv lists, never through a shell
+import tempfile
+import threading
+import unittest
+
+import lib.base
+import lib.cache
+import lib.db_sqlite
+import lib.lftest
+import lib.time
+from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
+
+TESTS = [
+    {
+        'id': 'ok-up-to-date',
+        'test': 'stdout/bitwarden-2026.10.1,stderr/self-host-v2026.10.1,0',
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            'Bitwarden v2026.10.1 is up to date',
+            "'bitwarden-version'=2026.010001;;;0",
+        ],
+    },
+    {
+        'id': 'ok-newer-than-latest-release',
+        'test': 'stdout/bitwarden-2026.10.1,stderr/self-host-v2026.10.0,0',
+        'assert-retc': STATE_OK,
+        'assert-in': ['Bitwarden v2026.10.1 is up to date'],
+    },
+    {
+        'id': 'ok-outdated-always-ok',
+        'test': 'stdout/bitwarden-2026.10.1,stderr/self-host-v2026.11.1,0',
+        'params': '--always-ok',
+        'assert-retc': STATE_OK,
+        'assert-in': ['Bitwarden v2026.11.3 available'],
+    },
+    {
+        'id': 'warn-outdated-compares-core-version-not-web-version',
+        'test': 'stdout/bitwarden-2026.10.1,stderr/self-host-v2026.11.1,0',
+        'assert-retc': STATE_WARN,
+        'assert-regex': r'available.* \[WARNING\]',
+        'assert-in': [
+            'Bitwarden v2026.10.1 installed',
+            'Bitwarden v2026.11.3 available',
+        ],
+        # the web version this release names
+        'assert-not-in': ['2026.11.2'],
+    },
+    {
+        'id': 'warn-outdated-shows-suffix-compares-core',
+        'test': 'stdout/version-with-suffix,stderr/self-host-v2026.11.1,0',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            'Bitwarden v2026.10.1-beta installed, Bitwarden v2026.11.3 available',
+            "'bitwarden-version'=2026.010001;;;0",
+        ],
+    },
+    {
+        'id': 'warn-outdated-no-perfdata',
+        'test': 'stdout/bitwarden-2026.10.1,stderr/self-host-v2026.11.1,0',
+        'params': '--no-perfdata',
+        'assert-retc': STATE_WARN,
+        'assert-not-in': ["'bitwarden-version'="],
+    },
+    {
+        'id': 'unknown-vaultwarden',
+        'test': 'stdout/vaultwarden-1.37.5,stderr/self-host-v2026.11.1,0',
+        'params': '--url=https://vault.example.com/',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': [
+            '`https://vault.example.com` is Vaultwarden, not a Bitwarden server.',
+        ],
+        'assert-not-in': ['2026.6.0'],
+    },
+    {
+        'id': 'unknown-html-page',
+        'test': 'stdout/html-page,stderr/self-host-v2026.11.1,0',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['No JSON object could be decoded.'],
+    },
+    {
+        'id': 'unknown-empty-object',
+        'test': 'stdout/empty-object,stderr/self-host-v2026.11.1,0',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['Bitwarden not found at `http://localhost`', '--url'],
+    },
+    {
+        'id': 'unknown-json-array',
+        'test': 'stdout/json-array,stderr/self-host-v2026.11.1,0',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['Bitwarden not found at', '--url'],
+    },
+    {
+        'id': 'unknown-version-null',
+        'test': 'stdout/version-null,stderr/self-host-v2026.11.1,0',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['reports a version this check cannot read: `None`'],
+        'assert-not-in': ['not found'],
+    },
+    {
+        'id': 'unknown-server-is-a-string',
+        'test': 'stdout/server-string,stderr/self-host-v2026.11.1,0',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['is a third-party server, not a Bitwarden server.'],
+    },
+    {
+        'id': 'unknown-server-name-long-and-multiline',
+        'test': 'stdout/server-name-long-multiline,stderr/self-host-v2026.11.1,0',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-regex': r'^`http://localhost` is First line second line x{17}\.\.\., not a',
+        'assert-not-in': ['x' * 18],
+    },
+    {
+        'id': 'unknown-release-without-core-version',
+        'test': 'stdout/bitwarden-2026.10.1,stderr/core-version-missing,0',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['names no server version to compare against'],
+    },
+    {
+        'id': 'unknown-release-file-empty',
+        'test': 'stdout/bitwarden-2026.10.1,,0',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['No JSON object could be decoded.'],
+    },
+]
+
+
+class TestCheck(unittest.TestCase):
+    check = '../bitwarden-version'
+
+
+lib.lftest.attach_tests(TestCheck, TESTS)
+
+
+# `latest` is the server version of the latest release as the plugin caches it,
+# `path` what is appended to the address of the local server for `--url`.
+CACHED_TESTS = [
+    {
+        'id': 'warn-outdated-against-cached-release',
+        'latest': '2026.11.3',
+        'path': '',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['Bitwarden v2026.10.1 installed, Bitwarden v2026.11.3 available'],
+    },
+    {
+        'id': 'ok-up-to-date-against-cached-release-trailing-slash',
+        'latest': '2026.10.1',
+        'path': '/',
+        'assert-retc': STATE_OK,
+        'assert-in': ['Bitwarden v2026.10.1 is up to date'],
+    },
+    {
+        # fails on the request to `--url`, before the latest release is needed
+        'id': 'unknown-no-bitwarden-below-url',
+        'path': '/nothing-here',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['HTTP error "404', '/nothing-here/api/config'],
+    },
+]
+
+
+class ConfigHandler(http.server.BaseHTTPRequestHandler):
+    """Answer `/api/config` like a Bitwarden server, and nothing else."""
+
+    def do_GET(self):
+        if self.path != '/api/config':
+            self.send_error(404)
+            return
+        with open('stdout/bitwarden-2026.10.1', 'rb') as fd:
+            body = fd.read()
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        # keep the request log out of the test output
+        pass
+
+
+class TestCachedRelease(unittest.TestCase):
+    """Run the plugin without `--test`: the installed version comes from a local
+    HTTP server, the latest release from the cache the plugin fills after asking
+    GitHub. With the cache seeded, GitHub is never asked, so the cases stay hermetic
+    while covering the request to `--url` and the cached answer.
+    """
+
+    check = '../bitwarden-version'
+
+    def setUp(self):
+        # `lib.cache` resolves its database through `disk.get_tmpdir()`, which honours
+        # TMPDIR. Pointing that at a throwaway directory keeps the seeded answer out
+        # of the shared per-user cache every plugin on this machine reads, and the
+        # environment variable carries into the plugin subprocess.
+        self.tmpdir = tempfile.mkdtemp(prefix='lftest-bitwarden-')
+        self.saved_env = os.environ.get('TMPDIR')
+        self.saved_tempdir = tempfile.tempdir
+        os.environ['TMPDIR'] = self.tmpdir
+        tempfile.tempdir = self.tmpdir
+        self.server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), ConfigHandler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.url = f'http://127.0.0.1:{self.server.server_address[1]}'
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        tempfile.tempdir = self.saved_tempdir
+        if self.saved_env is None:
+            os.environ.pop('TMPDIR', None)
+        else:
+            os.environ['TMPDIR'] = self.saved_env
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def seed(self, latest_version):
+        ok = lib.cache.set(
+            'bitwarden-version', latest_version, expire=lib.time.now() + 3600
+        )
+        self.assertTrue(ok, 'seeding the cache with the latest release failed')
+
+    def test_seeded_cache_is_isolated(self):
+        # Guards the mechanism itself: if TMPDIR ever stops steering the cache, the
+        # seeded answer lands in the shared directory and the cases below silently
+        # start asking GitHub.
+        self.seed('2026.11.3')
+        self.assertTrue(
+            os.path.isfile(
+                os.path.join(
+                    # the per-user subdirectory on POSIX, `self.tmpdir` itself on Windows
+                    lib.base.coe(lib.db_sqlite.get_db_dir(self.tmpdir)),
+                    'linuxfabrik-monitoring-plugins-cache.db',
+                )
+            )
+        )
+
+
+def _check_cached(test, testcase):
+    """Seed the cache for this case, then run the plugin against the local server.
+
+    The per-item setup is why these use `attach_each()` rather than
+    `attach_tests()`: every case needs its own answer in the cache before the
+    plugin subprocess starts, and the URL is only known once the server listens.
+    """
+    if testcase.get('latest'):
+        test.seed(testcase['latest'])
+    result = subprocess.run(  # nosec B603 - argv list, no shell
+        [test.check, f'--url={test.url}{testcase["path"]}', '--no-proxy'],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    test.assertEqual(result.returncode, testcase['assert-retc'], result.stdout)
+    for expected in testcase['assert-in']:
+        test.assertIn(expected, result.stdout)
+
+
+lib.lftest.attach_each(
+    TestCachedRelease, CACHED_TESTS, _check_cached, id_func=lambda item: item['id']
+)
+
+
+if __name__ == '__main__':
+    unittest.main()
