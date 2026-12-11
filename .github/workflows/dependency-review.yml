@@ -34,4 +34,14 @@ jobs:
           # filesystem (macOS APFS/HFS+); nothing builds an sdist from this
           # lockfile, and ext4/xfs do not normalize. Drop this entry once the
           # py39 lockfile is retired.
-          allow-ghsas: 'GHSA-h35f-9h28-mq5c'
+          #
+          # GHSA-6655-6qjp-jx7x, GHSA-7g44-g9rc-x53w and GHSA-mmhr-3c5m-f64f
+          # against soupsieve in lockfiles/py39, py310 and py311. The fixed
+          # releases (3.0.2 and 4.0.0) require Python 3.11.5, while Debian 12
+          # ships 3.11.2. All three need a CSS selector to be compiled or
+          # matched (`soupsieve.compile()`, Beautiful Soup's `select()`,
+          # `select_one()`, `css.select()`); the plugins and linuxfabrik-lib
+          # only use Beautiful Soup's attribute access, `find()` and `find_all()`,
+          # never a selector. Drop an entry once no lockfile pins an affected
+          # release.
+          allow-ghsas: 'GHSA-6655-6qjp-jx7x, GHSA-7g44-g9rc-x53w, GHSA-h35f-9h28-mq5c, GHSA-mmhr-3c5m-f64f'
