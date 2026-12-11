@@ -20,6 +20,7 @@ Monitoring Plugins:
 
 Monitoring Plugins:
 
+* bitwarden-version: Warns when a self-hosted Bitwarden server runs an older version than the latest release.
 * blocky-logfile: Warns when blocky failed to start, uses deprecated options, cannot download a list or gets no answer upstream.
 * blocky-stats: Reports what blocky blocks and fails to resolve, and warns when blocking is off or its lists are stale.
 * collabora-stats: Warns when Collabora Online document processes crash, documents fail to load or memory runs short.
