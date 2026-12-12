@@ -40,6 +40,9 @@ import os
 import subprocess  # nosec B404 - the test runs commands from argv lists, never through a shell
 import sys
 import tempfile
+import time
+import urllib.error
+import urllib.request
 
 sys.path.insert(0, '..')
 
@@ -282,6 +285,26 @@ def _run_plugin(url, tmpdir, *params):
     return result.returncode, result.stdout + result.stderr
 
 
+def _wait_until_serving(test, url, timeout=60):
+    """Poll until coolwsd answers HTTP requests. It logs "Listening to client
+    connections" while it is still spawning its forkit and kit processes, and the
+    first request is not answered before that is done. Measured on CODE 25.04.9.4.1
+    and 26.04.6.2.1 (podman, Fedora 44): 2.3 to 3.2s for the first answer, well below
+    1ms for every one after it. A slower runner pushes the first one past the
+    plugin's default timeout of 3s."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            with urllib.request.urlopen(url, timeout=10):  # nosec B310 - test URL
+                return
+        except urllib.error.HTTPError:
+            # any HTTP answer will do, the endpoint refuses unauthenticated requests
+            return
+        except OSError:
+            time.sleep(1)
+    test.fail(f'coolwsd did not answer {url} within {timeout}s')
+
+
 def _check_image(test, image):
     lib.lftest.require_container_runtime()
     with (
@@ -299,6 +322,7 @@ def _check_image(test, image):
     ):
         host = container.get_container_host_ip()
         port = container.get_exposed_port(9980)
+        _wait_until_serving(test, f'http://{host}:{port}/cool/getMetrics')
 
         retc, output = _run_plugin(f'http://{host}:{port}/cool/getMetrics', tmpdir)
         test.assertEqual(retc, STATE_UNKNOWN, output)
