@@ -93,6 +93,7 @@ Icinga Director:
 * libvirtd, virtqemud Service Sets: Also check the virtlogd socket; virtqemud also checks the network, secret and storage daemons.
 * MariaDB and MySQL Metrics Service Sets: Also check long-running queries, which moved there from the Schemas Service Sets.
 * needs-restarting: Alerts on a pending reboot or service restart only after 24 hours instead of 4 hours.
+* openstack-swift-stat: Sends notifications around the clock like the other OpenStack checks, instead of never.
 * OS - \* Basic Service Sets, Proxmox Service Set: `Swap Usage` runs with sudo, for exact top processes.
 * OS - \* Basic Service Sets: `Memory Paging` runs with sudo for exact swap per process; its rates start over once.
 * OS - \* Basic Service Sets: `Rpm Updates` runs with sudo, so it also counts updates from repositories whose repo file only root may read; pending updates start their grace period over once.
