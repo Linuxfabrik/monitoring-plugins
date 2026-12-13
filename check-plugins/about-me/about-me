@@ -44,7 +44,7 @@ except ImportError:
 
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026120702 / v8.1.0'
+__version__ = '2026121301 / v8.1.0'
 
 DESCRIPTION = """Collects and displays key system information: OS and kernel version, CPU
 configuration (physical, logical, and usable cores plus frequency), RAM, disk count,
@@ -507,6 +507,13 @@ def get_lftags(distro):
             'sw': 'BorgBackup',
             'package': [],
             'expr': [is_enabled('borg-backup-daily.timer')],
+        },
+        {
+            'sw': 'certmonger',
+            'package': [],
+            # the service alone says nothing: it runs on every FreeIPA client, whether
+            # it was ever asked for a certificate or not
+            'expr': [is_enabled('certmonger.service') and has_certmonger_requests()],
         },
         {
             'sw': 'Chronyd',
@@ -1587,6 +1594,18 @@ def get_virt_info():
         stdout, _, _ = result
         return stdout.strip()
     return 'Unknown'
+
+
+def has_certmonger_requests():
+    """Return whether certmonger tracks at least one certificate on this host.
+
+    certmonger keeps one file per request in `/var/lib/certmonger/requests`, a directory
+    only root can read. Verified against certmonger 0.79.21 on Rocky 9.
+    """
+    try:
+        return bool(os.listdir('/var/lib/certmonger/requests'))
+    except OSError:
+        return False
 
 
 def has_nfs_filesystem():
