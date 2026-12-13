@@ -8,6 +8,7 @@ Checks the certificates that certmonger tracks and renews on this host, for exam
 
 * certmonger only answers root, so the check runs with sudo. A host that has not deployed the sudoers file makes the service report UNKNOWN until it has.
 * certmonger starts renewing 28 days before a certificate expires. The default thresholds of 21 and 7 days therefore stay quiet during a regular renewal and alert only once it has been failing for a week. Thresholds of 28 days or more warn before every renewal.
+* `MONITORING` is the resting state of a request: certmonger holds a certificate, watches its expiry and has nothing to do. It does not mean that all is well, as the next two notes show. The table therefore has two columns: "Status" is what certmonger says, "State" is the verdict of the check after it also judged the time left, the stuck flag and the error message of the CA.
 * certmonger does not say that a certificate has run out. An expired certificate is still listed as `MONITORING` and not stuck, with or without automatic renewal, which is why the check judges the time left itself.
 * A renewal that fails for a certificate that still exists puts the request back to `MONITORING`. The error message of the CA is all that is left of the attempt, and the check alerts on it for as long as certmonger keeps it, which is until the next successful submission.
 * A request that was told not to renew (`auto-renew: no`) is only watched by certmonger, so its certificate expires unless somebody renews it. The check reports it by the time left like every other request.
