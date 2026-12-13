@@ -101,7 +101,7 @@ Icinga Director:
 * PostgreSQL Service Set: Also checks the unit of the PGDG packages (`postgresql-18.service`) instead of alerting on a missing `postgresql.service`.
 * Samba Service Set: Checks `smb` only. `nmb` and `winbind` moved to the Samba NetBIOS and Samba Domain Member Service Sets; tag a host `samba-netbios` or `samba-domain-member` to keep checking them.
 * `-sudo` and `-no-agent` service templates of 23 checks (acmesh-status, dmesg, ipmi-\*, kdump, lvm-\*, redfish-\*, ...) send notifications like the template they derive from instead of never.
-* Service groups `LF P1 Availability` to `LF P4 Performance`: Sort every service by how urgently it needs attention, so a team can watch only what is down or about to fail.
+* Service groups `LF P1 Availability` to `LF P4 Performance`: Sort every service by how urgently it needs attention, and decide when it notifies: P1 around the clock, P2 during office hours, P3 and P4 never. On hosts with criticality A or B, about 480 services of the Service Sets that were silent start to notify, among them disk and memory usage, systemd units, certificates, backups and time synchronisation; version checks stay silent. Hardware and lost redundancy moved from P2 to P1.
 * WordPress Service Set: No longer runs the WordPress security scan, which moved to a WordPress Security Scan Service Set of its own; tag a host `wordpress-security-scan` to keep it.
 
 Grafana:
