@@ -95,12 +95,12 @@ https://linuxfabrik.github.io/monitoring-plugins/check-plugins/certmonger-status
 Output:
 
 ```text
-Everything is ok. 2 requests tracked by certmonger, the next certificate expires in 12M 4D (web1).
+Everything is ok. 2 requests tracked by certmonger, the next certificate expires in 11M 34D (web1).
 
-Request ID ! CA    ! Status     ! Validity          ! State
------------+-------+------------+-------------------+------
-web1       ! local ! MONITORING ! expires in 12M 4D ! [OK]
-db1        ! local ! MONITORING ! expires in 12M 4D ! [OK]
+Request ! CA    ! Status     ! Validity           ! State
+--------+-------+------------+--------------------+------
+web1    ! local ! MONITORING ! expires in 11M 34D ! [OK]
+db1     ! local ! MONITORING ! expires in 11M 34D ! [OK]
 ```
 
 A FreeIPA client on which the CA refused three requests. Two of them are retried by certmonger, the third is stuck until somebody corrects it:
@@ -123,7 +123,7 @@ Recommendations:
 * db-alias: certmonger tries again on its own schedule. Fix the cause, then retry right away with `sudo getcert resubmit --id=db-alias`
 * app: certmonger does not retry this request on its own. Fix the cause, then run `sudo getcert resubmit --id=app`
 
-Request ID      ! CA  ! Status             ! Validity           ! State
+Request         ! CA  ! Status             ! Validity           ! State
 ----------------+-----+--------------------+--------------------+----------
 www.example.com ! IPA ! MONITORING         ! expires in 2Y 23h  ! [OK]
 db.example.com  ! IPA ! MONITORING         ! expires in 2Y 23h  ! [OK]
@@ -142,17 +142,17 @@ A request that never got a certificate because the CA cannot be reached, next to
 Output:
 
 ```text
-1 of 2 requests needs attention. The next certificate expires in 12M 4D (web1).
+1 of 2 requests needs attention. The next certificate expires in 11M 34D (web1).
 
 * new-ipa: CA_UNREACHABLE - Error setting up ccache for "host" service on client using default keytab: Cannot resolve network address for KDC in requested realm. [WARNING]
 
 Recommendations:
 * new-ipa: certmonger tries again on its own schedule. Fix the cause, then retry right away with `sudo getcert resubmit --id=new-ipa`
 
-Request ID ! CA    ! Status         ! Validity           ! State
------------+-------+----------------+--------------------+----------
-new-ipa    ! IPA   ! CA_UNREACHABLE ! no certificate yet ! [WARNING]
-web1       ! local ! MONITORING     ! expires in 12M 4D  ! [OK]
+Request ! CA    ! Status         ! Validity           ! State
+--------+-------+----------------+--------------------+----------
+new-ipa ! IPA   ! CA_UNREACHABLE ! no certificate yet ! [WARNING]
+web1    ! local ! MONITORING     ! expires in 11M 34D ! [OK]
 ```
 
 `--lengthy` adds the subject, where the certificate is stored, the expiry date and whether certmonger renews it:
@@ -164,11 +164,11 @@ web1       ! local ! MONITORING     ! expires in 12M 4D  ! [OK]
 Output:
 
 ```text
-Everything is ok. 1 request tracked by certmonger, the next certificate expires in 12M 4D (web1).
+Everything is ok. 1 request tracked by certmonger, the next certificate expires in 11M 34D (web1).
 
-Request ID ! CA    ! Subject             ! Certificate                 ! Status     ! Expires (UTC)           ! Auto-renew ! Validity          ! State
------------+-------+---------------------+-----------------------------+------------+-------------------------+------------+-------------------+------
-web1       ! local ! CN=web1.example.com ! /etc/pki/tls/certs/web1.crt ! MONITORING ! 2027-12-13 13:51:19 UTC ! yes        ! expires in 12M 4D ! [OK]
+Request ID ! CA    ! Subject             ! Certificate                 ! Status     ! Expires (UTC)           ! Auto-renew ! Validity           ! State
+-----------+-------+---------------------+-----------------------------+------------+-------------------------+------------+--------------------+------
+web1       ! local ! CN=web1.example.com ! /etc/pki/tls/certs/web1.crt ! MONITORING ! 2027-12-13 13:51:19 UTC ! yes        ! expires in 11M 34D ! [OK]
 ```
 
 

@@ -25,7 +25,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026121301'
+__version__ = '2026121302'
 
 DESCRIPTION = """Checks the certificates that certmonger tracks and renews on this host, for
 example those issued by a FreeIPA CA. Alerts when a certificate is about to expire, when
@@ -249,14 +249,19 @@ def parse_requests(stdout):
     return requests
 
 
-def get_label(request):
-    """Return the request ID, with the certificate behind it where the ID is a timestamp."""
+def get_label(request, with_id=True):
+    """Return what to call a request: its ID, or the certificate behind it where the ID
+    is a timestamp. `with_id` keeps such an ID in front, for the lines that go with a
+    `getcert` command.
+    """
     request_id = request['id']
     if not RE_GENERATED_ID.match(request_id):
         return request_id
     certificate = request.get('certificate', '')
     name = RE_NICKNAME.search(certificate) or RE_LOCATION.search(certificate)
-    return f'{request_id} ({name.group(1)})' if name else request_id
+    if not name:
+        return request_id
+    return f'{request_id} ({name.group(1)})' if with_id else name.group(1)
 
 
 def get_storage(request):
@@ -384,7 +389,7 @@ def main():
                 # no threshold makes an expired certificate anything but critical
                 expiry_state = STATE_CRIT
             if soonest is None or seconds_left < soonest[0]:
-                soonest = (seconds_left, label)
+                soonest = (seconds_left, get_label(request, with_id=False))
             if expiry_state != STATE_OK:
                 reasons.insert(0, format_left(seconds_left))
                 if request_state == STATE_OK and request.get('auto-renew') != 'yes':
@@ -406,8 +411,10 @@ def main():
             )
 
         row = {
-            # --lengthy has a column of its own for where the certificate lives
-            'id': request_id if args.LENGTHY else label,
+            # A timestamp ID says nothing and widens the table beyond what Icinga Web
+            # shows in one line, so the certificate stands in for it. --lengthy has a
+            # column of its own for where the certificate lives.
+            'id': request_id if args.LENGTHY else get_label(request, with_id=False),
             'ca': request.get('CA', ''),
             'status': f'{status}, stuck' if stuck else status,
             'left': format_left(seconds_left),
@@ -501,7 +508,7 @@ def main():
         ]
     else:
         keys = ['id', 'ca', 'status', 'left', 'state']
-        headers = ['Request ID', 'CA', 'Status', 'Validity', 'State']
+        headers = ['Request', 'CA', 'Status', 'Validity', 'State']
     msg += '\n\n' + lib.base.get_table(
         table_data,
         keys,

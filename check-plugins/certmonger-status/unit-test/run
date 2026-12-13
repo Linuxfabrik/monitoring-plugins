@@ -218,16 +218,16 @@ TESTS = [
         'assert-in': ['Everything is ok. 3 requests tracked by certmonger'],
     },
     {
-        # the certificate that expires first is tracked under a timestamp, so the
-        # nickname it has in its NSS database is named with it
+        # these requests are tracked under a timestamp, so the NSS nickname or the
+        # certificate file stands in for the ID
         'id': 'ok-ipa-server-names-nss-certificates',
         'test': IPA_SERVER,
         'params': '',
         'assert-retc': STATE_OK,
         'assert-in': [
             'Everything is ok. 12 requests tracked by certmonger',
-            '(20261213140628 (ocspSigningCert cert-pki-ca))',
-            '20261213140652 (/var/lib/ipa/certs/httpd.crt)',
+            'expires in 1Y 11M (ocspSigningCert cert-pki-ca).',
+            '\n/var/lib/ipa/certs/httpd.crt  ! IPA',
             "'certmonger_requests'=12",
         ],
     },
