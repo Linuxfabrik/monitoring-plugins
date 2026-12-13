@@ -38,6 +38,25 @@ from lib.globals import STATE_UNKNOWN
 
 TESTS = [
     {
+        # `postgres --version`, the default: PostgreSQL 13 of Rocky 9
+        'id': 'parses-server-binary-13-rocky9',
+        'test': 'stdout/postgres-version-13-rocky9,,0',
+        'assert-in': ['PostgreSQL v13.23'],
+    },
+    {
+        # Debian appends its package version
+        'id': 'parses-server-binary-15-debian12',
+        'test': 'stdout/postgres-version-15-debian12,,0',
+        'assert-in': ['PostgreSQL v15.20'],
+    },
+    {
+        # the packages of the PostgreSQL project, on Rocky 10
+        'id': 'parses-server-binary-18-pgdg',
+        'test': 'stdout/postgres-version-18-pgdg,,0',
+        'assert-in': ['PostgreSQL v18.7'],
+    },
+    {
+        # `psql --command="SELECT version();"`, asked for with --username.
         # PostgreSQL 13 reached EOL 2025-11-13.
         'id': 'parses-postgresql-13',
         'test': 'stdout/select-version-13,,0',
