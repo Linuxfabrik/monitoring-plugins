@@ -154,6 +154,7 @@ Monitoring Plugins:
 * scanrootkit: No longer reports WP-CLI (`/usr/bin/wp`) as RH-Sharpe's rootkit.
 * sshd-logfile: Reads the sshd journal on Debian and Ubuntu, so a host without recent logins no longer ends in UNKNOWN ([#1742](https://github.com/Linuxfabrik/monitoring-plugins/issues/1742)).
 * swap-usage: Top processes no longer count swap shared by forked workers repeatedly with sudo; without, a note says so.
+* wildfly-version: Emits its perfdata in the OK case too, so the Grafana panel has a value on hosts that are current.
 
 Icinga Director:
 
