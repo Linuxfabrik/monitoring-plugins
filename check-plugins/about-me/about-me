@@ -44,7 +44,7 @@ except ImportError:
 
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026121301 / v8.1.0'
+__version__ = '2026121302 / v8.1.0'
 
 DESCRIPTION = """Collects and displays key system information: OS and kernel version, CPU
 configuration (physical, logical, and usable cores plus frequency), RAM, disk count,
@@ -968,7 +968,12 @@ def get_lftags(distro):
         {
             'sw': 'PostgreSQL',
             'package': [],
-            'expr': [is_enabled('postgresql.service')],
+            # the packages of the PostgreSQL project name the unit after the major
+            # version, postgresql-18.service
+            'expr': [
+                is_enabled('postgresql.service'),
+                is_enabled('postgresql-[0-9]*.service'),
+            ],
         },
         {
             'sw': 'PostgreSQL Dump',
@@ -1641,7 +1646,18 @@ def is_enabled(unit):
     `indirect` and exits 0 once any instance is enabled, and `disabled` with exit 1
     while none is, so the template is asked about after the unit itself. Verified
     against systemd 252 on Rocky 9.
+
+    A shell-style pattern (`*`, `?`, `[...]`) stands for a unit whose name varies, such
+    as `postgresql-[0-9]*.service`. `systemctl is-enabled` takes no patterns, so the
+    enabled unit files are listed instead and the output decides: without a match the
+    command prints nothing, and exits 0 with systemd 239 on Rocky 8 but 1 with systemd
+    252 on Rocky 9.
     """
+    if any(char in unit for char in '*?['):
+        success, result = lib.shell.shell_exec(
+            ['systemctl', 'list-unit-files', '--state=enabled', '--no-legend', unit]
+        )
+        return success and bool(result[0].strip())
     name, _, suffix = unit.rpartition('.')
     template = f'{name.split("@")[0]}@.{suffix}'
     units = [unit] if template == unit else [unit, template]

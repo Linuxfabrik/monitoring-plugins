@@ -45,7 +45,7 @@ Build, CI/CD:
 Monitoring Plugins:
 
 * Log checks list what they alert on, repeated lines grouped and counted, and keep the first line short (logfile and the `*-logfile` checks for Apache, MySQL, PHP-FPM, Postfix and sshd).
-* about-me: `--tags` proposes the new `data-partition` tag on hosts with a partition mounted at `/data`, and the new `blocky` and `icinga-director` tags.
+* about-me: `--tags` proposes the new `data-partition` tag on hosts with a partition mounted at `/data`, and the new `blocky`, `certmonger` and `icinga-director` tags.
 * apache-httpd-logfile: Denied requests and path scans Apache rejects by itself no longer alert by default, other failed requests only from 10 on.
 * apache-httpd-disclosure: Warns when the server echoes a TRACE request, which a stock installation does until `TraceEnable off` is set.
 * apache-httpd-security: Also checks whether TRACE is answered and how long the server waits for a slow client, which a stock installation fails until `Timeout 10` and `TraceEnable off` are set.
@@ -96,6 +96,7 @@ Icinga Director:
 * OS - \* Basic Service Sets: `Memory Paging` runs with sudo for exact swap per process; its rates start over once.
 * OS - \* Basic Service Sets: `Rpm Updates` runs with sudo, so it also counts updates from repositories whose repo file only root may read; pending updates start their grace period over once.
 * OS - \* Basic Service Sets: `Systemd Units Failed` no longer alerts on a failed `ipa-healthcheck.service`.
+* PostgreSQL Service Set: Also checks the unit of the PGDG packages (`postgresql-18.service`) instead of alerting on a missing `postgresql.service`.
 * Samba Service Set: Checks `smb` only. `nmb` and `winbind` moved to the Samba NetBIOS and Samba Domain Member Service Sets; tag a host `samba-netbios` or `samba-domain-member` to keep checking them.
 * Service groups `LF P1 Availability` to `LF P4 Performance`: Sort every service by how urgently it needs attention, so a team can watch only what is down or about to fail.
 * WordPress Service Set: No longer runs the WordPress security scan, which moved to a WordPress Security Scan Service Set of its own; tag a host `wordpress-security-scan` to keep it.
@@ -128,7 +129,7 @@ Monitoring Plugins:
 
 * No traceback on `null` lists, no `None` or padding in tables (all redfish-\* checks).
 * A `--lookback` below one second ends in UNKNOWN instead of a window that counts nothing (icinga-topflap-services and the `*-logfile` checks for Apache, MySQL, PHP-FPM, Postfix and sshd).
-* about-me: Rocket.Chat running as a rootless Podman container under `/opt/rocketchat` gets its tag again, hosts with the LFOps system update are detected without `notify-and-schedule`, a `wiki` directory without MediaWiki no longer gets the `mediawiki` tag, services that run as instances of a template unit (such as `tomcat@author` or `openvpn-server@server`) are found, and a host with only the MariaDB or MySQL client is no longer tagged as a database server.
+* about-me: Rocket.Chat running as a rootless Podman container under `/opt/rocketchat` gets its tag again, hosts with the LFOps system update are detected without `notify-and-schedule`, a `wiki` directory without MediaWiki no longer gets the `mediawiki` tag, services that run as instances of a template unit (such as `tomcat@author` or `openvpn-server@server`) are found, a host with only the MariaDB or MySQL client is no longer tagged as a database server, and PostgreSQL from the PGDG repository (`postgresql-18.service`) gets its tag.
 * aide-logfile: The difference graphs no longer break off for hours after an accepted AIDE database update.
 * apache-httpd-logfile, mysql-logfile, php-fpm-logfile, postfix-logfile, sshd-logfile: An empty log right after a rotation no longer hides what the rotated log holds.
 * apache-httpd-security: A lock file in `/tmp` or a core dump directory in the document root gets the advice to move it, instead of a `chmod` that would break `/tmp`.
