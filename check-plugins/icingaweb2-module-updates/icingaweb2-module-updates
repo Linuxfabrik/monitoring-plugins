@@ -27,7 +27,7 @@ import lib.version
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102501'
+__version__ = '2026121501'
 
 DESCRIPTION = """Checks the Icinga Web 2 modules installed on this host against their
 releases on GitHub, so a module installed from a tarball or a Git checkout does not
@@ -212,7 +212,8 @@ def parse_args():
 
     parser.add_argument(
         '--insecure',
-        help=lib.args.help('--insecure'),
+        help='Has no effect, accepted for compatibility. '
+        'The certificate of GitHub is always verified.',
         dest='INSECURE',
         action='store_true',
         default=DEFAULT_INSECURE,
@@ -482,7 +483,6 @@ def get_latest(repo, args, header, github):
         user,
         name,
         header=header,
-        insecure=args.INSECURE,
         no_proxy=args.NO_PROXY,
         proxy=args.PROXY,
         timeout=args.TIMEOUT,
@@ -494,7 +494,6 @@ def get_latest(repo, args, header, github):
             user,
             name,
             header=header,
-            insecure=args.INSECURE,
             no_proxy=args.NO_PROXY,
             proxy=args.PROXY,
             timeout=args.TIMEOUT,
@@ -552,7 +551,6 @@ def get_commits_behind(repo, version, args, header, github):
                 base,
                 branch,
                 header=header,
-                insecure=args.INSECURE,
                 no_proxy=args.NO_PROXY,
                 proxy=args.PROXY,
                 timeout=args.TIMEOUT,
