@@ -94,6 +94,7 @@ Icinga Director:
 * FreeIPA Server Service Set: Also checks the result of ipa-healthcheck and its timer.
 * libvirtd, virtqemud Service Sets: Also check the virtlogd socket; virtqemud also checks the network, secret and storage daemons.
 * MariaDB and MySQL Metrics Service Sets: Also check long-running queries, which moved there from the Schemas Service Sets.
+* Mastodon, Rocket.Chat Service Sets: The container services are now called `Mastodon Container` and `Rocket.Chat Container`, so their history starts over once.
 * needs-restarting: Alerts on a pending reboot or service restart only after 24 hours instead of 4 hours.
 * openstack-swift-stat: Sends notifications around the clock like the other OpenStack checks, instead of never.
 * OS - \* Basic Service Sets, Proxmox Service Set: `Swap Usage` runs with sudo, for exact top processes.
