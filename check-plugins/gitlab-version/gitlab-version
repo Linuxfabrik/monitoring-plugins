@@ -26,7 +26,7 @@ import lib.version
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026121501'
+__version__ = '2026121502'
 
 DESCRIPTION = """Checks the installed GitLab version against the endoflife.date API and alerts if the
 version is end-of-life or if newer major, minor, or patch releases are available. By
@@ -103,7 +103,8 @@ def parse_args():
 
     parser.add_argument(
         '--insecure',
-        help=lib.args.help('--insecure'),
+        help='Has no effect, accepted for compatibility. '
+        'The certificates of endoflife.date and version.gitlab.com are always verified.',
         dest='INSECURE',
         action='store_true',
         default=DEFAULT_INSECURE,
@@ -188,9 +189,7 @@ def get_installed_version(args):
     return result
 
 
-def check_security(
-    installed_version, insecure, no_proxy, proxy, timeout, unreachable_severity
-):
+def check_security(installed_version, no_proxy, proxy, timeout, unreachable_severity):
     """Ask the public GitLab Version Check service whether the installed version
     has a security-relevant update available. Cached for 4 hours.
 
@@ -213,7 +212,6 @@ def check_security(
         endpoint = f'https://version.gitlab.com/check.json?gitlab_info={info}'
         success, data = lib.url.fetch_json(
             endpoint,
-            insecure=insecure,
             no_proxy=no_proxy,
             proxy=proxy,
             timeout=timeout,
@@ -276,7 +274,6 @@ def main():
         check_major=args.CHECK_MAJOR,
         check_minor=args.CHECK_MINOR,
         check_patch=args.CHECK_PATCH,
-        insecure=args.INSECURE,
         no_proxy=args.NO_PROXY,
         proxy=args.PROXY,
         timeout=args.TIMEOUT,
@@ -290,7 +287,6 @@ def main():
             # the service is asked for the version number alone, without a suffix
             # such as `-ee`
             re.match(r'\d+(?:\.\d+)*', installed_version).group(),
-            insecure=args.INSECURE,
             no_proxy=args.NO_PROXY,
             proxy=args.PROXY,
             timeout=args.TIMEOUT,

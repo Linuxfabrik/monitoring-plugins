@@ -25,7 +25,7 @@ import lib.version
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026121501'
+__version__ = '2026121502'
 
 DESCRIPTION = """Checks if a newer version of Bitwarden is available by comparing the installed
 version, queried from the config API of a self-hosted Bitwarden server, against the
@@ -82,7 +82,9 @@ def parse_args():
 
     parser.add_argument(
         '--insecure',
-        help=lib.args.help('--insecure'),
+        help=lib.args.help('--insecure')
+        + ' Applies to the monitored product only, the certificate of GitHub '
+        'is always verified.',
         dest='INSECURE',
         action='store_true',
         default=DEFAULT_INSECURE,
@@ -231,7 +233,6 @@ def get_latest_version(expire, args):
     success, tag = lib.url.get_latest_version_from_github(
         GITHUB_USER,
         GITHUB_REPO,
-        insecure=args.INSECURE,
         no_proxy=args.NO_PROXY,
         proxy=args.PROXY,
         timeout=args.TIMEOUT,
@@ -246,7 +247,6 @@ def get_latest_version(expire, args):
 
     success, document = lib.url.fetch_json(
         f'https://raw.githubusercontent.com/{GITHUB_USER}/{GITHUB_REPO}/{tag}/version.json',
-        insecure=args.INSECURE,
         no_proxy=args.NO_PROXY,
         proxy=args.PROXY,
         timeout=args.TIMEOUT,

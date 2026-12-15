@@ -112,6 +112,11 @@ run retries the API instead of hiding a persistent outage behind the cache.
 The plugins reach the API through `--proxy`, or through the proxy the
 environment names; `--no-proxy` ignores both.
 
+The certificate of the API is always verified, also with `--insecure`, which only
+applies to a product the plugin queries over HTTPS. Behind a proxy that inspects TLS,
+add the CA of the proxy to the system trust store (`update-ca-trust` on RHEL,
+`update-ca-certificates` on Debian). Otherwise the API counts as unreachable.
+
 
 ### Reporting an outdated entry
 

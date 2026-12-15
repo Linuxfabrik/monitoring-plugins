@@ -11,7 +11,7 @@ Checks if a newer version of Bitwarden is available by comparing the installed v
 * The latest release is the one of [bitwarden/self-host](https://github.com/bitwarden/self-host/releases). A release tag and the server version it ships can differ, so the check compares against the server version the release names, not against the tag. The web vault and Key Connector have versions of their own, which the check does not compare.
 * Only stable releases are considered. GitHub's "latest release" endpoint returns the most recent non-prerelease, non-draft release.
 * Third-party servers that speak the Bitwarden API, such as Vaultwarden, report the Bitwarden API version they imitate instead of their own release. The check names them and returns UNKNOWN instead of comparing a version that never matches.
-* The check needs to reach `api.github.com` and `raw.githubusercontent.com`. `--proxy` also applies to the request to `--url`: where only the way to GitHub leads through a proxy and the server is on localhost, set the proxy in the environment and list `localhost` in `no_proxy`.
+* The check needs to reach `api.github.com` and `raw.githubusercontent.com`. `--proxy` also applies to the request to `--url`: where only the way to GitHub leads through a proxy and the server is on localhost, set the proxy in the environment and list `localhost` in `no_proxy`. Behind a proxy that inspects TLS, add the CA of the proxy to the system trust store: the certificate of GitHub is always verified, also with `--insecure`.
 
 **Data Collection:**
 
@@ -53,7 +53,8 @@ options:
                         The amount of time after which the cached latest
                         release expires, in hours. Default: 24
   --insecure            This option explicitly allows insecure SSL
-                        connections.
+                        connections. Applies to the monitored product only,
+                        the certificate of GitHub is always verified.
   --no-perfdata         Suppress the performance data section from the output.
                         The status message and the exit code are unaffected,
                         so alerting keeps working while trending data is
