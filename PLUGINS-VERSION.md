@@ -127,6 +127,7 @@ These plugins ask the vendor rather than endoflife.date, because there is no
 endoflife.date product for them. They alert on an available update, not on an
 end of life date, and their READMEs describe them in full:
 
+* `bitwarden-version`: the latest Bitwarden self-host release.
 * `librenms-version`: the LibreNMS instance information, version included.
 * `mydumper-version`: the latest mydumper/myloader release.
 * `nodebb-version`: the latest NodeBB release.
