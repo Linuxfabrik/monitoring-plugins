@@ -29,7 +29,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026120701'
+__version__ = '2026121401'
 
 DESCRIPTION = """Scans the PHP-FPM error log for the events an administrator has to act
 on: rejected configurations, worker crashes, workers killed by the kernel's OOM killer,
@@ -384,7 +384,15 @@ EVENTS = (
             r'|the maximum number of processes has been reached',
             re.IGNORECASE,
         ),
-        # A pool that ran full once and recovered is a queue of a few seconds:
+        # The line does not say that a client waited. A `dynamic` pool logs it
+        # as soon as fewer than `pm.min_spare_servers` workers are idle and no
+        # further one may be forked, so with a reserve of three it appears
+        # while two workers are still free; only an `ondemand` pool logs it on
+        # a connection it cannot hand a worker. The line that would report a
+        # listen queue is compiled out (`#if 0`). Verified against
+        # `fpm_process_ctl.c` of php-src 8.7-dev, and on PHP 8.5 on Rocky 10,
+        # where a pool logged it with `max listen queue: 0` on its status page.
+        # A pool that ran full once and recovered is a peak of a few seconds:
         # an editor's backend page firing a dozen parallel requests at a pool
         # of five does it. PHP-FPM logs the line once and only again after the
         # pool has spawned a worker in between (`warn_max_children` in
@@ -399,7 +407,9 @@ EVENTS = (
         # then multiplies the memory the pool can claim and hands the next
         # burst more of it.
         'recommendation': (
-            'A pool ran out of workers and clients waited in the listen queue;'
+            'A pool reached its worker limit, which a `dynamic` pool logs as'
+            ' soon as it cannot refill its idle reserve, so whether clients'
+            ' waited shows only `max listen queue` in php-fpm-status;'
             ' before raising `pm.max_children` (or `process.max`), check whether'
             ' workers were stuck (request timeouts or hung workers above, a'
             ' stalled database or NFS mount) or a crawler drove the load (web'

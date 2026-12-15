@@ -1,0 +1,328 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8; py-indent-offset: 4 -*-
+#
+# Author:  Linuxfabrik GmbH, Zurich, Switzerland
+# Contact: info (at) linuxfabrik (dot) ch
+#          https://www.linuxfabrik.ch/
+# License: The Unlicense, see LICENSE file.
+
+# https://github.com/Linuxfabrik/monitoring-plugins/blob/main/CONTRIBUTING.md
+
+import atexit
+import datetime
+import os
+import re
+import shutil
+import sys
+import unittest
+
+sys.path.insert(0, '..')
+
+import lib.lftest
+from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
+
+# The fixtures in stdout/ are `getcert list --utc` as certmonger printed it, and half of
+# what the check says about them is how far their `expires:` lines are from today. Read
+# as they are, they would report something else every morning and end up asserting the
+# opposite of what they were captured for. Every fixture is therefore copied with its
+# `issued:` and `expires:` lines moved by the time that has passed since it was
+# captured, so a certificate that had 20 days left then has 20 days left in every run.
+# The copies live below unit-test/, the only place `--test` reads from, in a directory
+# of this process, so parallel runs do not delete each other's files.
+CAPTURED = {
+    'el10-ipa-server-healthy': '2026-12-13 14:12:38',
+    'el8-ipa-client-rejected-and-unreachable': '2026-12-13 14:12:40',
+    'el9-ca-unreachable-no-certificate': '2026-12-13 13:55:05',
+    'el9-ipa-client-healthy': '2026-12-13 14:12:38',
+    'el9-local-ca-mixed': '2026-12-13 13:54:30',
+    'el9-stuck-key-pin-missing': '2026-12-13 14:08:15',
+}
+SHIFTED = f'shifted-{os.getpid()}'
+RE_TIMESTAMP = re.compile(
+    r'^(\t(?:issued|expires): )(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) UTC$',
+    re.MULTILINE,
+)
+PATTERN = '%Y-%m-%d %H:%M:%S'
+
+
+def _shift_fixtures():
+    """Write a copy of every dated fixture, moved to the moment of this run."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    target = os.path.join(here, SHIFTED)
+    os.makedirs(target, exist_ok=True)
+    atexit.register(shutil.rmtree, target, ignore_errors=True)
+    now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+    for name, captured in CAPTURED.items():
+        delta = now - datetime.datetime.strptime(captured, PATTERN)
+        with open(os.path.join(here, 'stdout', name)) as f:
+            content = f.read()
+        content = RE_TIMESTAMP.sub(
+            lambda m, delta=delta: (
+                m.group(1)
+                + (datetime.datetime.strptime(m.group(2), PATTERN) + delta).strftime(
+                    PATTERN
+                )
+                + ' UTC'
+            ),
+            content,
+        )
+        with open(os.path.join(target, name), 'w') as f:
+            f.write(content)
+
+
+_shift_fixtures()
+
+# el9-local-ca-mixed holds nine requests of a Rocky 9 host, certmonger 0.79.21:
+#
+# * tracked-only, norenew, short-norenew, short-renew: healthy, a year left
+# * exp-norenew: expired a minute ago, auto-renew off, still MONITORING
+# * exp-ipa: expired a minute ago, renewal against an unconfigured IPA CA failed, back
+#   in MONITORING with a ca-error
+# * soon-ipa: 20 days left, same failed renewal
+# * soon-local, soon-norenew: 20 days left, nothing else wrong
+#
+# el9-ca-unreachable-no-certificate holds a request that never got a certificate
+# (CA_UNREACHABLE, `expires: unknown`) next to a healthy one.
+#
+# el9-stuck-key-pin-missing holds a request whose key file is encrypted and for which
+# certmonger was given no PIN (NEWLY_ADDED_NEED_KEYINFO_READ_PIN, `stuck: yes`) next
+# to a healthy one.
+#
+# The three ipa fixtures come from a FreeIPA 4.13 lab: a client with its own three
+# certificates (el9), the server with the nine certificates of the IPA services, most
+# of them in NSS databases and tracked under a timestamp as ID, plus three of its own
+# (el10), and a client on which the CA refused three requests: two in CA_UNREACHABLE
+# (4301, key type not allowed, and 4001, unknown principal in the SAN) and one in
+# CA_REJECTED and stuck (3009, subject does not match the principal) (el8,
+# certmonger 0.79.17).
+IPA_CLIENT = f'{SHIFTED}/el9-ipa-client-healthy,,0'
+IPA_REJECTED = f'{SHIFTED}/el8-ipa-client-rejected-and-unreachable,,0'
+IPA_SERVER = f'{SHIFTED}/el10-ipa-server-healthy,,0'
+MIXED = f'{SHIFTED}/el9-local-ca-mixed,,0'
+STUCK = f'{SHIFTED}/el9-stuck-key-pin-missing,,0'
+UNREACHABLE = f'{SHIFTED}/el9-ca-unreachable-no-certificate,,0'
+
+TESTS = [
+    {
+        'id': 'ok-healthy-requests',
+        'test': MIXED,
+        'params': '--ignore=^(exp|soon)-',
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            'Everything is ok. 4 requests tracked by certmonger',
+            "'certmonger_requests'=4",
+            "'certmonger_needing_attention'=0;0;;0",
+        ],
+        'assert-not-in': ['Recommendations'],
+    },
+    {
+        'id': 'crit-expired-certificate-still-monitoring',
+        'test': MIXED,
+        'params': '',
+        'assert-retc': STATE_CRIT,
+        'assert-in': ['5 of 9 requests need attention.'],
+        'assert-regex': r'\* exp-norenew: expired 1m \d+s ago \[CRITICAL\]',
+    },
+    {
+        'id': 'crit-expired-and-failed-renewal-in-one-line',
+        'test': MIXED,
+        'params': '--match=^exp-ipa$',
+        'assert-retc': STATE_CRIT,
+        'assert-in': ['1 of 1 request needs attention.'],
+        'assert-regex': (
+            r'\* exp-ipa: expired 1m \d+s ago, MONITORING - Unable to determine'
+            r' principal name for signing request\. \[CRITICAL\]'
+        ),
+    },
+    {
+        'id': 'crit-expired-regardless-of-thresholds',
+        'test': MIXED,
+        'params': '--match=^exp-norenew$ --warning=-10: --critical=-20:',
+        'assert-retc': STATE_CRIT,
+        'assert-regex': r'\* exp-norenew: expired 1m \d+s ago \[CRITICAL\]',
+    },
+    {
+        'id': 'warn-below-warn',
+        'test': MIXED,
+        'params': '--match=^soon-local$',
+        'assert-retc': STATE_WARN,
+        'assert-regex': r'\* soon-local: expires in 2W 5D \[WARNING\]',
+        'assert-not-in': ['Recommendations'],
+    },
+    {
+        'id': 'ok-above-custom-warn',
+        'test': MIXED,
+        'params': '--match=^soon-local$ --warning=14: --critical=5:',
+        'assert-retc': STATE_OK,
+        'assert-in': ["'certmonger_days_left'=20.0;14:;5:"],
+    },
+    {
+        'id': 'crit-below-custom-crit',
+        'test': MIXED,
+        'params': '--match=^soon-local$ --warning=60: --critical=30:',
+        'assert-retc': STATE_CRIT,
+        'assert-regex': r'\* soon-local: expires in 2W 5D \[CRITICAL\]',
+    },
+    {
+        # the certificate is fine for the thresholds given, so the error certmonger
+        # kept from the failed renewal is the only thing that alerts
+        'id': 'warn-failed-renewal-while-monitoring',
+        'test': MIXED,
+        'params': '--match=^soon-ipa$ --warning=14: --critical=5:',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            '* soon-ipa: MONITORING - Unable to determine principal name for signing'
+            ' request. [WARNING]',
+            'retry right away with `sudo getcert resubmit --id=soon-ipa`',
+        ],
+    },
+    {
+        'id': 'warn-auto-renew-off-names-the-way-out',
+        'test': MIXED,
+        'params': '--match=^soon-norenew$',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            'certmonger is told not to renew this certificate',
+            '`sudo getcert start-tracking --id=soon-norenew --renew`',
+        ],
+    },
+    {
+        'id': 'warn-ca-unreachable-without-certificate',
+        'test': UNREACHABLE,
+        'params': '',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            '1 of 2 requests needs attention.',
+            '* new-ipa: CA_UNREACHABLE - Error setting up ccache',
+            'no certificate yet',
+            "'certmonger_needing_attention'=1;0;;0",
+        ],
+    },
+    {
+        'id': 'warn-stuck-request',
+        'test': STUCK,
+        'params': '',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            '1 of 2 requests needs attention.',
+            '* enc1: NEWLY_ADDED_NEED_KEYINFO_READ_PIN, stuck [WARNING]',
+            'certmonger does not retry this request on its own',
+            '`sudo getcert resubmit --id=enc1`',
+        ],
+    },
+    {
+        'id': 'ok-ipa-client',
+        'test': IPA_CLIENT,
+        'params': '',
+        'assert-retc': STATE_OK,
+        'assert-in': ['Everything is ok. 3 requests tracked by certmonger'],
+    },
+    {
+        # these requests are tracked under a timestamp, so the NSS nickname or the
+        # certificate file stands in for the ID
+        'id': 'ok-ipa-server-names-nss-certificates',
+        'test': IPA_SERVER,
+        'params': '',
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            'Everything is ok. 12 requests tracked by certmonger',
+            'expires in 1Y 11M (ocspSigningCert cert-pki-ca).',
+            '\n/var/lib/ipa/certs/httpd.crt  ! IPA',
+            "'certmonger_requests'=12",
+        ],
+    },
+    {
+        'id': 'warn-ipa-ca-rejected-is-stuck',
+        'test': IPA_REJECTED,
+        'params': '',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            '3 of 6 requests need attention.',
+            '* rejected-3009: CA_REJECTED, stuck - Server at',
+            '* unreachable-4301: CA_UNREACHABLE - Server at',
+            'Key Type RSA Not Matched',
+            'rejected-3009: certmonger does not retry this request on its own',
+            'unreachable-4001: certmonger tries again on its own schedule',
+            "'certmonger_needing_attention'=3;0;;0",
+        ],
+    },
+    {
+        'id': 'ok-lengthy-adds-columns',
+        'test': MIXED,
+        'params': '--ignore=^(exp|soon)- --lengthy',
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            'Subject',
+            'Auto-renew',
+            '/etc/pki/tls/certs/norenew.crt',
+            'CN=norenew.example.com',
+        ],
+    },
+    {
+        'id': 'ok-always-ok-masks-crit',
+        'test': MIXED,
+        'params': '--always-ok',
+        'assert-retc': STATE_OK,
+        'assert-in': ['[CRITICAL]'],
+    },
+    {
+        'id': 'crit-no-perfdata',
+        'test': MIXED,
+        'params': '--no-perfdata',
+        'assert-retc': STATE_CRIT,
+        'assert-not-in': ['certmonger_requests'],
+    },
+    {
+        'id': 'ok-no-requests',
+        'test': 'stdout/no-requests,,0',
+        'params': '',
+        'assert-retc': STATE_OK,
+        'assert-in': ['certmonger is not tracking any certificate.'],
+    },
+    {
+        'id': 'ok-everything-filtered-out',
+        'test': MIXED,
+        'params': '--match=doesnotexist',
+        'assert-retc': STATE_OK,
+        'assert-in': ['9 requests tracked by certmonger, filtered out by'],
+    },
+    {
+        'id': 'warn-no-match-severity',
+        'test': MIXED,
+        'params': '--match=doesnotexist --no-match-severity=warn',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['filtered out by'],
+    },
+    {
+        'id': 'unknown-not-root',
+        'test': 'stdout/insufficient-access,,1',
+        'params': '',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['certmonger only answers root. Run this check with sudo'],
+    },
+    {
+        'id': 'unknown-getcert-fails-silently',
+        'test': ',,3',
+        'params': '',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['certmonger did not answer: `getcert list --utc` exited with'],
+    },
+    {
+        'id': 'unknown-invalid-regex',
+        'test': MIXED,
+        'params': '--match=(',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['contains one or more errors'],
+    },
+]
+
+
+class TestCheck(unittest.TestCase):
+    check = '../certmonger-status'
+
+
+lib.lftest.attach_tests(TestCheck, TESTS)
+
+
+if __name__ == '__main__':
+    unittest.main()

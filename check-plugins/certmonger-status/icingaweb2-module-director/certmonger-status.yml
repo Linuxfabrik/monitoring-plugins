@@ -1,0 +1,13 @@
+---
+variants:
+  - 'linux'
+  - 'sudo'
+
+overwrites:
+  # One local call to the certmonger daemon, which answers from memory.
+  '["Command"]["cmd-check-certmonger-status"]["timeout"]': 20
+  # Four hours. What this reports moves in days, so checking more often finds nothing
+  # new, but a renewal that failed in the morning should not wait for the next day.
+  '["ServiceTemplate"]["tpl-service-certmonger-status"]["check_interval"]': 14400
+  '["ServiceTemplate"]["tpl-service-certmonger-status"]["enable_perfdata"]': true
+  '["ServiceTemplate"]["tpl-service-certmonger-status"]["retry_interval"]': 600
