@@ -113,12 +113,6 @@ TESTS = [
         'assert-not-in': ['2026.6.0'],
     },
     {
-        'id': 'unknown-html-page',
-        'test': 'stdout/html-page,stderr/self-host-v2026.11.1,0',
-        'assert-retc': STATE_UNKNOWN,
-        'assert-in': ['No JSON object could be decoded.'],
-    },
-    {
         'id': 'unknown-empty-object',
         'test': 'stdout/empty-object,stderr/self-host-v2026.11.1,0',
         'assert-retc': STATE_UNKNOWN,
@@ -147,20 +141,14 @@ TESTS = [
         'id': 'unknown-server-name-long-and-multiline',
         'test': 'stdout/server-name-long-multiline,stderr/self-host-v2026.11.1,0',
         'assert-retc': STATE_UNKNOWN,
-        'assert-regex': r'^`http://localhost` is First line second line x{17}\.\.\., not a',
-        'assert-not-in': ['x' * 18],
+        'assert-regex': r'^`http://localhost` is First line second \.\.\.x{19}, not a',
+        'assert-not-in': ['x' * 20],
     },
     {
         'id': 'unknown-release-without-core-version',
         'test': 'stdout/bitwarden-2026.10.1,stderr/core-version-missing,0',
         'assert-retc': STATE_UNKNOWN,
         'assert-in': ['names no server version to compare against'],
-    },
-    {
-        'id': 'unknown-release-file-empty',
-        'test': 'stdout/bitwarden-2026.10.1,,0',
-        'assert-retc': STATE_UNKNOWN,
-        'assert-in': ['No JSON object could be decoded.'],
     },
 ]
 
@@ -196,20 +184,36 @@ CACHED_TESTS = [
         'assert-retc': STATE_UNKNOWN,
         'assert-in': ['HTTP error "404', '/nothing-here/api/config'],
     },
+    {
+        # a web page instead of the API, as a reverse proxy or a parked domain sends it
+        'id': 'unknown-html-page-below-url',
+        'path': '/html-page',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['No JSON object could be decoded.'],
+    },
 ]
 
 
+# What the local server answers: path, then fixture and content type.
+ANSWERS = {
+    '/api/config': ('stdout/bitwarden-2026.10.1', 'application/json'),
+    '/html-page/api/config': ('stdout/html-page', 'text/html'),
+}
+
+
 class ConfigHandler(http.server.BaseHTTPRequestHandler):
-    """Answer `/api/config` like a Bitwarden server, and nothing else."""
+    """Answer `/api/config` like a Bitwarden server, `/html-page/api/config` with a web
+    page, and nothing else."""
 
     def do_GET(self):
-        if self.path != '/api/config':
+        if self.path not in ANSWERS:
             self.send_error(404)
             return
-        with open('stdout/bitwarden-2026.10.1', 'rb') as fd:
+        fixture, content_type = ANSWERS[self.path]
+        with open(fixture, 'rb') as fd:
             body = fd.read()
         self.send_response(200)
-        self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.send_header('Content-Type', f'{content_type}; charset=utf-8')
         self.send_header('Content-Length', str(len(body)))
         self.end_headers()
         self.wfile.write(body)

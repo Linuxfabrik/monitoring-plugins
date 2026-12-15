@@ -11,7 +11,6 @@
 """See the check's README for more details."""
 
 import argparse
-import json
 import re
 import sys
 
@@ -20,12 +19,13 @@ import lib.base
 import lib.cache
 import lib.lftest
 import lib.time
+import lib.txt
 import lib.url
 import lib.version
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026121001'
+__version__ = '2026121501'
 
 DESCRIPTION = """Checks if a newer version of Bitwarden is available by comparing the installed
 version, queried from the config API of a self-hosted Bitwarden server, against the
@@ -139,23 +139,12 @@ def parse_args():
     return args
 
 
-def load_json(text):
-    """Decode a test fixture the way `lib.url.fetch_json()` decodes a response."""
-    try:
-        return (True, json.loads(text))
-    except ValueError as e:
-        return (False, f'{e}. No JSON object could be decoded.')
-
-
 def one_line(value, maxlen=40):
     """Shorten a value the server sent to a few words on one line.
 
     It ends up in the message, and the server at `--url` chooses it.
     """
-    text = ' '.join(str(value).split())
-    if len(text) > maxlen:
-        text = f'{text[:maxlen]}...'
-    return text
+    return lib.txt.shorten(' '.join(str(value).split()), maxlen)
 
 
 def get_installed_version(document, url):
@@ -301,19 +290,17 @@ def main():
         # carries the answer of `/api/config` and the second one (the "stderr" slot)
         # the `version.json` of the latest release, so the test does not depend on a
         # live server and a live GitHub fetch.
-        stdout, stderr, _ = lib.lftest.test(args.TEST)
-        config = lib.base.coe(load_json(stdout))
+        config = lib.lftest.test_json(args.TEST)
         installed_version = lib.base.coe(get_installed_version(config, url))
-        latest_version = lib.base.coe(get_core_version(lib.base.coe(load_json(stderr))))
+        release = lib.lftest.test_json(args.TEST, args.TEST[1])
+        latest_version = lib.base.coe(get_core_version(release))
 
     # init some vars
     perfdata = ''
     state = STATE_OK
-    # lib.version reads a suffix as version parts (4.5rc1 -> 4.51), use the core
-    installed_core = re.match(r'\d+(?:\.\d+)*', installed_version).group()
 
     # analyze data
-    if lib.version.version(installed_core) < lib.version.version(latest_version):
+    if lib.version.version(installed_version) < lib.version.version(latest_version):
         state = STATE_WARN
 
     # build the message
@@ -327,7 +314,7 @@ def main():
         )
     perfdata += lib.base.get_perfdata(
         'bitwarden-version',
-        lib.version.version2float(installed_core),
+        lib.version.version2float(installed_version),
         uom=None,
         _min=0,
     )
