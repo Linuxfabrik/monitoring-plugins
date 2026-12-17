@@ -35,6 +35,7 @@ Monitoring Plugins:
 Icinga Director:
 
 * Icinga Director Service Set: Checks the Director daemon, its daily housekeeping and the Director checks above, on hosts tagged `icinga-director`.
+* OS - SLES 15 and OS - SLES 16 Basic Service Sets: Check SLES and openSUSE Leap hosts tagged `sles15` or `sles16`; pending updates and end of life are not covered.
 
 Build, CI/CD:
 
