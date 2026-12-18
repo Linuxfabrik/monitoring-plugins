@@ -44,7 +44,7 @@ except ImportError:
 
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026121801 / v8.1.0'
+__version__ = '2026121802 / v8.1.0'
 
 DESCRIPTION = """Collects and displays key system information: OS and kernel version, CPU
 configuration (physical, logical, and usable cores plus frequency), RAM, disk count,
@@ -1085,6 +1085,16 @@ def get_lftags(distro):
             'sw': 'strongSwan IPSec',
             'package': [],
             'expr': [is_enabled('strongswan.service')],
+        },
+        {
+            # supervisord.service on the RHEL family, supervisor.service on Debian and
+            # Ubuntu
+            'sw': 'Supervisor',
+            'package': [],
+            'expr': [
+                is_enabled('supervisord.service'),
+                is_enabled('supervisor.service'),
+            ],
         },
         {
             'sw': 'syslog-ng',
