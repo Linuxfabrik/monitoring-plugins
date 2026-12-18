@@ -54,6 +54,7 @@ Monitoring Plugins:
 * deb-updates, rpm-updates: Wait up to three minutes per package manager call by default, so a slow package cache refresh no longer ends in a timeout.
 * fail2ban: Warns when the firewall does not hold a ban fail2ban lists, for example after a firewall reload, for nftables, iptables, ipset and firewalld.
 * huawei-dorado-quota, huawei-pacific-quota: Also alert when a quota nears its limit on the number of files.
+* infomaniak-swiss-backup-\*: API answers are cached for 10 minutes, so one check per customer stays below the API rate limit.
 * lvm-volumes: Warns while a RAID or mirror volume is not fully in sync.
 * lynis-logfile: Reports how many tests the lynis profile skips.
 * md-raid: Warns about an array from `mdadm.conf` that is not running, such as one whose disks were missing at boot.
