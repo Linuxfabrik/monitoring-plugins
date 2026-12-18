@@ -49,7 +49,7 @@ Monitoring Plugins:
 
 * Log checks list what they alert on, repeated lines grouped and counted, and keep the first line short (logfile and the `*-logfile` checks for Apache, MySQL, PHP-FPM, Postfix and sshd).
 * `--insecure` only applies to the monitored product, the certificates of endoflife.date and GitHub are always verified (all \*-version checks, icingaweb2-module-updates, [#1777](https://github.com/Linuxfabrik/monitoring-plugins/issues/1777)).
-* about-me: `--tags` proposes the new `data-partition` tag on hosts with a partition mounted at `/data`, and the new `bitwarden-server`, `blocky`, `certmonger` and `icinga-director` tags.
+* about-me: `--tags` proposes the new `data-partition` tag on hosts with a partition mounted at `/data`, and the new `bitwarden-server`, `blocky`, `certmonger`, `icinga-director`, `regula-document-reader` and `regula-face-sdk` tags.
 * apache-httpd-logfile: Denied requests and path scans Apache rejects by itself no longer alert by default, other failed requests only from 10 on.
 * apache-httpd-disclosure: Warns when the server echoes a TRACE request, which a stock installation does until `TraceEnable off` is set.
 * apache-httpd-security: Also checks whether TRACE is answered and how long the server waits for a slow client, which a stock installation fails until `Timeout 10` and `TraceEnable off` are set.
