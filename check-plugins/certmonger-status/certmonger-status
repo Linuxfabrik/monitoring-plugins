@@ -25,7 +25,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026121302'
+__version__ = '2026121801'
 
 DESCRIPTION = """Checks the certificates that certmonger tracks and renews on this host, for
 example those issued by a FreeIPA CA. Alerts when a certificate is about to expire, when
@@ -430,8 +430,12 @@ def main():
     # every request was filtered out, so there is nothing to report on
     if not table_data:
         lib.base.oao(
-            f'{len(requests)} {lib.txt.pluralize("request", len(requests))} tracked by'
-            ' certmonger, filtered out by `--match` or `--ignore`.',
+            lib.txt.filtered_out(
+                f'{len(requests)} {lib.txt.pluralize("request", len(requests))}'
+                ' tracked by certmonger',
+                [request['id'] for request in requests],
+                [('--match', args.MATCH), ('--ignore', args.IGNORE)],
+            ),
             lib.base.str2state(args.NO_MATCH_SEVERITY),
             always_ok=args.ALWAYS_OK,
         )

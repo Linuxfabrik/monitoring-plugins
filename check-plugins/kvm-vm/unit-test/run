@@ -165,7 +165,12 @@ TESTS = [
         'test': 'stdout/crashed-domain,,0',
         'params': '--match=mailstore01 --ignore=mailstore01',
         'assert-retc': STATE_OK,
-        'assert-not-in': ['mailstore01'],
+        # the name is in the summary of what the filters dropped, not in the table
+        'assert-in': [
+            'Nothing checked. 2 virtual machines (mailstore01, nextcloud01), '
+            'filtered out by `--match` or `--ignore`.'
+        ],
+        'assert-not-in': ['mailstore01 !'],
     },
     {
         # Filtering every machine away is a different situation from a host that
@@ -174,7 +179,10 @@ TESTS = [
         'test': 'stdout/eleven-domains-one-running,,0',
         'params': '--ignore=.',
         'assert-retc': STATE_OK,
-        'assert-in': ['Nothing checked.', '11 virtual machines are filtered out'],
+        'assert-in': [
+            'Nothing checked. 11 virtual machines (debian13, fedora43, fwbuilder, ...), '
+            'filtered out by `--ignore`.'
+        ],
     },
     {
         'id': 'warn-everything-filtered-out',

@@ -21,7 +21,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026101603'
+__version__ = '2026121801'
 
 DESCRIPTION = """Reports which of the CPU vulnerabilities the kernel knows about are left
 without a mitigation on this host. The kernel publishes its own verdict per vulnerability,
@@ -475,9 +475,11 @@ def main():
         state = lib.base.get_worst(state, lib.base.str2state(args.UNKNOWN_SEVERITY))
     elif not table_data:
         count = len(reports)
-        msg = (
-            f'{count} CPU {lib.txt.pluralize("vulnerabilit", count, "y,ies")} '
-            f'published by the kernel, filtered out by --match or --ignore.'
+        msg = lib.txt.filtered_out(
+            f'{count} CPU {lib.txt.pluralize("vulnerabilit", count, "y,ies")}'
+            ' published by the kernel',
+            list(reports),
+            [('--match', args.MATCH), ('--ignore', args.IGNORE)],
         )
         state = lib.base.get_worst(state, lib.base.str2state(args.NO_MATCH_SEVERITY))
     else:

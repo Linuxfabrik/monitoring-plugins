@@ -22,7 +22,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026121801'
+__version__ = '2026121802'
 
 DESCRIPTION = """Checks the programs that Supervisor runs on this host, for example the queue workers
 of a web application. Alerts when a program could not be started, keeps exiting right
@@ -292,9 +292,10 @@ def main():
     if not programs:
         msg = 'Supervisor runs no programs.'
     elif not checked:
-        msg = (
-            f'Nothing checked. All {ignored} {lib.txt.pluralize("program", ignored)}'
-            ' filtered out by `--ignore`.'
+        msg = 'Nothing checked. ' + lib.txt.filtered_out(
+            f'{ignored} {lib.txt.pluralize("program", ignored)}',
+            [program['name'] for program in programs],
+            [('--ignore', args.IGNORE)],
         )
     elif problems:
         names = ', '.join(

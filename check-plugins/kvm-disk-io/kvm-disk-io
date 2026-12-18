@@ -26,7 +26,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026082505'
+__version__ = '2026121801'
 
 DESCRIPTION = """Reports how much a libvirt host's virtual machines read and write, and how long
 their storage takes to answer. Warns when a disk sustains a large share of the most
@@ -675,8 +675,12 @@ def main():
     # nothing left to report on
     if not table_data and not waiting:
         lib.base.oao(
-            f'Nothing checked. {len(disks)} disks are filtered out by `--match` or '
-            f'`--ignore`.',
+            'Nothing checked. '
+            + lib.txt.filtered_out(
+                f'{len(disks)} disks',
+                list(disks),
+                [('--match', args.MATCH), ('--ignore', args.IGNORE)],
+            ),
             lib.base.str2state(args.NO_MATCH_SEVERITY),
             always_ok=args.ALWAYS_OK,
         )

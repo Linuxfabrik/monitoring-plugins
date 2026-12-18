@@ -26,7 +26,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026082802'
+__version__ = '2026121801'
 
 DESCRIPTION = """Lists the OpenStack Nova compute instances (virtual servers) of a project and
 reports the status of every one of them. Alerts when an instance sits in a status that needs
@@ -675,8 +675,12 @@ def main():
     if compiled_match or compiled_ignore:
         if not sum(status_count.values()):
             lib.base.oao(
-                f'{len(servers)} {lib.txt.pluralize("instance", len(servers))} in this '
-                f'project, all filtered out by `--match` or `--ignore`.',
+                lib.txt.filtered_out(
+                    f'{len(servers)} {lib.txt.pluralize("instance", len(servers))}'
+                    ' in this project',
+                    [item.get('name') or item.get('id', '') for item in servers],
+                    [('--match', args.MATCH), ('--ignore', args.IGNORE)],
+                ),
                 lib.base.str2state(args.NO_MATCH_SEVERITY),
                 always_ok=args.ALWAYS_OK,
             )

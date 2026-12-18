@@ -24,7 +24,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026082506'
+__version__ = '2026121801'
 
 DESCRIPTION = """Reports how much CPU each virtual machine of a libvirt host consumes, and how
 much CPU its guests ask for but do not get because the host is busy elsewhere. Alerts if a
@@ -661,8 +661,12 @@ def main():
     # through the same answer up in "fetch data", before a state file was touched.
     if not table_data and not waiting:
         lib.base.oao(
-            f'Nothing checked. {len(domstats)} running virtual machines are '
-            f'filtered out by `--match` or `--ignore`.',
+            'Nothing checked. '
+            + lib.txt.filtered_out(
+                f'{len(domstats)} running virtual machines',
+                list(domstats),
+                [('--match', args.MATCH), ('--ignore', args.IGNORE)],
+            ),
             lib.base.str2state(args.NO_MATCH_SEVERITY),
             always_ok=args.ALWAYS_OK,
         )

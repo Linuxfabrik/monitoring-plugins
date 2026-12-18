@@ -29,7 +29,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026120101'
+__version__ = '2026121801'
 
 DESCRIPTION = """Checks that every mounted NFS filesystem still answers, by asking each one for its
 filesystem statistics and giving it a deadline.
@@ -645,9 +645,10 @@ def main():
         msg = 'Everything is ok. This host has no NFS mounts.'
     elif not table_data:
         count = len(mounts)
-        msg = (
-            f'{count} NFS {lib.txt.pluralize("mount", count)}, '
-            f'filtered out by --match or --ignore.'
+        msg = lib.txt.filtered_out(
+            f'{count} NFS {lib.txt.pluralize("mount", count)} on this host',
+            [item['mount_point'] for item in mounts],
+            [('--match', args.MATCH), ('--ignore', args.IGNORE)],
         )
         state = lib.base.str2state(args.NO_MATCH_SEVERITY)
     elif problems:

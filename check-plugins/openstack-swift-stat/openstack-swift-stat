@@ -25,7 +25,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026083001'
+__version__ = '2026121801'
 
 DESCRIPTION = """Checks OpenStack Swift object storage account statistics, including total container
 count, object count, and bytes used. Alerts when the free space left in a container with a quota
@@ -502,8 +502,13 @@ def main():
     if (compiled_match or compiled_ignore) and not checked:
         total = int(account.get('x-account-container-count') or len(containers))
         lib.base.oao(
-            f'{total} {lib.txt.pluralize("container", total)} in '
-            f'this account, all filtered out by `--match` or `--ignore`.',
+            # The containers the filters dropped were never read, so there are no
+            # names to print.
+            lib.txt.filtered_out(
+                f'{total} {lib.txt.pluralize("container", total)} in this account',
+                [],
+                [('--match', args.MATCH), ('--ignore', args.IGNORE)],
+            ),
             lib.base.str2state(args.NO_MATCH_SEVERITY),
             always_ok=args.ALWAYS_OK,
         )

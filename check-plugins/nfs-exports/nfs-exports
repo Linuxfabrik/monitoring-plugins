@@ -23,7 +23,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026112402'
+__version__ = '2026121801'
 
 DESCRIPTION = """Checks that an NFS server really exports what it is configured to export, and that
 every path it exports is there.
@@ -751,9 +751,10 @@ def main():
         )
     elif not table_data:
         count = len(set(configured) | set(served))
-        msg = (
-            f'{count} NFS {lib.txt.pluralize("export", count)}, '
-            f'filtered out by --match or --ignore.'
+        msg = lib.txt.filtered_out(
+            f'{count} NFS {lib.txt.pluralize("export", count)} on this host',
+            set(configured) | set(served),
+            [('--match', args.MATCH), ('--ignore', args.IGNORE)],
         )
         state = lib.base.str2state(args.NO_MATCH_SEVERITY)
     elif problems:

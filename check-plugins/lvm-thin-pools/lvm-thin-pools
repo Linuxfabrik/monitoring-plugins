@@ -23,7 +23,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026082701'
+__version__ = '2026121801'
 
 DESCRIPTION = """Monitors the LVM thin pools on this host. A thin pool hands out more
 space than it has, so the volumes living in it keep working only for as long as the
@@ -438,9 +438,10 @@ def main():
         msg = 'No LVM thin pool on this host.'
     elif not checked:
         count = len(pools)
-        msg = (
-            f'{count} LVM thin {lib.txt.pluralize("pool", count, ",s")} on this host, '
-            f'filtered out by --match or --ignore.'
+        msg = lib.txt.filtered_out(
+            f'{count} LVM thin {lib.txt.pluralize("pool", count, ",s")} on this host',
+            [item.get('lv_full_name') or item.get('lv_name') or '?' for item in pools],
+            [('--match', args.MATCH), ('--ignore', args.IGNORE)],
         )
         state = lib.base.get_worst(state, lib.base.str2state(args.NO_MATCH_SEVERITY))
     elif headline:

@@ -26,7 +26,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026082901'
+__version__ = '2026121801'
 
 DESCRIPTION = """Reports what a libvirt host's virtual machines send and receive over each of their
 network interfaces, together with the frames those interfaces lost. Warns when an
@@ -719,8 +719,12 @@ def main():
     # nothing left to report on
     if not table_data and not waiting:
         lib.base.oao(
-            f'Nothing checked. {len(interfaces)} network interfaces are filtered out '
-            f'by `--match` or `--ignore`.',
+            'Nothing checked. '
+            + lib.txt.filtered_out(
+                f'{len(interfaces)} network interfaces',
+                list(interfaces),
+                [('--match', args.MATCH), ('--ignore', args.IGNORE)],
+            ),
             lib.base.str2state(args.NO_MATCH_SEVERITY),
             always_ok=args.ALWAYS_OK,
         )

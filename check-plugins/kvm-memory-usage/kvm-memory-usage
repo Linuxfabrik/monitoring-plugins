@@ -24,7 +24,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026082403'
+__version__ = '2026121801'
 
 DESCRIPTION = """Reports how much memory each virtual machine of a libvirt host has been given, how
 much of it the guest operating system actually needs, and how much of the host's memory
@@ -395,8 +395,12 @@ def main():
     # nothing left to report on
     if not table_data:
         lib.base.oao(
-            f'Nothing checked. {len(domstats)} running virtual machines are '
-            f'filtered out by `--match` or `--ignore`.',
+            'Nothing checked. '
+            + lib.txt.filtered_out(
+                f'{len(domstats)} running virtual machines',
+                list(domstats),
+                [('--match', args.MATCH), ('--ignore', args.IGNORE)],
+            ),
             lib.base.str2state(args.NO_MATCH_SEVERITY),
             always_ok=args.ALWAYS_OK,
         )

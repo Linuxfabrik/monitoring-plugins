@@ -24,7 +24,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026112501'
+__version__ = '2026121801'
 
 DESCRIPTION = """Reports what the storage pools of a libvirt host actually hold: how much space
 their volumes have been promised, how much of it they occupy today, and how far the
@@ -442,8 +442,12 @@ def main():
     # nothing left to report on
     if not table_data:
         lib.base.oao(
-            f'Nothing checked. {len(pools)} running storage pools are filtered out '
-            f'by `--match` or `--ignore`.',
+            'Nothing checked. '
+            + lib.txt.filtered_out(
+                f'{len(pools)} running storage pools',
+                list(pools),
+                [('--match', args.MATCH), ('--ignore', args.IGNORE)],
+            ),
             lib.base.str2state(args.NO_MATCH_SEVERITY),
             always_ok=args.ALWAYS_OK,
         )

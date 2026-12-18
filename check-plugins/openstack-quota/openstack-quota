@@ -24,7 +24,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026082501'
+__version__ = '2026121801'
 
 DESCRIPTION = """Reports how full the quotas of an OpenStack project are, for compute, block
 storage and network alike. Alerts when the share of a quota that is in use reaches the
@@ -501,8 +501,12 @@ def main():
     # every quota was filtered out, so there is nothing to report on
     if (compiled_match or compiled_ignore) and not checked:
         lib.base.oao(
-            f'{len(quotas)} {lib.txt.pluralize("quota", len(quotas))} in this project, '
-            f'all filtered out by `--match` or `--ignore`.',
+            lib.txt.filtered_out(
+                f'{len(quotas)} {lib.txt.pluralize("quota", len(quotas))}'
+                ' in this project',
+                [quota['name'] for quota in quotas],
+                [('--match', args.MATCH), ('--ignore', args.IGNORE)],
+            ),
             lib.base.str2state(args.NO_MATCH_SEVERITY),
             always_ok=args.ALWAYS_OK,
         )
