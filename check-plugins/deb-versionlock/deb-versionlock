@@ -24,7 +24,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026082901'
+__version__ = '2026121801'
 
 DESCRIPTION = """Reports the packages that APT holds back at their installed version.
 A hold set to work around a broken update and then forgotten keeps a host on an
@@ -563,6 +563,28 @@ def count_entries(rows):
     return ' and '.join(counted)
 
 
+def describe_dropped(entries, args):
+    """Say which entries the filters dropped, and which filter it was.
+
+    The line has to answer two questions without a second run: that the entries are
+    on the host rather than in the check, and which ones they are. Three names are
+    enough to recognise the usual suspects, the rest is counted by count_entries().
+    """
+    names = sorted({lib.txt.shorten(row['package'], 40) for row in entries})
+    shown = ', '.join(names[:3])
+    if len(names) > 3:
+        shown += ', ...'
+    filters = ' or '.join(
+        name
+        for name, value in (('--match', args.MATCH), ('--ignore', args.IGNORE))
+        if value
+    )
+    return (
+        f'{count_entries(entries)} on this host ({shown}),'
+        f' filtered out by {filters or "--match or --ignore"}.'
+    )
+
+
 def main():
     """The main function. This is where the magic happens."""
 
@@ -647,7 +669,7 @@ def main():
         # not an unchecked host, so the line says what it carries and why none of it is
         # listed, rather than leaving the impression of a check that never ran.
         nothing_matched = True
-        msg = f'{count_entries(entries)} in place, filtered out by --match or --ignore.'
+        msg = describe_dropped(entries, args)
         state = lib.base.str2state(args.NO_MATCH_SEVERITY)
     else:
         msg = f'{count_entries(table_data)} in place.'
