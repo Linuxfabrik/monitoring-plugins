@@ -1,0 +1,349 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8; py-indent-offset: 4 -*-
+#
+# Author:  Linuxfabrik GmbH, Zurich, Switzerland
+# Contact: info (at) linuxfabrik (dot) ch
+#          https://www.linuxfabrik.ch/
+# License: The Unlicense, see LICENSE file.
+
+# https://github.com/Linuxfabrik/monitoring-plugins/blob/main/CONTRIBUTING.md
+
+"""See the check's README for more details."""
+
+import argparse
+import re
+import sys
+
+import lib.args
+import lib.base
+import lib.lftest
+import lib.shell
+import lib.txt
+from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
+
+__author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
+__version__ = '2026121801'
+
+DESCRIPTION = """Checks the programs that Supervisor runs on this host, for example the queue workers
+of a web application. Alerts when a program could not be started, keeps exiting right
+after its start, has exited without being restarted or was stopped by hand, and when
+supervisord itself does not answer. Programs can be excluded by name using regular
+expressions. Requires root or sudo."""
+
+DEFAULT_TIMEOUT = 8
+
+# What supervisorctl prints for a program that has `autostart=false` and was never
+# started (_interpretProcessInfo() in supervisor/rpcinterface.py).
+NOT_STARTED = 'Not started'
+
+# Shown when the tool is missing, which is worth a WARN instead of an UNKNOWN: the
+# check was deployed to this host because Supervisor is expected here.
+NO_BINARY_HELP = (
+    'Install Supervisor, or stop running this check on this host. See '
+    'https://linuxfabrik.github.io/monitoring-plugins/check-plugins/supervisor-status/'
+)
+
+# One line per program: `<group>:<name>` or `<name>`, the state, a description that
+# may be empty (_show_statuses() in supervisor/supervisorctl.py). A name never
+# holds a space, `:` or `/` (process_or_group_name() in supervisor/datatypes.py).
+# Read in the source of Supervisor 4.2.5, where states.py and supervisorctl.py are
+# the same as in 4.4.0.dev0, and verified against 4.2.5 on Rocky 9 and Rocky 10.
+RE_STATUS = re.compile(
+    r'^(?P<name>\S+)\s+'
+    r'(?P<state>BACKOFF|EXITED|FATAL|RUNNING|STARTING|STOPPED|STOPPING|UNKNOWN)'
+    r'(?:\s+(?P<description>.*))?$'
+)
+
+# Every state Supervisor knows (ProcessStates in supervisor/states.py), with the
+# state of the check and, for the ones that alert, what it means for the admin.
+# * BACKOFF: exited before `startsecs` were over, Supervisor retries.
+# * EXITED: ended on its own and is not restarted (`autorestart=false`, or
+#   `unexpected` with an expected exit code). Fine for a one-shot program, which
+#   then belongs on `--ignore`; fatal for a worker. A program that is restarted
+#   is EXITED too until supervisord's next pass respawns it (transition() in
+#   supervisor/process.py), so a check run can catch it there for a moment.
+# * FATAL: Supervisor gave up after `startretries` attempts.
+# * RUNNING, STARTING, STOPPING: running, or on the way from or to it.
+# * STOPPED: stopped with `supervisorctl stop`. A program that was never started
+#   because of `autostart=false` is STOPPED too, but configured that way, so it is
+#   OK (see NOT_STARTED).
+# * UNKNOWN: Supervisor lost track of the program, which its documentation calls
+#   a programming error in Supervisor.
+STATES = {
+    'BACKOFF': (STATE_WARN, 'keeps exiting right after its start'),
+    'EXITED': (STATE_WARN, 'has exited and is not restarted'),
+    'FATAL': (STATE_WARN, 'could not be started'),
+    'RUNNING': (STATE_OK, ''),
+    'STARTING': (STATE_OK, ''),
+    'STOPPED': (STATE_WARN, 'was stopped by hand'),
+    'STOPPING': (STATE_OK, ''),
+    'UNKNOWN': (STATE_WARN, 'is in a state Supervisor cannot tell'),
+}
+
+# supervisorctl looks for `supervisord.conf` in its working directory before it
+# looks in `/etc` (searchpaths in supervisor/options.py), and that file names the
+# socket it talks to. Running as root from a directory the monitoring user controls
+# would let that user point root at a socket of their own, so the command always
+# runs from `/`. Verified against Supervisor 4.2.5 on Rocky 9.
+SUPERVISORCTL_COMMAND = ['supervisorctl', 'status']
+SUPERVISORCTL_CWD = '/'
+
+
+def parse_args():
+    """Parse command line arguments using argparse."""
+    parser = argparse.ArgumentParser(
+        description=DESCRIPTION,
+        epilog=lib.args.epilog(__file__),
+        formatter_class=lib.args.HelpFormatter,
+    )
+
+    parser.add_argument(
+        '-V',
+        '--version',
+        action='version',
+        version=f'%(prog)s: v{__version__} by {__author__}',
+    )
+
+    parser.add_argument(
+        '--always-ok',
+        help=lib.args.help('--always-ok'),
+        dest='ALWAYS_OK',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
+        '--ignore',
+        help='Ignore programs by their name as `supervisorctl status` prints it, '
+        '`group:name` for a program in a group. Case-sensitive. '
+        + lib.args.help('--ignore-regex'),
+        action='append',
+        default=None,
+        dest='IGNORE',
+    )
+
+    parser.add_argument(
+        '--test',
+        help=lib.args.help('--test'),
+        dest='TEST',
+        type=lib.args.csv,
+    )
+
+    parser.add_argument(
+        '--timeout',
+        help=lib.args.help('--timeout') + ' Default: %(default)s (seconds)',
+        dest='TIMEOUT',
+        type=int,
+        default=DEFAULT_TIMEOUT,
+    )
+
+    args, _ = parser.parse_known_args()
+    return args
+
+
+def get_status(args):
+    """Run `supervisorctl status` and return what it printed.
+
+    Ends the check itself where the command could not run or supervisord did not
+    answer. The exit code is not looked at: supervisorctl returns 3 as soon as one
+    program is not running, and the lines say which one.
+    """
+    if args.TEST is not None:
+        stdout, _, _ = lib.lftest.test(args.TEST)
+        return stdout
+
+    success, result = lib.shell.shell_exec(
+        SUPERVISORCTL_COMMAND,
+        cwd=SUPERVISORCTL_CWD,
+        timeout=args.TIMEOUT,
+    )
+    if not success:
+        # a missing binary is not an error of the command but a failure to start
+        # it, and that is the case worth naming
+        if 'No such file or directory' in result:
+            lib.base.oao(
+                'The supervisorctl command is not installed on this host.'
+                f'\n{NO_BINARY_HELP}',
+                STATE_WARN,
+                always_ok=args.ALWAYS_OK,
+            )
+        if result.startswith('Timeout after'):
+            lib.base.oao(
+                f'Timeout after {args.TIMEOUT}s while asking supervisord for its'
+                ' programs. Check `sudo supervisorctl status`.',
+                STATE_WARN,
+                always_ok=args.ALWAYS_OK,
+            )
+        lib.base.cu(result)
+    stdout, stderr, _ = result
+    # supervisorctl reports its own errors on stdout
+    return stdout if stdout.strip() else stderr
+
+
+def parse_status(stdout):
+    """Turn the output of `supervisorctl status` into a list of dicts.
+
+    Returns (True, programs), or (False, line) with the first line that is not the
+    status of a program, which is how supervisorctl reports that it could not ask.
+    """
+    programs = []
+    for line in stdout.splitlines():
+        line = line.rstrip()
+        if not line:
+            continue
+        match = RE_STATUS.match(line)
+        if not match:
+            return (False, line)
+        programs.append(
+            {
+                'description': (match.group('description') or '').strip(),
+                'name': match.group('name'),
+                'state': match.group('state'),
+            }
+        )
+    return (True, programs)
+
+
+def main():
+    """The main function. This is where the magic happens."""
+
+    # parse the command line
+    try:
+        args = parse_args()
+    except SystemExit:
+        sys.exit(STATE_UNKNOWN)
+
+    # set default values for append parameters that were not specified
+    if args.IGNORE is None:
+        args.IGNORE = []
+
+    # fetch data
+    stdout = get_status(args)
+    success, programs = parse_status(stdout)
+    if not success:
+        error = lib.txt.shorten(' '.join(programs.split()), 200)
+        # What supervisorctl prints instead of a status, all on stdout (upcheck()
+        # and onecmd() in supervisor/supervisorctl.py):
+        # * "<serverurl> no such file" without a socket and "<serverurl> refused
+        #   connection" with a socket nobody listens on: supervisord is down.
+        # * "error: <class 'PermissionError'>, [Errno 13] Permission denied: ..."
+        #   for a socket the caller may not open, like any other exception.
+        # * "Sorry, ..." for a server with another API version or without the
+        #   supervisor RPC namespace, and "Server requires authentication" for an
+        #   HTTP server URL with wrong credentials: the configuration is broken,
+        #   which is UNKNOWN like every other line that is not a status.
+        if error.endswith(('no such file', 'refused connection')):
+            lib.base.oao(
+                f'supervisord does not answer: {error}. Is its service running?',
+                STATE_WARN,
+                always_ok=args.ALWAYS_OK,
+            )
+        if 'Permission denied' in error:
+            lib.base.cu(
+                'supervisord only answers root. Run this check with sudo, see '
+                'https://linuxfabrik.github.io/monitoring-plugins/check-plugins/supervisor-status/'
+            )
+        lib.base.cu(f'supervisorctl did not return the status of the programs: {error}')
+
+    # init some vars
+    state = STATE_OK
+    perfdata = ''
+    table_data = []
+    problems = []
+    counts = dict.fromkeys(STATES, 0)
+    compiled_ignore = [
+        lib.base.coe(item) for item in lib.txt.compile_regex(args.IGNORE, '--ignore')
+    ]
+
+    # analyze data
+    ignored = 0
+    for program in programs:
+        if any(item.search(program['name']) for item in compiled_ignore):
+            ignored += 1
+            continue
+        counts[program['state']] += 1
+        program_state, meaning = STATES[program['state']]
+        if program['state'] == 'STOPPED' and program['description'] == NOT_STARTED:
+            program_state = STATE_OK
+        state = lib.base.get_worst(state, program_state)
+        if program_state != STATE_OK:
+            problems.append((program, meaning))
+        elif args.BRIEF:
+            continue
+        table_data.append(
+            {
+                'description': program['description'],
+                'name': program['name'],
+                'state': program['state']
+                + lib.base.state2str(program_state, prefix=' '),
+            }
+        )
+
+    # build the message
+    checked = sum(counts.values())
+    if not programs:
+        msg = 'Supervisor runs no programs.'
+    elif not checked:
+        msg = (
+            f'Nothing checked. All {ignored} {lib.txt.pluralize("program", ignored)}'
+            ' filtered out by `--ignore`.'
+        )
+    elif problems:
+        names = ', '.join(
+            f'{program["name"]} {program["state"]}' for program, _ in problems[:2]
+        )
+        if len(problems) > 2:
+            names += ', ...'
+        msg = (
+            f'{len(problems)} of {checked} {lib.txt.pluralize("program", checked)}'
+            f' in trouble: {names}'
+        )
+    else:
+        msg = f'Everything is ok. {checked} {lib.txt.pluralize("program", checked)}'
+        msg += f', {counts["RUNNING"]} running.'
+    if checked and ignored:
+        msg += f' ({ignored} ignored)'
+
+    if table_data:
+        msg += '\n\n' + lib.base.get_table(
+            table_data,
+            ['name', 'state', 'description'],
+            header=['Program', 'State', 'Details'],
+        )
+
+    # recommendations: one line per kind of problem, with a command for the first
+    # program of that kind
+    seen = set()
+    hints = ''
+    for program, meaning in problems:
+        if program['state'] in seen:
+            continue
+        seen.add(program['state'])
+        if program['state'] == 'STOPPED':
+            command = f'sudo supervisorctl start {program["name"]}'
+        else:
+            command = f'sudo supervisorctl tail {program["name"]} stderr'
+        hints += f'\n* {program["state"]}: the program {meaning}. See `{command}`'
+    if hints:
+        msg += ('\n' if table_data else '\n\n') + hints.lstrip('\n')
+
+    for name in sorted(STATES):
+        perfdata += lib.base.get_perfdata(name.lower(), counts[name], uom=None, _min=0)
+
+    # over and out
+    lib.base.oao(msg, state, perfdata, always_ok=args.ALWAYS_OK)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception:
+        lib.base.cu()

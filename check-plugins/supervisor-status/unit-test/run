@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8; py-indent-offset: 4 -*-
+#
+# Author:  Linuxfabrik GmbH, Zurich, Switzerland
+# Contact: info (at) linuxfabrik (dot) ch
+#          https://www.linuxfabrik.ch/
+# License: The Unlicense, see LICENSE file.
+
+# https://github.com/Linuxfabrik/monitoring-plugins/blob/main/CONTRIBUTING.md
+
+import sys
+
+sys.path.insert(0, '..')
+
+import unittest
+
+import lib.lftest
+from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
+
+# A fixture is what `supervisorctl status` printed. They were recorded on 2026-12-18
+# from Supervisor 4.2.5 (EPEL) in a Rocky 9 container, with programs built to end up
+# in each state. Two things could not be recorded: the state UNKNOWN, which cannot
+# be produced on purpose and has no fixture, and `not-a-status`, which is the
+# message of upcheck() in supervisor/supervisorctl.py for a server without the
+# supervisor RPC namespace, taken from the source.
+TESTS = [
+    {
+        'id': 'ok-all-programs-running',
+        'test': 'stdout/four-programs-running,,0',
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            'Everything is ok. 4 programs, 4 running.\n',
+            'app-queue:app-queue_01 ! RUNNING ! pid 85, uptime 0:00:04',
+            "'running'=4;;;0",
+            "'fatal'=0;;;0",
+        ],
+        'assert-not-in': ['[WARNING]', '[CRITICAL]', 'supervisorctl tail'],
+    },
+    {
+        'id': 'ok-brief-hides-the-table-when-all-is-fine',
+        'test': 'stdout/four-programs-running,,0',
+        'params': '--brief',
+        'assert-retc': STATE_OK,
+        'assert-in': ['Everything is ok. 4 programs, 4 running.|', "'running'=4;;;0"],
+        'assert-not-in': ['Program', 'app-horizon'],
+    },
+    {
+        'id': 'ok-stopping-is-transient',
+        'test': 'stdout/two-programs-one-stopping,,0',
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            'Everything is ok. 2 programs, 1 running.',
+            "'stopping'=1;;;0",
+        ],
+        'assert-not-in': ['[WARNING]'],
+    },
+    {
+        'id': 'ok-no-programs-configured',
+        'test': 'stdout/no-programs,,0',
+        'assert-retc': STATE_OK,
+        'assert-in': ['Supervisor runs no programs.|', "'running'=0;;;0"],
+    },
+    {
+        'id': 'warn-exited-program-is-not-restarted',
+        'test': 'stdout/four-programs-running-one-exited,,3',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            '1 of 5 programs in trouble: migrate EXITED\n',
+            'migrate                ! EXITED [WARNING] ! Dec 18 07:52 PM',
+            '* EXITED: the program has exited and is not restarted. '
+            'See `sudo supervisorctl tail migrate stderr`',
+            "'exited'=1;;;0",
+        ],
+    },
+    {
+        'id': 'ok-exited-one-shot-program-ignored',
+        'test': 'stdout/four-programs-running-one-exited,,3',
+        'params': '--ignore=^migrate$',
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            'Everything is ok. 4 programs, 4 running. (1 ignored)',
+            "'exited'=0;;;0",
+        ],
+        'assert-not-in': ['migrate ', '[WARNING]'],
+    },
+    {
+        'id': 'ok-ignore-matches-a-whole-group',
+        'test': 'stdout/four-programs-running-one-exited,,3',
+        'params': '--ignore=^app-queue: --ignore=migrate',
+        'assert-retc': STATE_OK,
+        'assert-in': ['Everything is ok. 2 programs, 2 running. (3 ignored)'],
+        'assert-not-in': ['app-queue_00'],
+    },
+    {
+        'id': 'ok-everything-ignored',
+        'test': 'stdout/four-programs-running-one-exited,,3',
+        'params': '--ignore=.',
+        'assert-retc': STATE_OK,
+        'assert-in': ['Nothing checked. All 5 programs filtered out by `--ignore`.'],
+        'assert-not-in': ['Program'],
+    },
+    {
+        # FATAL, EXITED and a program stopped by hand alert; STARTING and a program
+        # that was never started because of `autostart=false` do not
+        'id': 'warn-mixed-states',
+        'test': 'stdout/nine-programs-mixed-states,,3',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            '4 of 9 programs in trouble: crashing FATAL, missing-binary FATAL, ...\n',
+            'crashing                                           ! FATAL [WARNING]   '
+            '! Exited too quickly (process log may have details)',
+            'missing-binary                                     ! FATAL [WARNING]   '
+            "! can't find command '/usr/bin/does-not-exist'",
+            'manual                                             ! STOPPED           '
+            '! Not started',
+            'worker                                             ! STOPPED [WARNING] '
+            '! Dec 18 07:50 PM',
+            'slow-start                                         ! STARTING          !',
+            '* FATAL: the program could not be started. '
+            'See `sudo supervisorctl tail crashing stderr`',
+            '* STOPPED: the program was stopped by hand. '
+            'See `sudo supervisorctl start worker`',
+            "'fatal'=2;;;0",
+            "'running'=3;;;0",
+            "'starting'=1;;;0",
+            "'stopped'=2;;;0",
+        ],
+    },
+    {
+        'id': 'warn-brief-shows-only-the-programs-in-trouble',
+        'test': 'stdout/nine-programs-mixed-states,,3',
+        'params': '--brief',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            '4 of 9 programs in trouble',
+            'crashing       ! FATAL [WARNING]',
+            "'running'=3;;;0",
+        ],
+        'assert-not-in': ['pool:pool_00', 'slow-start', 'manual'],
+    },
+    {
+        'id': 'warn-backoff-right-after-start',
+        'test': 'stdout/nine-programs-starting-and-backoff,,3',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            '3 of 9 programs in trouble: crashing BACKOFF, missing-binary BACKOFF, '
+            '...\n',
+            '* BACKOFF: the program keeps exiting right after its start. '
+            'See `sudo supervisorctl tail crashing stderr`',
+            "'backoff'=2;;;0",
+            "'starting'=5;;;0",
+        ],
+    },
+    {
+        'id': 'ok-always-ok-keeps-the-findings',
+        'test': 'stdout/nine-programs-mixed-states,,3',
+        'params': '--always-ok',
+        'assert-retc': STATE_OK,
+        'assert-in': ['4 of 9 programs in trouble', 'FATAL [WARNING]'],
+    },
+    {
+        'id': 'warn-supervisord-socket-missing',
+        'test': 'stdout/socket-missing,,4',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            'supervisord does not answer: '
+            'unix:///run/supervisor/supervisor.sock no such file. '
+            'Is its service running?',
+        ],
+    },
+    {
+        'id': 'warn-supervisord-socket-refuses-connection',
+        'test': 'stdout/socket-refuses-connection,,4',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            'supervisord does not answer: '
+            'unix:///run/supervisor/supervisor.sock refused connection.',
+        ],
+    },
+    {
+        'id': 'unknown-run-without-root',
+        'test': 'stdout/permission-denied,,1',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['supervisord only answers root. Run this check with sudo'],
+    },
+    {
+        'id': 'unknown-output-is-not-a-status',
+        'test': 'stdout/not-a-status,,0',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': [
+            'supervisorctl did not return the status of the programs: '
+            'Sorry, supervisord responded but did not recognize',
+        ],
+    },
+    {
+        'id': 'unknown-invalid-ignore-regex',
+        'test': 'stdout/four-programs-running,,0',
+        'params': '--ignore=[',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['--ignore'],
+    },
+]
+
+
+class TestCheck(unittest.TestCase):
+    check = '../supervisor-status'
+
+
+lib.lftest.attach_tests(TestCheck, TESTS)
+
+
+if __name__ == '__main__':
+    unittest.main()

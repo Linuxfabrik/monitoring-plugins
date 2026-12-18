@@ -1,0 +1,207 @@
+{
+    "Command": {
+        "cmd-check-supervisor-status": {
+            "arguments": {
+                "--always-ok": {
+                    "set_if": "$supervisor_status_always_ok$"
+                },
+                "--brief": {
+                    "set_if": "$supervisor_status_brief$"
+                },
+                "--ignore": {
+                    "value": "$supervisor_status_ignore$",
+                    "repeat_key": true
+                },
+                "--timeout": {
+                    "value": "$supervisor_status_timeout$"
+                }
+            },
+            "command": "/usr/lib64/nagios/plugins/supervisor-status",
+            "disabled": false,
+            "fields": [
+                {
+                    "datafield_id": 1,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 2,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 3,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 4,
+                    "is_required": "n",
+                    "var_filter": null
+                }
+            ],
+            "imports": [],
+            "is_string": null,
+            "methods_execute": "PluginCheck",
+            "object_name": "cmd-check-supervisor-status",
+            "object_type": "object",
+            "timeout": "10",
+            "vars": {},
+            "zone": null,
+            "uuid": "2d2bf366-6ad2-46ae-88a3-9883ba11eda0"
+        },
+        "cmd-check-supervisor-status-sudo": {
+            "arguments": {},
+            "command": "/usr/bin/sudo /usr/lib64/nagios/plugins/supervisor-status",
+            "disabled": false,
+            "fields": [],
+            "imports": [
+                "cmd-check-supervisor-status"
+            ],
+            "is_string": null,
+            "methods_execute": null,
+            "object_name": "cmd-check-supervisor-status-sudo",
+            "object_type": "object",
+            "timeout": null,
+            "vars": {},
+            "zone": null,
+            "uuid": "6b71e89d-d2e9-4a5f-8836-e17b190d3fbd"
+        }
+    },
+    "ServiceTemplate": {
+        "tpl-service-supervisor-status": {
+            "action_url": null,
+            "apply_for": null,
+            "assign_filter": null,
+            "check_command": "cmd-check-supervisor-status",
+            "check_interval": 60,
+            "check_period": null,
+            "check_timeout": null,
+            "command_endpoint": null,
+            "disabled": false,
+            "display_name": null,
+            "enable_active_checks": null,
+            "enable_event_handler": null,
+            "enable_flapping": null,
+            "enable_notifications": true,
+            "enable_passive_checks": null,
+            "enable_perfdata": true,
+            "event_command": null,
+            "fields": [],
+            "flapping_threshold_high": null,
+            "flapping_threshold_low": null,
+            "groups": [],
+            "host": null,
+            "icon_image": "supervisor-status.svg",
+            "icon_image_alt": null,
+            "imports": [
+                "tpl-service-generic"
+            ],
+            "max_check_attempts": 5,
+            "notes": "Checks the programs that Supervisor runs on this host, for example the queue workers of a web application. Alerts when a program could not be started, keeps exiting right after its start, has exited without being restarted or was stopped by hand, and when supervisord itself does not answer. Programs can be excluded by name using regular expressions. Requires root or sudo.",
+            "notes_url": "https://linuxfabrik.github.io/monitoring-plugins/check-plugins/supervisor-status/",
+            "object_name": "tpl-service-supervisor-status",
+            "object_type": "template",
+            "retry_interval": 15,
+            "service_set": null,
+            "template_choice": null,
+            "use_agent": null,
+            "use_var_overrides": null,
+            "vars": {
+                "criticality": "A",
+                "supervisor_status_always_ok": false,
+                "supervisor_status_brief": false,
+                "supervisor_status_ignore": [],
+                "supervisor_status_timeout": 8
+            },
+            "volatile": null,
+            "zone": null,
+            "uuid": "b36d4bb2-93ed-422a-be71-93bc00b54450"
+        },
+        "tpl-service-supervisor-status-sudo": {
+            "action_url": null,
+            "apply_for": null,
+            "assign_filter": null,
+            "check_command": "cmd-check-supervisor-status-sudo",
+            "check_interval": null,
+            "check_period": null,
+            "check_timeout": null,
+            "command_endpoint": null,
+            "disabled": false,
+            "display_name": null,
+            "enable_active_checks": null,
+            "enable_event_handler": null,
+            "enable_flapping": null,
+            "enable_notifications": true,
+            "enable_passive_checks": null,
+            "enable_perfdata": null,
+            "event_command": null,
+            "fields": [],
+            "flapping_threshold_high": null,
+            "flapping_threshold_low": null,
+            "groups": [],
+            "host": null,
+            "icon_image": null,
+            "icon_image_alt": null,
+            "imports": [
+                "tpl-service-supervisor-status"
+            ],
+            "max_check_attempts": null,
+            "notes": null,
+            "notes_url": null,
+            "object_name": "tpl-service-supervisor-status-sudo",
+            "object_type": "template",
+            "retry_interval": null,
+            "service_set": null,
+            "template_choice": null,
+            "use_agent": null,
+            "use_var_overrides": null,
+            "vars": {},
+            "volatile": null,
+            "zone": null,
+            "uuid": "c7585fd9-7131-462e-940c-8b0d85700b8f"
+        }
+    },
+    "Datafield": {
+        "1": {
+            "varname": "supervisor_status_always_ok",
+            "caption": "Supervisor Status: Always OK?",
+            "description": "Always returns OK.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "35e33c3f-7c07-4f19-bd09-778ff3ade2c7"
+        },
+        "2": {
+            "varname": "supervisor_status_brief",
+            "caption": "Supervisor Status: Brief?",
+            "description": "Hide the rows that are within the thresholds and show only those in a WARN or CRIT state. Perfdata and alerting are unaffected: every item still emits performance data and still drives the overall check state, so this is safe to leave on.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "38ca7281-c7b9-4177-b3dc-694e18932d3b"
+        },
+        "3": {
+            "varname": "supervisor_status_ignore",
+            "caption": "Supervisor Status: Ignore",
+            "description": "Ignore programs by their name as `supervisorctl status` prints it, `group:name` for a program in a group. Case-sensitive. Any item matching this Python regex will be ignored. Can be specified multiple times. Example: `(?i)linuxfabrik` for a case-insensitive match.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeArray",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "8dc7dd99-1ffc-4d92-a5d1-d62edf75af2f"
+        },
+        "4": {
+            "varname": "supervisor_status_timeout",
+            "caption": "Supervisor Status: Timeout",
+            "description": "Network timeout in seconds.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "1b1c0b85-b57e-4a9e-ad34-390425f82c46"
+        }
+    }
+}
