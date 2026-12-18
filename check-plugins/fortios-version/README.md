@@ -61,7 +61,8 @@ options:
                         FortiOS-based Appliance address, optional including
                         port ("192.0.2.1:443").
   --insecure            This option explicitly allows insecure SSL
-                        connections.
+                        connections. Applies to the monitored product only,
+                        the certificate of endoflife.date is always verified.
   --no-perfdata         Suppress the performance data section from the output.
                         The status message and the exit code are unaffected,
                         so alerting keeps working while trending data is

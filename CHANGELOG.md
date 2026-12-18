@@ -7,7 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-**Highlights:** New checks catch failures that otherwise stay silent, such as a broken RPM database, fail2ban bans without effect and crashing Collabora Online documents, and blocky is covered as well. Storage checks also report rebuilding RAID volumes, unmounted NFS exports and lost multipath paths, while the Director basket sorts every service into four priority groups. redis-status and valkey-status stop flagging harmless allocator overhead and only warn when wasted memory matters. Rewrite the Nagios-range thresholds of `kvm-storage-pool` and `kvm-volume` in the disk-usage form.
+**Highlights:** New checks catch failures that otherwise stay silent, such as a broken RPM database, fail2ban bans without effect, crashing Collabora Online documents and certificates that certmonger fails to renew, and blocky is covered as well. Storage checks also report rebuilding RAID volumes, unmounted NFS exports and lost multipath paths, while the Director basket sorts every service into four priority groups. redis-status and valkey-status stop flagging harmless allocator overhead and only warn when wasted memory matters. Rewrite the Nagios-range thresholds of `kvm-storage-pool` and `kvm-volume` in the disk-usage form.
 
 ### Breaking Changes
 
@@ -20,8 +20,10 @@ Monitoring Plugins:
 
 Monitoring Plugins:
 
+* bitwarden-version: Warns when a self-hosted Bitwarden server runs an older version than the latest release.
 * blocky-logfile: Warns when blocky failed to start, uses deprecated options, cannot download a list or gets no answer upstream.
 * blocky-stats: Reports what blocky blocks and fails to resolve, and warns when blocking is off or its lists are stale.
+* certmonger-status: Warns when a certificate tracked by certmonger is about to expire or its renewal fails, for example on FreeIPA clients.
 * collabora-stats: Warns when Collabora Online document processes crash, documents fail to load or memory runs short.
 * fail2ban-logfile: Warns when fail2ban bans without effect: failed ban actions, lost firewall rules, banned clients that get through, and jails that stopped reading their log.
 * freeipa-logfile: Warns when the daily ipa-healthcheck run finds a problem on a FreeIPA server, or no longer runs.
@@ -44,7 +46,8 @@ Build, CI/CD:
 Monitoring Plugins:
 
 * Log checks list what they alert on, repeated lines grouped and counted, and keep the first line short (logfile and the `*-logfile` checks for Apache, MySQL, PHP-FPM, Postfix and sshd).
-* about-me: `--tags` proposes the new `data-partition` tag on hosts with a partition mounted at `/data`, and the new `blocky` and `icinga-director` tags.
+* `--insecure` only applies to the monitored product, the certificates of endoflife.date and GitHub are always verified (all \*-version checks, icingaweb2-module-updates, [#1777](https://github.com/Linuxfabrik/monitoring-plugins/issues/1777)).
+* about-me: `--tags` proposes the new `data-partition` tag on hosts with a partition mounted at `/data`, and the new `bitwarden-server`, `blocky`, `certmonger` and `icinga-director` tags.
 * apache-httpd-logfile: Denied requests and path scans Apache rejects by itself no longer alert by default, other failed requests only from 10 on.
 * apache-httpd-disclosure: Warns when the server echoes a TRACE request, which a stock installation does until `TraceEnable off` is set.
 * apache-httpd-security: Also checks whether TRACE is answered and how long the server waits for a slow client, which a stock installation fails until `Timeout 10` and `TraceEnable off` are set.
@@ -72,6 +75,7 @@ Monitoring Plugins:
 * php-fpm-logfile: An idle worker PHP-FPM kills while the pool shrinks no longer alerts, a worker the OOM killer took is named as such, and a refused start stops alerting once a later start succeeds.
 * php-status: OPcache memory usage counts wasted memory, so a cache filling up with recompiled scripts alerts before it restarts. The restart warning sits next to the counter that triggered it.
 * postfix-logfile, sshd-logfile: A refused start or relay login stops alerting once a later one succeeds.
+* postgresql-version: Reads the version from the installed server binary and needs no database login any more; `--username` still asks the running server.
 * psi-cpu, psi-io, psi-irq, psi-memory: Alert on the five minute average instead of the last minute, so a job running for a few minutes no longer alerts.
 * psi-io: Higher default thresholds, a single busy reader no longer alerts.
 * redfish-sensors: Leaves a chassis health no sensor explains to redfish-systems, checks power supply redundancy ([#1721](https://github.com/Linuxfabrik/monitoring-plugins/issues/1721)).
@@ -90,13 +94,17 @@ Icinga Director:
 * FreeIPA Server Service Set: Also checks the result of ipa-healthcheck and its timer.
 * libvirtd, virtqemud Service Sets: Also check the virtlogd socket; virtqemud also checks the network, secret and storage daemons.
 * MariaDB and MySQL Metrics Service Sets: Also check long-running queries, which moved there from the Schemas Service Sets.
+* Mastodon, Rocket.Chat Service Sets: The container services are now called `Mastodon Container` and `Rocket.Chat Container`, so their history starts over once.
 * needs-restarting: Alerts on a pending reboot or service restart only after 24 hours instead of 4 hours.
+* openstack-swift-stat: Sends notifications around the clock like the other OpenStack checks, instead of never.
 * OS - \* Basic Service Sets, Proxmox Service Set: `Swap Usage` runs with sudo, for exact top processes.
 * OS - \* Basic Service Sets: `Memory Paging` runs with sudo for exact swap per process; its rates start over once.
 * OS - \* Basic Service Sets: `Rpm Updates` runs with sudo, so it also counts updates from repositories whose repo file only root may read; pending updates start their grace period over once.
 * OS - \* Basic Service Sets: `Systemd Units Failed` no longer alerts on a failed `ipa-healthcheck.service`.
+* PostgreSQL Service Set: Also checks the unit of the PGDG packages (`postgresql-18.service`) instead of alerting on a missing `postgresql.service`.
 * Samba Service Set: Checks `smb` only. `nmb` and `winbind` moved to the Samba NetBIOS and Samba Domain Member Service Sets; tag a host `samba-netbios` or `samba-domain-member` to keep checking them.
-* Service groups `LF P1 Availability` to `LF P4 Performance`: Sort every service by how urgently it needs attention, so a team can watch only what is down or about to fail.
+* `-sudo` and `-no-agent` service templates of 23 checks (acmesh-status, dmesg, ipmi-\*, kdump, lvm-\*, redfish-\*, ...) send notifications like the template they derive from instead of never.
+* Service groups `LF P1 Availability` to `LF P4 Performance`: Sort every service by how urgently it needs attention, and decide when it notifies: P1 around the clock, P2 during office hours, P3 and P4 never. On hosts with criticality A or B, about 480 services of the Service Sets that were silent start to notify, among them disk and memory usage, systemd units, certificates, backups and time synchronisation; version checks stay silent. Hardware and lost redundancy moved from P2 to P1.
 * WordPress Service Set: No longer runs the WordPress security scan, which moved to a WordPress Security Scan Service Set of its own; tag a host `wordpress-security-scan` to keep it.
 
 Grafana:
@@ -127,7 +135,7 @@ Monitoring Plugins:
 
 * No traceback on `null` lists, no `None` or padding in tables (all redfish-\* checks).
 * A `--lookback` below one second ends in UNKNOWN instead of a window that counts nothing (icinga-topflap-services and the `*-logfile` checks for Apache, MySQL, PHP-FPM, Postfix and sshd).
-* about-me: Rocket.Chat running as a rootless Podman container under `/opt/rocketchat` gets its tag again, hosts with the LFOps system update are detected without `notify-and-schedule`, a `wiki` directory without MediaWiki no longer gets the `mediawiki` tag, services that run as instances of a template unit (such as `tomcat@author` or `openvpn-server@server`) are found, and a host with only the MariaDB or MySQL client is no longer tagged as a database server.
+* about-me: Rocket.Chat running as a rootless Podman container under `/opt/rocketchat` gets its tag again, hosts with the LFOps system update are detected without `notify-and-schedule`, a `wiki` directory without MediaWiki no longer gets the `mediawiki` tag, services that run as instances of a template unit (such as `tomcat@author` or `openvpn-server@server`) are found, a host with only the MariaDB or MySQL client is no longer tagged as a database server, and PostgreSQL from the PGDG repository (`postgresql-18.service`) gets its tag.
 * aide-logfile: The difference graphs no longer break off for hours after an accepted AIDE database update.
 * apache-httpd-logfile, mysql-logfile, php-fpm-logfile, postfix-logfile, sshd-logfile: An empty log right after a rotation no longer hides what the rotated log holds.
 * apache-httpd-security: A lock file in `/tmp` or a core dump directory in the document root gets the advice to move it, instead of a `chmod` that would break `/tmp`.
@@ -149,6 +157,7 @@ Monitoring Plugins:
 * scanrootkit: No longer reports WP-CLI (`/usr/bin/wp`) as RH-Sharpe's rootkit.
 * sshd-logfile: Reads the sshd journal on Debian and Ubuntu, so a host without recent logins no longer ends in UNKNOWN ([#1742](https://github.com/Linuxfabrik/monitoring-plugins/issues/1742)).
 * swap-usage: Top processes no longer count swap shared by forked workers repeatedly with sudo; without, a note says so.
+* wildfly-version: The graph no longer has gaps while the installation is up to date ([#1779](https://github.com/Linuxfabrik/monitoring-plugins/issues/1779)).
 
 Icinga Director:
 

@@ -34,6 +34,8 @@ all of them at the end instead of stopping on the first error.
 """
 
 import argparse
+import fnmatch
+import functools
 import importlib
 import importlib.machinery
 import importlib.util
@@ -62,6 +64,12 @@ plugin in the repo."""
 DIRECTOR_DIR = 'icingaweb2-module-director'
 
 DEFAULT_VARIANTS = ['linux']
+
+# The LF priority level of a plugin decides when its services notify, see
+# _basket.CRITICALITY_BY_GROUP. An overwrite in the plugin's YAML still wins.
+SERVICE_GROUPS_CONFIG = (
+    _common.REPO_ROOT / 'assets/icingaweb2-module-director/service-groups.yml'
+)
 
 # argparse options that are never exposed as Director datafields
 # because they are developer-only or do not make sense in a
@@ -271,6 +279,21 @@ def get_plugin_args(plugin_file):
     return plugin_module.parse_args()
 
 
+@functools.cache
+def get_service_groups():
+    """Return the groups of service-groups.yml."""
+    with open(SERVICE_GROUPS_CONFIG, encoding='utf-8') as f:
+        return yaml.safe_load(f)['groups']
+
+
+def get_criticality(check_name):
+    """Return the criticality of a plugin's service template, from its LF priority level."""
+    for group in get_service_groups():
+        if any(fnmatch.fnmatchcase(check_name, item) for item in group['templates']):
+            return _basket.criticality_of_group(group['object_name'])
+    return _basket.criticality_of_group(None)
+
+
 def get_data_template():
     return {
         'Command': {},
@@ -366,7 +389,7 @@ def get_service_template(
             'template_choice': None,
             'use_agent': use_agent,
             'use_var_overrides': None,
-            'vars': {'criticality': 'C'},
+            'vars': {'criticality': get_criticality(check_name)},
             'volatile': None,
             'zone': None,
         }
@@ -408,7 +431,8 @@ def get_service_template(
             'template_choice': None,
             'use_agent': use_agent,
             'use_var_overrides': None,
-            'vars': {'criticality': 'C'},
+            # No criticality here: a variant notifies like the template it imports.
+            'vars': {},
             'volatile': None,
             'zone': None,
         }

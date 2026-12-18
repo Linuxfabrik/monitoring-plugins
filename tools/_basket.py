@@ -37,6 +37,22 @@ ALL_THE_REST_BASKET = (
 )
 
 # Plugin families whose per-plugin baskets are merged in.
+# The LF priority level decides when a service notifies: P1 around the clock, P2
+# during office hours, everything else never. tools/build-basket applies it to the
+# service templates, tools/build-service-groups to the Service Set members whose
+# level differs from that of their template.
+CRITICALITY_BY_GROUP = {
+    'lf-p1-availability': 'A',
+    'lf-p2-resilience': 'B',
+}
+DEFAULT_CRITICALITY = 'C'
+
+
+def criticality_of_group(group):
+    """Return the criticality of an LF priority level, also for no level (None)."""
+    return CRITICALITY_BY_GROUP.get(group, DEFAULT_CRITICALITY)
+
+
 PLUGIN_FAMILIES = (
     'check-plugins',
     'notification-plugins',

@@ -22,7 +22,7 @@ import lib.version
 from lib.globals import STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102401'
+__version__ = '2026121502'
 
 DESCRIPTION = """Checks the installed Red Hat OpenJDK version against the endoflife.date API and alerts if
 the version is end-of-life or if newer major, minor, or patch releases are available.
@@ -88,7 +88,8 @@ def parse_args():
 
     parser.add_argument(
         '--insecure',
-        help=lib.args.help('--insecure'),
+        help='Has no effect, accepted for compatibility. '
+        'The certificate of endoflife.date is always verified.',
         dest='INSECURE',
         action='store_true',
         default=DEFAULT_INSECURE,
@@ -220,22 +221,15 @@ def main():
 
     # init some vars
     perfdata = ''
-    # lib.version reads a suffix as version parts (4.5rc1 -> 4.51), use the core
-    # Java 8 writes its update number as `1.8.0_504`, which counts as a fourth
-    # version part, so `8u504` and `8u472` stay apart in the perfdata
-    installed_core = re.match(
-        r'\d+(?:\.\d+)*', installed_version.replace('_', '.')
-    ).group()
 
     # analyze data
     state, eol = lib.version.check_eol(
         'https://endoflife.date/api/redhat-build-of-openjdk.json',
-        installed_core,
+        installed_version,
         offset_eol=args.OFFSET_EOL,
         check_major=args.CHECK_MAJOR,
         check_minor=args.CHECK_MINOR,
         check_patch=args.CHECK_PATCH,
-        insecure=args.INSECURE,
         no_proxy=args.NO_PROXY,
         proxy=args.PROXY,
         timeout=args.TIMEOUT,
@@ -249,7 +243,7 @@ def main():
 
     perfdata += lib.base.get_perfdata(
         'openjdk-redhat-version',
-        lib.version.version2float(installed_core),
+        lib.version.version2float(installed_version),
         uom=None,
         _min=0,
     )

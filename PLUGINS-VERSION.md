@@ -112,6 +112,11 @@ run retries the API instead of hiding a persistent outage behind the cache.
 The plugins reach the API through `--proxy`, or through the proxy the
 environment names; `--no-proxy` ignores both.
 
+The certificate of the API is always verified, also with `--insecure`, which only
+applies to a product the plugin queries over HTTPS. Behind a proxy that inspects TLS,
+add the CA of the proxy to the system trust store (`update-ca-trust` on RHEL,
+`update-ca-certificates` on Debian). Otherwise the API counts as unreachable.
+
 
 ### Reporting an outdated entry
 
@@ -127,6 +132,7 @@ These plugins ask the vendor rather than endoflife.date, because there is no
 endoflife.date product for them. They alert on an available update, not on an
 end of life date, and their READMEs describe them in full:
 
+* `bitwarden-version`: the latest Bitwarden self-host release.
 * `librenms-version`: the LibreNMS instance information, version included.
 * `mydumper-version`: the latest mydumper/myloader release.
 * `nodebb-version`: the latest NodeBB release.

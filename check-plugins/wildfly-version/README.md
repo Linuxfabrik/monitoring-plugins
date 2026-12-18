@@ -10,6 +10,7 @@ Checks if a newer version of WildFly is available by comparing the installed ver
 * `--username` and `--password` of a management user are required (same `ManagementRealm` user the other WildFly plugins use).
 * Only stable releases are considered. GitHub's "latest release" endpoint returns the most recent non-prerelease, non-draft release, and WildFly flags its `.Beta`, `.CR` and `.Alpha` tags as prereleases, so they are skipped.
 * The comparison ignores the version qualifier (`.Final`), so `40.0.0.Final` is compared as `40.0.0`.
+* Behind a proxy that inspects TLS, add the CA of the proxy to the system trust store: the certificate of GitHub is always verified, also with `--insecure`.
 
 **Data Collection:**
 
@@ -53,7 +54,8 @@ options:
                         The amount of time after which the cached latest
                         release expires, in hours. Default: 24
   --insecure            This option explicitly allows insecure SSL
-                        connections.
+                        connections. Applies to the monitored product only,
+                        the certificate of GitHub is always verified.
   --instance INSTANCE   WildFly instance (server-config) to check when running
                         in domain mode.
   --mode {standalone,domain}

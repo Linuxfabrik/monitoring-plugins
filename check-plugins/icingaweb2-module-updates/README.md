@@ -111,8 +111,8 @@ options:
                         not compared, because the distribution decides their
                         version and `rpm-updates` or `deb-updates` already
                         reports those updates.
-  --insecure            This option explicitly allows insecure SSL
-                        connections.
+  --insecure            Has no effect, accepted for compatibility. The
+                        certificate of GitHub is always verified.
   --lengthy             Extended reporting.
   --match MATCH         Filter by this Python regular expression. Case-
                         sensitive by default; use `(?i)` for case-insensitive

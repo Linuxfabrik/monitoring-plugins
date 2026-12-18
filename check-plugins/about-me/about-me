@@ -44,7 +44,7 @@ except ImportError:
 
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026120702 / v8.1.0'
+__version__ = '2026121501 / v8.1.0'
 
 DESCRIPTION = """Collects and displays key system information: OS and kernel version, CPU
 configuration (physical, logical, and usable cores plus frequency), RAM, disk count,
@@ -492,6 +492,19 @@ def get_lftags(distro):
             'expr': [is_enabled('named.service')],
         },
         {
+            # The self-hosted Bitwarden server as the LFOps bitwarden_server role
+            # sets it up: rootless Podman containers of the user `bitwarden-server`,
+            # updated by a system timer.
+            'sw': 'Bitwarden Server',
+            'package': [],
+            'expr': [
+                is_enabled('bitwarden-server-update.timer'),
+                lib.disk.file_exists(
+                    '/usr/local/libexec/bitwarden-server-update', allow_empty=True
+                ),
+            ],
+        },
+        {
             # The unit the LFOps role and the blocky documentation install; blocky
             # ships as a single binary without a package.
             'sw': 'Blocky',
@@ -507,6 +520,13 @@ def get_lftags(distro):
             'sw': 'BorgBackup',
             'package': [],
             'expr': [is_enabled('borg-backup-daily.timer')],
+        },
+        {
+            'sw': 'certmonger',
+            'package': [],
+            # the service alone says nothing: it runs on every FreeIPA client, whether
+            # it was ever asked for a certificate or not
+            'expr': [is_enabled('certmonger.service') and has_certmonger_requests()],
         },
         {
             'sw': 'Chronyd',
@@ -961,7 +981,12 @@ def get_lftags(distro):
         {
             'sw': 'PostgreSQL',
             'package': [],
-            'expr': [is_enabled('postgresql.service')],
+            # the packages of the PostgreSQL project name the unit after the major
+            # version, postgresql-18.service
+            'expr': [
+                is_enabled('postgresql.service'),
+                is_enabled('postgresql-[0-9]*.service'),
+            ],
         },
         {
             'sw': 'PostgreSQL Dump',
@@ -1339,6 +1364,12 @@ def get_software_found():
         {'sw': 'Atomicorp', 'expr': [lib.disk.dir_exists('/opt/atomicorp')]},
         {'sw': 'Bacchus', 'expr': [lib.disk.dir_exists('/opt/bacchus')]},
         {
+            'sw': 'Bitwarden Server',
+            # default home of the user running Bitwarden as rootless Podman
+            # containers, as set up by the LFOps bitwarden_server role
+            'expr': [lib.disk.dir_exists('/opt/bitwarden-server')],
+        },
+        {
             'sw': 'Blocky',
             # the single binary the LFOps role and the blocky documentation install
             'expr': [lib.disk.file_exists('/usr/local/sbin/blocky', allow_empty=True)],
@@ -1589,6 +1620,18 @@ def get_virt_info():
     return 'Unknown'
 
 
+def has_certmonger_requests():
+    """Return whether certmonger tracks at least one certificate on this host.
+
+    certmonger keeps one file per request in `/var/lib/certmonger/requests`, a directory
+    only root can read. Verified against certmonger 0.79.21 on Rocky 9.
+    """
+    try:
+        return bool(os.listdir('/var/lib/certmonger/requests'))
+    except OSError:
+        return False
+
+
 def has_nfs_filesystem():
     """Return whether this host mounts an NFS filesystem, or is set up to mount one.
 
@@ -1622,7 +1665,18 @@ def is_enabled(unit):
     `indirect` and exits 0 once any instance is enabled, and `disabled` with exit 1
     while none is, so the template is asked about after the unit itself. Verified
     against systemd 252 on Rocky 9.
+
+    A shell-style pattern (`*`, `?`, `[...]`) stands for a unit whose name varies, such
+    as `postgresql-[0-9]*.service`. `systemctl is-enabled` takes no patterns, so the
+    enabled unit files are listed instead and the output decides: without a match the
+    command prints nothing, and exits 0 with systemd 239 on Rocky 8 but 1 with systemd
+    252 on Rocky 9.
     """
+    if any(char in unit for char in '*?['):
+        success, result = lib.shell.shell_exec(
+            ['systemctl', 'list-unit-files', '--state=enabled', '--no-legend', unit]
+        )
+        return success and bool(result[0].strip())
     name, _, suffix = unit.rpartition('.')
     template = f'{name.split("@")[0]}@.{suffix}'
     units = [unit] if template == unit else [unit, template]
