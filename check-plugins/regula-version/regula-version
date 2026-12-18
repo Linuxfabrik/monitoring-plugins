@@ -1,0 +1,479 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8; py-indent-offset: 4 -*-
+#
+# Author:  Linuxfabrik GmbH, Zurich, Switzerland
+# Contact: info (at) linuxfabrik (dot) ch
+#          https://www.linuxfabrik.ch/
+# License: The Unlicense, see LICENSE file.
+
+# https://github.com/Linuxfabrik/monitoring-plugins/blob/main/CONTRIBUTING.md
+
+"""See the check's README for more details."""
+
+import argparse
+import datetime
+import json
+import re
+import sys
+import zlib
+
+import lib.args
+import lib.base
+import lib.cache
+import lib.human
+import lib.lftest
+import lib.time
+import lib.txt
+import lib.url
+import lib.version
+from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
+
+__author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
+__version__ = '2026121801'
+
+DESCRIPTION = """Checks if a newer version of a Regula web service, such as the Document Reader or
+the Face SDK, is available by comparing the installed version, queried from the health
+endpoint of the service, against the releases in the vendor's package repository.
+Alerts when the installed version is outdated. A newer major, minor or patch release
+can each be tolerated for a configurable time after it was published, so a host that
+follows the vendor's monthly releases at its own pace stays quiet in between."""
+
+DEFAULT_CACHE_EXPIRE = 24  # hours
+DEFAULT_GRACE = '0D'
+DEFAULT_INSECURE = False
+DEFAULT_NO_PROXY = False
+DEFAULT_TIMEOUT = 3
+DEFAULT_URL = 'http://localhost:8080'
+
+# Verified against Document Reader Web API 9.5 and Face Recognition Web API 8.2 on
+# Rocky 9: `/api/healthz` names the product in `app` and its release in `version`,
+# which is the version of the RPM package the service was installed from.
+HEALTH_PATH = '/api/healthz'
+
+# The package list is about 190 KiB compressed and 3 MiB unpacked. Refuse anything
+# far beyond that instead of unpacking whatever the server sends.
+MAX_COMPRESSED_BYTES = 8 * 1024 * 1024
+MAX_UNPACKED_BYTES = 64 * 1024 * 1024
+
+# The RPM package that carries the releases of a product, by the name the product
+# gives itself in `/api/healthz`. The CPU and GPU packages of the Face SDK carry the
+# same versions.
+PACKAGES = {
+    'Regula Document Reader Web API': 'regula-document-reader-webapi',
+    'Regula Face Recognition Web API': 'face-rec-service-cpu',
+}
+
+# The vendor publishes no release feed, but every release ends up in its RPM
+# repository, with the time the package was built. The repository keeps the old
+# releases (19 of the Document Reader, back to 7.6, on 2026-12-18), which is what makes
+# "how long has a newer release been out" answerable. There is one for RHEL 9 only
+# (`rhel/8` and `rhel/10` answer 404); it serves as the release list whatever the
+# service runs on.
+REPO_URL = 'https://downloads.regulaforensics.com/repo/rhel/9/x86_64/stable/'
+
+# Stand-in for the current time under `--test`, shortly after the fixtures were
+# recorded (2026-12-18 18:00:00 UTC), so their dates give the same result on any day.
+TEST_NOW = 1797616800
+
+
+def parse_args():
+    """Parse command line arguments using argparse."""
+    parser = argparse.ArgumentParser(
+        description=DESCRIPTION,
+        epilog=lib.args.epilog(__file__),
+        formatter_class=lib.args.HelpFormatter,
+    )
+
+    parser.add_argument(
+        '-V',
+        '--version',
+        action='version',
+        version=f'%(prog)s: v{__version__} by {__author__}',
+    )
+
+    parser.add_argument(
+        '--always-ok',
+        help=lib.args.help('--always-ok'),
+        dest='ALWAYS_OK',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
+        '--cache-expire',
+        # in hours, unlike lib.args.help('--cache-expire'), which says minutes
+        help='The amount of time after which the cached list of releases expires, '
+        'in hours. '
+        'Default: %(default)s',
+        dest='CACHE_EXPIRE',
+        type=int,
+        default=DEFAULT_CACHE_EXPIRE,
+    )
+
+    parser.add_argument(
+        '--grace-major',
+        help='How long a newer major release is tolerated before it counts towards '
+        'the state. '
+        'Starts when the first release of a newer major version was published. '
+        'A duration such as `8D`, `6M` or `1Y`; `0D` disables the grace period. '
+        'Example: `--grace-major=12M`. '
+        'Default: %(default)s',
+        dest='GRACE_MAJOR',
+        type=lib.args.duration,
+        default=DEFAULT_GRACE,
+    )
+
+    parser.add_argument(
+        '--grace-minor',
+        help='How long a newer minor release of the installed major version is '
+        'tolerated before it counts towards the state. '
+        'Starts when the first release of a newer minor version was published. '
+        'A duration such as `8D`, `6M` or `1Y`; `0D` disables the grace period. '
+        'Example: `--grace-minor=6M`. '
+        'Default: %(default)s',
+        dest='GRACE_MINOR',
+        type=lib.args.duration,
+        default=DEFAULT_GRACE,
+    )
+
+    parser.add_argument(
+        '--grace-patch',
+        help='How long a newer patch release of the installed minor version is '
+        'tolerated before it counts towards the state. '
+        'Starts when the first newer patch release was published. '
+        'A duration such as `8D`, `6M` or `1Y`; `0D` disables the grace period. '
+        'Example: `--grace-patch=2W`. '
+        'Default: %(default)s',
+        dest='GRACE_PATCH',
+        type=lib.args.duration,
+        default=DEFAULT_GRACE,
+    )
+
+    parser.add_argument(
+        '--insecure',
+        help=lib.args.help('--insecure')
+        + ' Applies to the monitored product only, the certificate of the vendor '
+        'repository is always verified.',
+        dest='INSECURE',
+        action='store_true',
+        default=DEFAULT_INSECURE,
+    )
+
+    parser.add_argument(
+        '--no-perfdata',
+        help=lib.args.help('--no-perfdata'),
+        dest='NO_PERFDATA',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
+        '--no-proxy',
+        help=lib.args.help('--no-proxy'),
+        dest='NO_PROXY',
+        action='store_true',
+        default=DEFAULT_NO_PROXY,
+    )
+
+    parser.add_argument(
+        '--proxy',
+        help=lib.args.help('--proxy'),
+        dest='PROXY',
+        default=None,
+    )
+
+    parser.add_argument(
+        '--test',
+        help=lib.args.help('--test'),
+        dest='TEST',
+        type=lib.args.csv,
+    )
+
+    parser.add_argument(
+        '--timeout',
+        help=lib.args.help('--timeout') + ' Default: %(default)s (seconds)',
+        dest='TIMEOUT',
+        type=int,
+        default=DEFAULT_TIMEOUT,
+    )
+
+    parser.add_argument(
+        '-u',
+        '--url',
+        help='Base URL of the Regula web service, without the `/api/...` path. '
+        'The Document Reader listens on port 8080 by default, the Face SDK on 41101. '
+        'Example: `--url=http://localhost:41101`. '
+        'Default: %(default)s',
+        dest='URL',
+        default=DEFAULT_URL,
+    )
+
+    args, _ = parser.parse_known_args()
+    return args
+
+
+def get_installed(body, url):
+    """Take the product and the version it runs from the answer of `/api/healthz`.
+
+    Returns a `(success, result)` tuple suitable for `lib.base.coe()`, `result` being
+    `(app, version)`.
+    """
+    try:
+        health = json.loads(body)
+    except ValueError:
+        health = None
+    if not isinstance(health, dict) or not health.get('app'):
+        return (
+            False,
+            f'{HEALTH_PATH} at `{url}` did not return a Regula health document. '
+            'Does `--url` point to a Regula web service?',
+        )
+    app = one_line(health['app'])
+    if app not in PACKAGES:
+        return (
+            False,
+            f'`{app}` at `{url}` is not a product this check knows the releases of. '
+            f'Known: {", ".join(sorted(PACKAGES))}.',
+        )
+    version = one_line(health.get('version'))
+    if re.fullmatch(r'\d+(?:\.\d+)+', version) is None:
+        return (
+            False,
+            f'{app} at `{url}` reports a version this check cannot read: `{version}`.',
+        )
+    return (True, (app, version))
+
+
+def get_releases(package, expire, args):
+    """Get the releases of a package from the vendor repository, first from the cache.
+
+    Returns a `(success, result)` tuple suitable for `lib.base.coe()`.
+    """
+    cache_key = f'regula-version-{package}'
+    cached = lib.cache.get(cache_key)
+    if cached:
+        try:
+            return (True, json.loads(cached))
+        except ValueError:
+            pass
+
+    # `repomd.xml` names the package list, whose file name starts with its checksum
+    # and therefore changes with every release
+    success, repomd = lib.url.fetch(
+        f'{REPO_URL}repodata/repomd.xml',
+        max_bytes=MAX_COMPRESSED_BYTES,
+        no_proxy=args.NO_PROXY,
+        proxy=args.PROXY,
+        timeout=args.TIMEOUT,
+    )
+    if not success:
+        return (False, repomd)
+    # the name ends up in the path of the next request
+    location = re.search(r'href="(repodata/[0-9a-f]{32,128}-primary\.xml\.gz)"', repomd)
+    if location is None:
+        return (
+            False,
+            'The vendor repository names no gzip-compressed package list to read '
+            'the releases from.',
+        )
+    success, packed = lib.url.fetch(
+        f'{REPO_URL}{location.group(1)}',
+        max_bytes=MAX_COMPRESSED_BYTES,
+        no_proxy=args.NO_PROXY,
+        proxy=args.PROXY,
+        timeout=args.TIMEOUT,
+        to_text=False,
+    )
+    if not success:
+        return (False, packed)
+    success, unpacked = gunzip(packed)
+    if not success:
+        return (False, unpacked)
+    releases = parse_releases(
+        lib.txt.to_text(unpacked, errors='strict_or_latin1'), package
+    )
+    if not releases:
+        # Say so instead of caching the empty answer and calling the installed
+        # version up to date against nothing.
+        return (False, f'The vendor repository lists no release of `{package}`.')
+    lib.cache.set(cache_key, json.dumps(releases), lib.time.now() + expire)
+    return (True, releases)
+
+
+def gunzip(data):
+    """Unpack gzip data, up to `MAX_UNPACKED_BYTES`.
+
+    Returns `(True, bytes)` or `(False, errormessage)`.
+    """
+    try:
+        unpacker = zlib.decompressobj(16 + zlib.MAX_WBITS)
+        unpacked = unpacker.decompress(data, MAX_UNPACKED_BYTES)
+    except zlib.error as e:
+        return (False, f'The package list of the vendor repository is damaged: {e}')
+    if unpacker.unconsumed_tail:
+        return (
+            False,
+            'The package list of the vendor repository unpacks to more than '
+            f'{lib.human.bytes2human(MAX_UNPACKED_BYTES)}, refusing to read it.',
+        )
+    return (True, unpacked)
+
+
+def one_line(value, maxlen=60):
+    """Shorten a value the server sent to a few words on one line.
+
+    It ends up in the message, and the server at `--url` chooses it.
+    """
+    return lib.txt.shorten(' '.join(str(value).split()), maxlen)
+
+
+def parse_releases(primary_xml, package):
+    """Take the releases of a package from the `primary.xml` of an RPM repository.
+
+    The file is read with a regular expression on purpose: it comes from a remote
+    server, and it only has to give up three attributes per package.
+
+    Returns
+    -------
+    list
+        One `[version, build_time]` per release, `build_time` in seconds since
+        the epoch.
+    """
+    releases = []
+    # the first chunk is the XML header
+    for block in primary_xml.split('<package type="rpm">')[1:]:
+        if f'<name>{package}</name>' not in block:
+            continue
+        version = re.search(r'<version [^>]*\bver="(\d+(?:\.\d+)+)"', block)
+        built = re.search(r'<time [^>]*\bbuild="(\d+)"', block)
+        if version and built:
+            releases.append([version.group(1), int(built.group(1))])
+    return releases
+
+
+def main():
+    """The main function. This is where the magic happens."""
+
+    # parse the command line
+    try:
+        args = parse_args()
+    except SystemExit:
+        sys.exit(STATE_UNKNOWN)
+
+    # fetch data
+    url = args.URL.rstrip('/')
+    if args.TEST is None:
+        body = lib.base.coe(
+            lib.url.fetch(
+                f'{url}{HEALTH_PATH}',
+                insecure=args.INSECURE,
+                no_proxy=args.NO_PROXY,
+                proxy=args.PROXY,
+                timeout=args.TIMEOUT,
+            )
+        )
+        app, installed_version = lib.base.coe(get_installed(body, url))
+        releases = lib.base.coe(
+            get_releases(PACKAGES[app], args.CACHE_EXPIRE * 60 * 60, args)
+        )
+        now = lib.time.now()
+    else:
+        # In test mode, the first --test slot (the "stdout" slot of lib.lftest.test)
+        # carries the answer of `/api/healthz` and the second one (the "stderr" slot)
+        # the unpacked package list of the vendor repository, so the test does not
+        # depend on a live service and a live repository.
+        body, primary_xml, _ = lib.lftest.test(args.TEST)
+        app, installed_version = lib.base.coe(get_installed(body, url))
+        releases = parse_releases(primary_xml, PACKAGES[app])
+        if not releases:
+            lib.base.coe(
+                (
+                    False,
+                    f'The vendor repository lists no release of `{PACKAGES[app]}`.',
+                )
+            )
+        now = TEST_NOW
+
+    # init some vars
+    state = STATE_OK
+    perfdata = ''
+    installed = lib.version.version(installed_version, maxlen=4)
+    # what is newer than the installed version, by the kind of step it takes
+    kinds = [
+        {'name': 'patch', 'grace': args.GRACE_PATCH, 'releases': []},
+        {'name': 'minor', 'grace': args.GRACE_MINOR, 'releases': []},
+        {'name': 'major', 'grace': args.GRACE_MAJOR, 'releases': []},
+    ]
+
+    # analyze data
+    for version_string, built in releases:
+        release = lib.version.version(version_string, maxlen=4)
+        if release <= installed:
+            continue
+        if release[0] != installed[0]:
+            kind = kinds[2]
+        elif release[1] != installed[1]:
+            kind = kinds[1]
+        else:
+            kind = kinds[0]
+        kind['releases'].append((release, version_string, built))
+
+    latest_version = installed_version
+    for kind in kinds:
+        if not kind['releases']:
+            continue
+        kind['latest'] = max(kind['releases'])[1]
+        latest_version = kind['latest']
+        # the clock starts with the first release that took this step
+        kind['since'] = min(item[2] for item in kind['releases'])
+        kind['state'] = STATE_OK
+        if now - kind['since'] >= kind['grace']:
+            kind['state'] = STATE_WARN
+        state = lib.base.get_worst(state, kind['state'])
+
+    # build the message
+    if latest_version == installed_version:
+        msg = f'{app} v{installed_version} is up to date'
+    else:
+        msg = f'{app} v{installed_version} installed, v{latest_version} available'
+        if state == STATE_OK:
+            msg += ', within the grace period'
+        msg += lib.base.state2str(state, prefix=' ')
+        msg += '\n'
+        for kind in reversed(kinds):
+            if not kind['releases']:
+                continue
+            age = lib.human.seconds2human(max(now - kind['since'], 0))
+            # in UTC, so the day does not shift with the time zone of the host
+            since = datetime.datetime.fromtimestamp(
+                kind['since'], datetime.timezone.utc
+            ).strftime('%Y-%m-%d')
+            msg += (
+                f'\n* Newer {kind["name"]} release since {since} ({age} ago),'
+                f' latest is v{kind["latest"]}'
+            )
+            if kind['state'] == STATE_OK:
+                msg += f', tolerated for {kind["grace"]}'
+            msg += lib.base.state2str(kind['state'], prefix=' ')
+    perfdata += lib.base.get_perfdata(
+        'regula-version',
+        lib.version.version2float(installed_version),
+        uom=None,
+        _min=0,
+    )
+
+    # over and out
+    lib.base.oao(
+        msg,
+        state,
+        perfdata,
+        always_ok=args.ALWAYS_OK,
+        no_perfdata=args.NO_PERFDATA,
+    )
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception:
+        lib.base.cu()

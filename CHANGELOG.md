@@ -31,6 +31,7 @@ Monitoring Plugins:
 * icinga-director-overrides: Lists the service variables overridden per host in the Icinga Director, and overrides without effect.
 * icinga-director-template-overrides: Lists where your own templates in the Icinga Director override the Linuxfabrik templates.
 * regula-health: Warns when a Regula Document Reader or Face SDK service does not answer or has no valid license.
+* regula-version: Warns when a Regula Document Reader or Face SDK service lags behind the vendor's releases for too long.
 * rpm-database: Warns when the RPM database is broken, which stops dnf, yum and zypper.
 
 Icinga Director:

@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8; py-indent-offset: 4 -*-
+#
+# Author:  Linuxfabrik GmbH, Zurich, Switzerland
+# Contact: info (at) linuxfabrik (dot) ch
+#          https://www.linuxfabrik.ch/
+# License: The Unlicense, see LICENSE file.
+
+# https://github.com/Linuxfabrik/monitoring-plugins/blob/main/CONTRIBUTING.md
+
+import sys
+
+sys.path.insert(0, '..')
+
+import unittest
+
+import lib.lftest
+from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
+
+# The plugin needs two documents per run, which the --test argument carries in its two
+# file slots:
+#
+# * the first slot (the "stdout" slot) carries the answer of `/api/healthz`
+# * the second slot (the "stderr" slot) carries the unpacked package list
+#   (`primary.xml`) of the vendor repository
+#
+# `document-reader-9.5` and `face-sdk-8.2` were recorded on 2026-12-18 from a Document
+# Reader Web API 9.5 and a Face Recognition Web API 8.2 on Rocky 9. The other
+# `document-reader-*` fixtures are that capture with another version of the repository
+# filled in. `vendor-repo-2026-12-18` is the package list of that day, cut down to the
+# name, version and build time of the two service packages and of `regula-drivers`,
+# which the plugin has to skip.
+#
+# Under `--test` the plugin takes 2026-12-18 18:00:00 UTC as the current time. On that
+# day the Document Reader releases were: 9.6 on 2026-07-02 (first minor release after
+# 9.5), 9.9 on 2026-10-08 with a patch release on 2026-10-20, 9.11 on 2026-12-07 (the
+# latest), and 9.1 on 2025-12-30 (first release after 8.4). The Face SDK got 8.3 on
+# 2026-08-04.
+REPO = 'stderr/vendor-repo-2026-12-18'
+TESTS = [
+    {
+        'id': 'ok-up-to-date',
+        'test': f'stdout/document-reader-9.11,{REPO},0',
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            'Regula Document Reader Web API v9.11.324220.2422 is up to date',
+            "'regula-version'=9.011999999;;;0",
+        ],
+    },
+    {
+        'id': 'ok-installed-newer-than-the-repository',
+        'test': f'stdout/document-reader-newer-than-repo,{REPO},0',
+        'assert-retc': STATE_OK,
+        'assert-in': ['v9.12.325000.2500 is up to date'],
+    },
+    {
+        'id': 'ok-minor-release-within-grace',
+        'test': f'stdout/document-reader-9.5,{REPO},0',
+        'params': '--grace-minor=6M --grace-major=12M',
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            'v9.5.320525.2224 installed, v9.11.324220.2422 available, '
+            'within the grace period',
+            '* Newer minor release since 2026-07-02 (5M 2W ago), '
+            'latest is v9.11.324220.2422, tolerated for 6M',
+        ],
+        'assert-not-in': ['[WARNING]', 'major release', 'patch release'],
+    },
+    {
+        'id': 'ok-major-release-within-grace',
+        'test': f'stdout/document-reader-8.4,{REPO},0',
+        'params': '--grace-minor=6M --grace-major=12M',
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            '* Newer major release since 2025-12-30 (11M 3W ago), '
+            'latest is v9.11.324220.2422, tolerated for 12M',
+        ],
+        'assert-not-in': ['[WARNING]', 'minor release'],
+    },
+    {
+        'id': 'ok-patch-release-within-grace',
+        'test': f'stdout/document-reader-9.9-first-build,{REPO},0',
+        'params': '--grace-minor=6M --grace-patch=3M',
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            '* Newer patch release since 2026-10-20 (1M 4W ago), '
+            'latest is v9.9.323286.2357, tolerated for 3M',
+        ],
+    },
+    {
+        'id': 'ok-face-sdk-minor-release-within-grace',
+        'test': f'stdout/face-sdk-8.2,{REPO},0',
+        'params': '--grace-minor=6M',
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            'Regula Face Recognition Web API v8.2.694.1636 installed, '
+            'v8.5.863.2091 available, within the grace period',
+            'since 2026-08-04',
+        ],
+    },
+    {
+        'id': 'ok-always-ok',
+        'test': f'stdout/document-reader-9.5,{REPO},0',
+        'params': '--always-ok',
+        'assert-retc': STATE_OK,
+        'assert-in': ['v9.11.324220.2422 available [WARNING]'],
+    },
+    {
+        'id': 'warn-minor-release-without-grace',
+        'test': f'stdout/document-reader-9.5,{REPO},0',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            'v9.5.320525.2224 installed, v9.11.324220.2422 available [WARNING]',
+            '* Newer minor release since 2026-07-02 (5M 2W ago), '
+            'latest is v9.11.324220.2422 [WARNING]',
+        ],
+    },
+    {
+        'id': 'warn-minor-release-past-grace',
+        'test': f'stdout/document-reader-9.5,{REPO},0',
+        'params': '--grace-minor=5M --grace-major=12M',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['latest is v9.11.324220.2422 [WARNING]'],
+        'assert-not-in': ['tolerated'],
+    },
+    {
+        'id': 'warn-major-release-past-grace',
+        'test': f'stdout/document-reader-8.4,{REPO},0',
+        'params': '--grace-minor=6M --grace-major=11M',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['* Newer major release since 2025-12-30 (11M 3W ago)'],
+    },
+    {
+        # the minor release is tolerated, the patch release is not
+        'id': 'warn-patch-release-despite-minor-grace',
+        'test': f'stdout/document-reader-9.9-first-build,{REPO},0',
+        'params': '--grace-minor=6M --grace-major=12M',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            'v9.9.323109.2350 installed, v9.11.324220.2422 available [WARNING]',
+            'latest is v9.11.324220.2422, tolerated for 6M',
+            'latest is v9.9.323286.2357 [WARNING]',
+        ],
+    },
+    {
+        'id': 'warn-face-sdk-minor-release-past-grace',
+        'test': f'stdout/face-sdk-8.2,{REPO},0',
+        'params': '--grace-minor=4M',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['latest is v8.5.863.2091 [WARNING]'],
+    },
+    {
+        'id': 'unknown-product-without-known-releases',
+        'test': f'stdout/unknown-product,{REPO},0',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['is not a product this check knows the releases of'],
+    },
+    {
+        'id': 'unknown-version-not-numeric',
+        'test': f'stdout/version-not-numeric,{REPO},0',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['reports a version this check cannot read: `nightly`'],
+    },
+    {
+        'id': 'unknown-json-of-another-service',
+        'test': f'stdout/foreign-json,{REPO},0',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['did not return a Regula health document'],
+    },
+    {
+        'id': 'unknown-html-error-page',
+        'test': f'stdout/nginx-502-error,{REPO},0',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['did not return a Regula health document'],
+    },
+    {
+        'id': 'unknown-empty-response',
+        'test': f'stdout/empty-response,{REPO},0',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['did not return a Regula health document'],
+    },
+    {
+        # never "up to date" against an empty list
+        'id': 'unknown-repository-without-releases',
+        'test': 'stdout/document-reader-9.5,stderr/vendor-repo-empty,0',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['lists no release of `regula-document-reader-webapi`'],
+    },
+]
+
+
+class TestCheck(unittest.TestCase):
+    check = '../regula-version'
+
+
+lib.lftest.attach_tests(TestCheck, TESTS)
+
+
+if __name__ == '__main__':
+    unittest.main()
