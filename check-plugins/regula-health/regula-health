@@ -1,0 +1,354 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8; py-indent-offset: 4 -*-
+#
+# Author:  Linuxfabrik GmbH, Zurich, Switzerland
+# Contact: info (at) linuxfabrik (dot) ch
+#          https://www.linuxfabrik.ch/
+# License: The Unlicense, see LICENSE file.
+
+# https://github.com/Linuxfabrik/monitoring-plugins/blob/main/CONTRIBUTING.md
+
+"""See the check's README for more details."""
+
+import argparse
+import json
+import re
+import sys
+
+import lib.args
+import lib.base
+import lib.lftest
+import lib.time
+import lib.txt
+import lib.url
+from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
+
+__author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
+__version__ = '2026121801'
+
+DESCRIPTION = """Checks a Regula web service, such as the Document Reader or the Face SDK, through
+its health and readiness endpoints. Reports the product version, the state of the license
+and, for the Document Reader, the documents database in use. Alerts when the service does
+not answer, when it runs without a valid license, or when the license is about to
+expire."""
+
+# Nobody has to get up at night for a license, so nothing here is CRIT unless the
+# admin asks for it with `--critical`.
+DEFAULT_CRIT = None
+DEFAULT_INSECURE = False
+DEFAULT_NO_PROXY = False
+DEFAULT_TIMEOUT = 3
+DEFAULT_URL = 'http://localhost:8080'
+# Days a license has left. A license has to be ordered and paid for, which takes
+# longer than renewing a certificate.
+DEFAULT_WARN = '30:'
+
+# Both endpoints are the same on the Document Reader and the Face SDK. Verified
+# against Document Reader Web API 9.5 and Face Recognition Web API 8.2 on Rocky 9,
+# and against the vendor's OpenAPI definitions (DocumentReader-web-openapi
+# p-healthcheck.yml, FaceSDK-web-openapi healthcheck.yml).
+# `/api/healthz` answers 200 as long as the web server runs, even without any
+# license. Its license fields are `null` then.
+HEALTH_PATH = '/api/healthz'
+
+# The vendor's API examples give `9999-12-31T23:59:59Z` for a license without an
+# end date. Anything further away than a century is treated as "does not expire".
+NO_EXPIRY_DAYS = 36500
+
+# `/api/readyz` answers 200 with a valid license and 400 without one. The body
+# carries no reason.
+READY_PATH = '/api/readyz'
+
+# Stand-in for the current time under `--test`, shortly after the fixtures were
+# recorded (2026-12-18 18:00:00 UTC), so their dates give the same result on any day.
+TEST_NOW = 1797616800
+
+
+def parse_args():
+    """Parse command line arguments using argparse."""
+    parser = argparse.ArgumentParser(
+        description=DESCRIPTION,
+        epilog=lib.args.epilog(__file__),
+        formatter_class=lib.args.HelpFormatter,
+    )
+
+    parser.add_argument(
+        '-V',
+        '--version',
+        action='version',
+        version=f'%(prog)s: v{__version__} by {__author__}',
+    )
+
+    parser.add_argument(
+        '--always-ok',
+        help=lib.args.help('--always-ok'),
+        dest='ALWAYS_OK',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
+        '-c',
+        '--critical',
+        help='CRIT threshold for the number of days the license has left. '
+        'Not set by default, so the check never returns CRIT on its own. '
+        'Supports Nagios ranges. '
+        'Example: `--critical=7:`',
+        dest='CRIT',
+        default=DEFAULT_CRIT,
+    )
+
+    parser.add_argument(
+        '--insecure',
+        help=lib.args.help('--insecure'),
+        dest='INSECURE',
+        action='store_true',
+        default=DEFAULT_INSECURE,
+    )
+
+    parser.add_argument(
+        '--no-perfdata',
+        help=lib.args.help('--no-perfdata'),
+        dest='NO_PERFDATA',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
+        '--no-proxy',
+        help=lib.args.help('--no-proxy'),
+        dest='NO_PROXY',
+        action='store_true',
+        default=DEFAULT_NO_PROXY,
+    )
+
+    parser.add_argument(
+        '--proxy',
+        help=lib.args.help('--proxy'),
+        dest='PROXY',
+        default=None,
+    )
+
+    parser.add_argument(
+        '--test',
+        help=lib.args.help('--test'),
+        dest='TEST',
+        type=lib.args.csv,
+    )
+
+    parser.add_argument(
+        '--timeout',
+        help=lib.args.help('--timeout') + ' Default: %(default)s (seconds)',
+        dest='TIMEOUT',
+        type=int,
+        default=DEFAULT_TIMEOUT,
+    )
+
+    parser.add_argument(
+        '-u',
+        '--url',
+        help='Base URL of the Regula web service, without the `/api/...` path. '
+        'The Document Reader listens on port 8080 by default, the Face SDK on 41101. '
+        'Example: `--url=http://localhost:41101`. '
+        'Default: %(default)s',
+        dest='URL',
+        default=DEFAULT_URL,
+    )
+
+    parser.add_argument(
+        '-w',
+        '--warning',
+        help='WARN threshold for the number of days the license has left. '
+        'Supports Nagios ranges. '
+        'Default: %(default)s',
+        dest='WARN',
+        default=DEFAULT_WARN,
+    )
+
+    args, _ = parser.parse_known_args()
+    return args
+
+
+def fetch(args, path):
+    """Request one endpoint of the service. Returns what `lib.url.fetch()` returns
+    with `extended` and `response_on_error`: `(True, dict)` on HTTP 2xx,
+    `(False, dict)` on HTTP 4xx/5xx and `(False, errormessage)` if there was no
+    answer at all.
+    """
+    return lib.url.fetch(
+        args.URL.rstrip('/') + path,
+        extended=True,
+        insecure=args.INSECURE,
+        no_proxy=args.NO_PROXY,
+        proxy=args.PROXY,
+        response_on_error=True,
+        timeout=args.TIMEOUT,
+    )
+
+
+def get_health(args):
+    """Fetch the health document. Returns `(True, body)` or `(False, errormessage)`."""
+    success, result = fetch(args, HEALTH_PATH)
+    if success:
+        return (True, result.get('response', ''))
+    if isinstance(result, dict):
+        url = lib.txt.sanitize_sensitive_data(args.URL.rstrip('/') + HEALTH_PATH)
+        return (False, f'HTTP error {result.get("status_code")} while fetching {url}')
+    return (False, result)
+
+
+def get_ready_status(args):
+    """Fetch the readiness endpoint. Returns `(True, http_status_code)` or
+    `(False, errormessage)`.
+    """
+    success, result = fetch(args, READY_PATH)
+    if isinstance(result, dict):
+        return (True, result.get('status_code'))
+    if success:
+        return (False, f'Unexpected answer from {READY_PATH}.')
+    return (False, result)
+
+
+def is_license_valid(status_code):
+    """Translate the HTTP status of the readiness endpoint. Returns `(True, bool)` or
+    `(False, errormessage)`.
+    """
+    if status_code == 200:
+        return (True, True)
+    if status_code == 400:
+        return (True, False)
+    return (
+        False,
+        f'{READY_PATH} answered with HTTP status {status_code}, expected 200 or 400.',
+    )
+
+
+def one_line(value, maxlen=60):
+    """Shorten a value the server sent to a few words on one line.
+
+    It ends up in the message, and the server at `--url` chooses it.
+    """
+    return lib.txt.shorten(' '.join(str(value).split()), maxlen)
+
+
+def parse_health(body):
+    """Parse the health document. Returns `(True, dict)` or `(False, errormessage)`."""
+    try:
+        health = json.loads(body)
+    except ValueError:
+        health = None
+    if not isinstance(health, dict) or not health.get('app'):
+        return (
+            False,
+            f'{HEALTH_PATH} did not return a Regula health document. '
+            'Does `--url` point to a Regula web service?',
+        )
+    return (True, health)
+
+
+def main():
+    """The main function. This is where the magic happens."""
+
+    # parse the command line
+    try:
+        args = parse_args()
+    except SystemExit:
+        sys.exit(STATE_UNKNOWN)
+
+    # fetch data
+    if args.TEST is None:
+        success, body = get_health(args)
+        if not success:
+            # This check is the one that says whether the service answers, so no
+            # answer is a finding and not a plugin problem.
+            lib.base.oao(
+                f'{body}{lib.base.state2str(STATE_WARN, prefix=" ")}',
+                STATE_WARN,
+                always_ok=args.ALWAYS_OK,
+            )
+        ready_status = lib.base.coe(get_ready_status(args))
+        now = lib.time.now()
+    else:
+        # do not call the endpoints, put in test data: the health document as
+        # stdout, the HTTP status of the readiness endpoint as return code
+        body, _, ready_status = lib.lftest.test(args.TEST)
+        now = TEST_NOW
+
+    # init some vars
+    state = STATE_OK
+    perfdata = ''
+    health = lib.base.coe(parse_health(body))
+    license_valid = lib.base.coe(is_license_valid(ready_status))
+    valid_until = health.get('licenseValidUntil')
+    database = health.get('documentsDatabase')
+
+    # analyze data
+    days_left = None
+    end_date = None
+    license_state = STATE_OK
+    if not license_valid:
+        license_state = STATE_WARN
+    elif valid_until:
+        try:
+            epoch = lib.time.timestr2epoch(str(valid_until), pattern='iso8601')
+            days_left = int((epoch - now) // 86400)
+        except (OverflowError, ValueError):
+            days_left = None
+        # the date as the vendor wrote it, so it does not shift with the time zone
+        # of the host; anything else the server put there stays out of the message
+        end_date = re.match(r'\d{4}-\d{2}-\d{2}', str(valid_until))
+        if end_date is None:
+            days_left = None
+        if days_left is not None and days_left > NO_EXPIRY_DAYS:
+            days_left = None
+            valid_until = None
+    if days_left is not None:
+        license_state = lib.base.get_state(
+            days_left, args.WARN, args.CRIT, _operator='range'
+        )
+    state = lib.base.get_worst(state, license_state)
+
+    # build the message
+    msg = one_line(health['app'])
+    if health.get('version'):
+        msg += f' {one_line(health["version"], maxlen=30)}'
+    if not license_valid:
+        msg += ', no valid license'
+    elif days_left is not None:
+        msg += f', license valid until {end_date.group()} ({days_left}d left)'
+    else:
+        msg += ', license valid'
+        if not valid_until:
+            msg += ' without an end date'
+    msg += lib.base.state2str(license_state, prefix=' ')
+    if not license_valid:
+        msg += (
+            '\n\nThe service answers, but reports that its license is not valid. '
+            'Its log names the reason at startup, for example '
+            "`ONLINE_LICENSE_INACTIVE` if Regula's license server refuses the license."
+        )
+    if isinstance(database, dict) and database.get('id'):
+        msg += f'\n\nDocuments database: {one_line(database["id"], maxlen=30)}'
+        if database.get('version'):
+            msg += f' {one_line(database["version"], maxlen=30)}'
+        if database.get('exportDate'):
+            msg += f' from {one_line(database["exportDate"], maxlen=30)}'
+    if days_left is not None:
+        perfdata += lib.base.get_perfdata(
+            'license_days_left',
+            days_left,
+            warn=args.WARN,
+            crit=args.CRIT,
+        )
+
+    # over and out
+    lib.base.oao(
+        msg, state, perfdata, always_ok=args.ALWAYS_OK, no_perfdata=args.NO_PERFDATA
+    )
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception:
+        lib.base.cu()

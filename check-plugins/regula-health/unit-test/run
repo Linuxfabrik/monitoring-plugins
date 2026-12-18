@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8; py-indent-offset: 4 -*-
+#
+# Author:  Linuxfabrik GmbH, Zurich, Switzerland
+# Contact: info (at) linuxfabrik (dot) ch
+#          https://www.linuxfabrik.ch/
+# License: The Unlicense, see LICENSE file.
+
+# https://github.com/Linuxfabrik/monitoring-plugins/blob/main/CONTRIBUTING.md
+
+import sys
+
+sys.path.insert(0, '..')
+
+import unittest
+
+import lib.lftest
+from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
+
+# A fixture is the health document of `/api/healthz`, the third `--test` slot is the
+# HTTP status of `/api/readyz`: 200 with a valid license, 400 without one.
+#
+# The `*-no-license` fixtures were recorded on 2026-12-18 from a Document Reader Web
+# API 9.5 and a Face Recognition Web API 8.2 on Rocky 9, both running without a valid
+# license. No licensed instance was at hand, so the `*-licensed*` fixtures are those
+# captures with the license fields filled in from the examples in the vendor's
+# OpenAPI definitions. Under `--test` the plugin takes 2026-12-18 18:00:00 UTC as
+# the current time, which puts the license of `document-reader-licensed`
+# (2027-01-31) 44 days ahead.
+TESTS = [
+    {
+        'id': 'ok-document-reader-license-44-days-left',
+        'test': 'stdout/document-reader-licensed,,200',
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            'Regula Document Reader Web API 9.5.320525.2224, '
+            'license valid until 2027-01-31 (44d left)\n',
+            'Documents database: FullAuth 320525 from 2026-05-27',
+            "'license_days_left'=44;30:",
+        ],
+        'assert-not-in': ['[WARNING]', '[CRITICAL]'],
+    },
+    {
+        'id': 'ok-face-sdk-license-without-end-date',
+        'test': 'stdout/face-sdk-licensed-no-end-date,,200',
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            'Regula Face Recognition Web API 8.2.694.1636, '
+            'license valid without an end date',
+        ],
+        'assert-not-in': ['license_days_left', 'Documents database'],
+    },
+    {
+        'id': 'ok-license-end-date-unparsable',
+        'test': 'stdout/face-sdk-licensed-unparsable-date,,200',
+        'assert-retc': STATE_OK,
+        'assert-in': ['license valid'],
+        'assert-not-in': ['license_days_left', 'soon'],
+    },
+    {
+        'id': 'ok-no-perfdata',
+        'test': 'stdout/document-reader-licensed,,200',
+        'params': '--no-perfdata',
+        'assert-retc': STATE_OK,
+        'assert-not-in': ['license_days_left'],
+    },
+    {
+        'id': 'ok-always-ok-without-license',
+        'test': 'stdout/document-reader-no-license,,400',
+        'params': '--always-ok',
+        'assert-retc': STATE_OK,
+        'assert-in': ['no valid license [WARNING]'],
+    },
+    {
+        'id': 'warn-license-below-warn',
+        'test': 'stdout/document-reader-licensed,,200',
+        'params': '--warning=60:',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['(44d left) [WARNING]', "'license_days_left'=44;60:"],
+        'assert-not-in': ['[CRITICAL]'],
+    },
+    {
+        'id': 'crit-license-below-crit',
+        'test': 'stdout/document-reader-licensed,,200',
+        'params': '--warning=60: --critical=50:',
+        'assert-retc': STATE_CRIT,
+        'assert-in': ['(44d left) [CRITICAL]'],
+    },
+    {
+        'id': 'warn-document-reader-without-license',
+        'test': 'stdout/document-reader-no-license,,400',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            'Regula Document Reader Web API 9.5.320525.2224, '
+            'no valid license [WARNING]\n',
+            'Documents database: FullAuth 320525 from 2026-05-27',
+            'ONLINE_LICENSE_INACTIVE',
+        ],
+        'assert-not-in': ['license_days_left'],
+    },
+    {
+        'id': 'warn-face-sdk-without-license',
+        'test': 'stdout/face-sdk-no-license,,400',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            'Regula Face Recognition Web API 8.2.694.1636, no valid license [WARNING]',
+        ],
+    },
+    {
+        # the readiness endpoint decides, whatever the health document claims
+        'id': 'warn-license-fields-set-but-not-ready',
+        'test': 'stdout/document-reader-licensed,,400',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['no valid license [WARNING]'],
+        'assert-not-in': ['license_days_left', '44d left'],
+    },
+    {
+        # what the server sends ends up in the message: one line, cut off
+        'id': 'ok-oversized-fields-are-shortened',
+        'test': 'stdout/document-reader-oversized-fields,,200',
+        'assert-retc': STATE_OK,
+        'assert-regex': r'^Regula Document Reader Web A\.\.\.x+ second line 9+\.\.\.9+, ',
+        'assert-not-in': ['x' * 61, '9' * 31, 'F' * 31, 'script'],
+    },
+    {
+        'id': 'unknown-readyz-unexpected-http-status',
+        'test': 'stdout/document-reader-licensed,,503',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['/api/readyz answered with HTTP status 503'],
+    },
+    {
+        'id': 'unknown-empty-response',
+        'test': 'stdout/empty-response,,200',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['did not return a Regula health document'],
+    },
+    {
+        'id': 'unknown-html-error-page',
+        'test': 'stdout/nginx-502-error,,200',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['did not return a Regula health document'],
+    },
+    {
+        'id': 'unknown-json-of-another-service',
+        'test': 'stdout/foreign-json,,200',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['did not return a Regula health document'],
+    },
+    {
+        'id': 'unknown-json-list',
+        'test': 'stdout/json-list,,200',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['did not return a Regula health document'],
+    },
+]
+
+
+class TestCheck(unittest.TestCase):
+    check = '../regula-health'
+
+
+lib.lftest.attach_tests(TestCheck, TESTS)
+
+
+if __name__ == '__main__':
+    unittest.main()
