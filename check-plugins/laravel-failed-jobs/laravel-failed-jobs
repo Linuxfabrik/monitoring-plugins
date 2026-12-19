@@ -1,0 +1,414 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8; py-indent-offset: 4 -*-
+#
+# Author:  Linuxfabrik GmbH, Zurich, Switzerland
+# Contact: info (at) linuxfabrik (dot) ch
+#          https://www.linuxfabrik.ch/
+# License: The Unlicense, see LICENSE file.
+
+# https://github.com/Linuxfabrik/monitoring-plugins/blob/main/CONTRIBUTING.md
+
+"""See the check's README for more details."""
+
+import argparse
+import os
+import pwd
+import re
+import sys
+
+import lib.args
+import lib.base
+import lib.lftest
+import lib.shell
+import lib.txt
+from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
+
+__author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
+__version__ = '2026121801'
+
+DESCRIPTION = """Counts the queued jobs of a Laravel application that failed for good:
+jobs that threw an exception on their last allowed attempt or ran into their timeout, and
+that Laravel therefore took off the queue and put aside. Such a job is not retried on
+its own, so the mail it was to send or the import it was to run did not happen.
+Alerts when the number of failed jobs is outside `--warning` or `--critical`, by default
+from the first one on, and lists them grouped by job and queue. The alert stays until
+the jobs are retried or removed, because that is how long the work is missing.
+Asks the application itself with `php artisan queue:failed`, run as the user the
+application runs as, so it works with every place Laravel can keep failed jobs in.
+Requires a sudo rule for that one command unless the check already runs as that user."""
+
+DEFAULT_CRITICAL = None
+DEFAULT_PATH = '/var/www/html'
+DEFAULT_PHP_PATH = '/usr/bin/php'
+# Measured at 0.2 s on a container and 0.4 s on a production host; the application
+# boots completely for every artisan command.
+DEFAULT_TIMEOUT = 8
+DEFAULT_WARNING = '0'
+
+# The accounts PHP applications run as on the Red Hat and on the Debian family; the
+# first one this host knows is the default of `--user`.
+USER_CANDIDATES = ('apache', 'www-data')
+
+# What `queue:failed` prints per job (`ListFailedCommand::displayFailedJobs()`):
+# when it failed and its id on the left, `connection@queue` and the class of the
+# job on the right, with a row of dots in between on a terminal and blanks
+# otherwise. The time is in the application's time zone. A job that is not a class
+# (a closure) has an empty or a generic name. The id is a UUID with the
+# `database-uuids` store Laravel ships with, and a number with the older
+# `database` store.
+# Verified against Laravel 10.0 (source), 12.77 and 13.48 on Fedora 43 with PHP 8.4.
+JOB_REGEX = re.compile(
+    r'^\s*(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) (\S+)[\s.]+(\S+)@(\S+)(?: (\S.*?))?\s*$'
+)
+# `No failed jobs found.` since Laravel 9.21, `No failed jobs!` before.
+NO_JOBS_REGEX = re.compile(r'No failed jobs')
+# PHP's answer to a script that is not there, on standard error.
+# Verified with PHP 8.4 on Fedora 43.
+NO_APPLICATION_REGEX = re.compile(r'^Could not open input file: ', re.MULTILINE)
+# sudo's answers to a command no rule permits.
+SUDO_REFUSED = ('a password is required', 'is not allowed to', 'not in the sudoers')
+
+# How much of an error artisan printed is passed on: the class of the exception and
+# its message come first, the source code around the line that threw it after them.
+OUTPUT_LINES = 2
+OUTPUT_MAX_LEN = 300
+
+
+def parse_args():
+    """Parse command line arguments using argparse."""
+    parser = argparse.ArgumentParser(
+        description=DESCRIPTION,
+        epilog=lib.args.epilog(__file__),
+        formatter_class=lib.args.HelpFormatter,
+    )
+
+    parser.add_argument(
+        '-V',
+        '--version',
+        action='version',
+        version=f'%(prog)s: v{__version__} by {__author__}',
+    )
+
+    parser.add_argument(
+        '--always-ok',
+        help=lib.args.help('--always-ok'),
+        dest='ALWAYS_OK',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
+        '-c',
+        '--critical',
+        help='CRIT threshold for the number of failed jobs. '
+        'Supports Nagios ranges. '
+        'Example: `--critical=100`. '
+        'Default: %(default)s',
+        dest='CRIT',
+        default=DEFAULT_CRITICAL,
+    )
+
+    parser.add_argument(
+        '--ignore',
+        help='Ignore a failed job whose queue and class match this Python regular '
+        'expression. '
+        'Matched against `connection@queue class`, for example '
+        '`redis@mail App\\Jobs\\SendInvoice`. '
+        + lib.args.help('--ignore-regex')
+        + " Example: `--ignore='@low '`",
+        action='append',
+        default=None,
+        dest='IGNORE',
+    )
+
+    parser.add_argument(
+        '--path',
+        help='Directory of the Laravel application, the one that holds `artisan`. '
+        'For a deployment with releases, the link to the current one. '
+        'Has to be spelled the way the sudo rule spells it. '
+        'Example: `--path=/var/www/html/shop/current`. '
+        'Default: %(default)s',
+        dest='PATH',
+        default=DEFAULT_PATH,
+    )
+
+    parser.add_argument(
+        '--php-path',
+        help='PHP command line interpreter to run `artisan` with. '
+        'Has to be the binary the sudo rule names. '
+        'Example: `--php-path=/usr/bin/php8.3`. '
+        'Default: %(default)s',
+        dest='PHP_PATH',
+        default=DEFAULT_PHP_PATH,
+    )
+
+    parser.add_argument(
+        '--test',
+        help=lib.args.help('--test'),
+        dest='TEST',
+        type=lib.args.csv,
+    )
+
+    parser.add_argument(
+        '--timeout',
+        help=lib.args.help('--timeout') + ' Default: %(default)s (seconds)',
+        dest='TIMEOUT',
+        type=int,
+        default=DEFAULT_TIMEOUT,
+    )
+
+    parser.add_argument(
+        '--user',
+        help='User the application runs as, and `artisan` is run as. '
+        'Requires the right to `sudo -u <user>` unless the check runs as that '
+        'user already. '
+        'Example: `--user=nginx`. '
+        'Default: the first of ' + ', '.join(USER_CANDIDATES) + ' this host knows',
+        dest='USER',
+        default=None,
+    )
+
+    parser.add_argument(
+        '-w',
+        '--warning',
+        help='WARN threshold for the number of failed jobs. '
+        'Supports Nagios ranges. '
+        'Example: `--warning=10`. '
+        'Default: %(default)s',
+        dest='WARN',
+        default=DEFAULT_WARNING,
+    )
+
+    args, _ = parser.parse_known_args()
+    return args
+
+
+def get_user(name):
+    """Return the user to run `artisan` as: the one named, or the first of
+    USER_CANDIDATES this host knows. `(False, errormessage)` if there is none."""
+    candidates = (name,) if name else USER_CANDIDATES
+    for candidate in candidates:
+        try:
+            pwd.getpwnam(candidate)
+        except KeyError:
+            continue
+        return True, candidate
+    return False, (
+        f'Found none of the users {", ".join(candidates)} on this host. Name the'
+        f' user the application runs as with `--user`.'
+    )
+
+
+def get_command(args, user):
+    """Build the command, every value checked before it gets near a command line."""
+    php = lib.base.coe(lib.shell.safe_cli_value(args.PHP_PATH, '--php-path'))
+    path = lib.base.coe(lib.shell.safe_cli_value(args.PATH, '--path'))
+    lib.base.coe(lib.shell.safe_cli_value(user, '--user'))
+    # Only the file name is appended and links are left unresolved: sudo matches the
+    # arguments of a rule as literal strings, so the path has to arrive there the
+    # way the rule spells it. Whether the file is there is left to PHP, because the
+    # monitoring user usually cannot look into the application's directory.
+    return [
+        php,
+        os.path.normpath(os.path.join(path, 'artisan')),
+        'queue:failed',
+        '--no-ansi',
+    ]
+
+
+def run_artisan(args, cmd, user):
+    """Run `artisan queue:failed` and return `(stdout, stderr, retc)`."""
+    # Already the user the application runs as (a check run through `sudo -u`, or a
+    # container without sudo): nothing to switch.
+    run_as = None if pwd.getpwuid(os.geteuid()).pw_name == user else user
+    # run_as_session: the sudo rule names the permitted command with its exact
+    # arguments, and exporting the session runtime directory would put an `env` in
+    # front of it.
+    success, result = lib.shell.shell_exec(
+        cmd,
+        timeout=args.TIMEOUT,
+        run_as=run_as,
+        run_as_session=False,
+    )
+    if not success:
+        if result.startswith('Timeout after'):
+            lib.base.oao(
+                f'{result.rstrip(".")}. The application did not list its failed'
+                f' jobs in time, which usually means it cannot reach its database.',
+                STATE_WARN,
+                always_ok=args.ALWAYS_OK,
+            )
+        lib.base.cu(result)
+    return result
+
+
+def shorten_output(text):
+    """Return the first lines of what a command printed as one short line, with
+    anything that looks like a secret masked."""
+    lines = [line.strip() for line in lib.txt.strip_ansi(text).splitlines()]
+    # a production application prints `In Connection.php line 857:` above the message
+    lines = [line.rstrip(':') for line in lines if line][:OUTPUT_LINES]
+    text = lib.txt.sanitize_sensitive_data(': '.join(lines))
+    if len(text) > OUTPUT_MAX_LEN:
+        text = text[: OUTPUT_MAX_LEN - 3] + '...'
+    return text
+
+
+def parse_jobs(args, cmd, user, stdout, stderr, retc):
+    """
+    Take the output of `queue:failed` apart into one dict per failed job.
+
+    Everything that is not a list of jobs ends the check as UNKNOWN: the check
+    learned nothing about the jobs then, and whether the application is up is the
+    job of another check.
+    """
+    refused = stderr.strip()
+    if any(needle in refused for needle in SUDO_REFUSED):
+        lib.base.cu(
+            f'Not allowed to run `{" ".join(cmd)}` as "{user}". Add a sudo rule for'
+            f' exactly this command as that user (see `assets/sudoers`), or correct'
+            f' `--path`, `--php-path` and `--user`.'
+        )
+    if NO_APPLICATION_REGEX.search(stderr) or NO_APPLICATION_REGEX.search(stdout):
+        lib.base.cu(
+            f'No Laravel application found at "{args.PATH}": there is no `artisan`'
+            f' in it. Name its directory with `--path`.'
+        )
+    jobs = []
+    unparsed = []
+    for line in stdout.splitlines():
+        if not line.strip():
+            continue
+        match = JOB_REGEX.match(line)
+        if not match:
+            unparsed.append(line)
+            continue
+        jobs.append(
+            {
+                'failed_at': match.group(1),
+                'id': match.group(2),
+                'queue': f'{match.group(3)}@{match.group(4)}',
+                'class': (match.group(5) or '').strip() or '(unnamed)',
+            }
+        )
+    if retc == 0 and not unparsed:
+        return jobs
+    if retc == 0 and not jobs and NO_JOBS_REGEX.search(stdout):
+        return jobs
+    lib.base.cu(
+        f'`{" ".join(cmd)}` did not list the failed jobs (exit code {retc}): '
+        f'{shorten_output(stdout + stderr) or "no output"}'
+    )
+    return jobs
+
+
+def main():
+    """The main function. This is where the magic happens."""
+
+    # parse the command line
+    try:
+        args = parse_args()
+    except SystemExit:
+        sys.exit(STATE_UNKNOWN)
+
+    # set default values for append parameters that were not specified
+    if args.IGNORE is None:
+        args.IGNORE = []
+
+    # fetch data
+    compiled_ignore = [
+        lib.base.coe(item) for item in lib.txt.compile_regex(args.IGNORE, '--ignore')
+    ]
+    user = lib.base.coe(get_user(args.USER))
+    cmd = get_command(args, user)
+    if args.TEST is None:
+        stdout, stderr, retc = run_artisan(args, cmd, user)
+    else:
+        # do not call the command, put in test data
+        stdout, stderr, retc = lib.lftest.test(args.TEST)
+
+    # init some vars
+    msg = ''
+    state = STATE_OK
+    perfdata = ''
+    groups = {}
+    ignored = []
+
+    # analyze data
+    jobs = parse_jobs(args, cmd, user, stdout, stderr, retc)
+    for job in jobs:
+        name = f'{job["queue"]} {job["class"]}'
+        if any(item.search(name) for item in compiled_ignore):
+            ignored.append(name)
+            continue
+        group = groups.setdefault(
+            name,
+            {'class': job['class'], 'queue': job['queue'], 'count': 0, 'last': ''},
+        )
+        group['count'] += 1
+        group['last'] = max(group['last'], job['failed_at'])
+    failed = sum(group['count'] for group in groups.values())
+    state = lib.base.get_state(failed, args.WARN, args.CRIT, _operator='range')
+
+    # build the message
+    if failed:
+        last = max(group['last'] for group in groups.values())
+        msg = (
+            f'{failed} failed {lib.txt.pluralize("job", failed)}'
+            f'{lib.base.state2str(state, prefix=" ")}, the last at {last}'
+            f' (application time).'
+        )
+        if state == STATE_OK:
+            msg = f'Everything is ok. {msg}'
+    elif ignored:
+        msg = 'Everything is ok. ' + lib.txt.filtered_out(
+            f'{len(ignored)} failed {lib.txt.pluralize("job", len(ignored))}',
+            ignored,
+            [('--ignore', args.IGNORE)],
+        )
+    else:
+        msg = 'Everything is ok. No failed jobs.'
+    if failed and ignored:
+        msg += f' {len(ignored)} more ignored.'
+
+    if groups:
+        table_data = sorted(
+            groups.values(), key=lambda group: (-group['count'], group['class'])
+        )
+        msg += '\n\n' + lib.base.get_table(
+            table_data,
+            ['class', 'queue', 'count', 'last'],
+            header=['Job', 'Queue', 'Failed', 'Last'],
+        )
+    if failed and state != STATE_OK:
+        # one command for each way out, ready to run
+        artisan = f'sudo --user={user} {cmd[0]} {cmd[1]}'
+        msg += (
+            f'\n\nRecommendations:\n'
+            f'* See why a job failed with `{artisan} queue:failed` for its id and'
+            f' the application log for its exception\n'
+            f'* Once the cause is fixed, run them again with'
+            f' `{artisan} queue:retry all`\n'
+            f'* Jobs that are not worth running any more are removed with'
+            f' `{artisan} queue:flush`, or only those older than 48 hours with'
+            f' `{artisan} queue:flush --hours=48`'
+        )
+
+    perfdata += lib.base.get_perfdata(
+        'laravel_failed_jobs',
+        failed,
+        uom=None,
+        warn=args.WARN,
+        crit=args.CRIT,
+        _min=0,
+    )
+
+    # over and out
+    lib.base.oao(msg, state, perfdata, always_ok=args.ALWAYS_OK)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception:
+        lib.base.cu()

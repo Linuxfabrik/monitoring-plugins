@@ -1,0 +1,227 @@
+{
+    "Command": {
+        "cmd-check-laravel-failed-jobs": {
+            "arguments": {
+                "--always-ok": {
+                    "set_if": "$laravel_failed_jobs_always_ok$"
+                },
+                "--critical": {
+                    "value": "$laravel_failed_jobs_critical$"
+                },
+                "--ignore": {
+                    "value": "$laravel_failed_jobs_ignore$",
+                    "repeat_key": true
+                },
+                "--path": {
+                    "value": "$laravel_failed_jobs_path$"
+                },
+                "--php-path": {
+                    "value": "$laravel_failed_jobs_php_path$"
+                },
+                "--timeout": {
+                    "value": "$laravel_failed_jobs_timeout$"
+                },
+                "--user": {
+                    "value": "$laravel_failed_jobs_user$"
+                },
+                "--warning": {
+                    "value": "$laravel_failed_jobs_warning$"
+                }
+            },
+            "command": "/usr/lib64/nagios/plugins/laravel-failed-jobs",
+            "disabled": false,
+            "fields": [
+                {
+                    "datafield_id": 1,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 2,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 3,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 4,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 5,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 6,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 7,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 8,
+                    "is_required": "n",
+                    "var_filter": null
+                }
+            ],
+            "imports": [],
+            "is_string": null,
+            "methods_execute": "PluginCheck",
+            "object_name": "cmd-check-laravel-failed-jobs",
+            "object_type": "object",
+            "timeout": "10",
+            "vars": {},
+            "zone": null,
+            "uuid": "1e017237-a456-4bd8-9693-2bbd698a4222"
+        }
+    },
+    "ServiceTemplate": {
+        "tpl-service-laravel-failed-jobs": {
+            "action_url": null,
+            "apply_for": null,
+            "assign_filter": null,
+            "check_command": "cmd-check-laravel-failed-jobs",
+            "check_interval": 300,
+            "check_period": null,
+            "check_timeout": null,
+            "command_endpoint": null,
+            "disabled": false,
+            "display_name": null,
+            "enable_active_checks": null,
+            "enable_event_handler": null,
+            "enable_flapping": null,
+            "enable_notifications": true,
+            "enable_passive_checks": null,
+            "enable_perfdata": true,
+            "event_command": null,
+            "fields": [],
+            "flapping_threshold_high": null,
+            "flapping_threshold_low": null,
+            "groups": [],
+            "host": null,
+            "icon_image": "laravel-failed-jobs.svg",
+            "icon_image_alt": null,
+            "imports": [
+                "tpl-service-generic"
+            ],
+            "max_check_attempts": 5,
+            "notes": "Counts the queued jobs of a Laravel application that failed for good: jobs that threw an exception on their last allowed attempt or ran into their timeout, and that Laravel therefore took off the queue and put aside. Such a job is not retried on its own, so the mail it was to send or the import it was to run did not happen. Alerts when the number of failed jobs is outside `--warning` or `--critical`, by default from the first one on, and lists them grouped by job and queue. The alert stays until the jobs are retried or removed, because that is how long the work is missing. Asks the application itself with `php artisan queue:failed`, run as the user the application runs as, so it works with every place Laravel can keep failed jobs in. Requires a sudo rule for that one command unless the check already runs as that user.",
+            "notes_url": "https://linuxfabrik.github.io/monitoring-plugins/check-plugins/laravel-failed-jobs/",
+            "object_name": "tpl-service-laravel-failed-jobs",
+            "object_type": "template",
+            "retry_interval": 15,
+            "service_set": null,
+            "template_choice": null,
+            "use_agent": null,
+            "use_var_overrides": null,
+            "vars": {
+                "criticality": "B",
+                "laravel_failed_jobs_always_ok": false,
+                "laravel_failed_jobs_ignore": [],
+                "laravel_failed_jobs_path": "/var/www/html",
+                "laravel_failed_jobs_php_path": "/usr/bin/php",
+                "laravel_failed_jobs_timeout": 8,
+                "laravel_failed_jobs_warning": "0"
+            },
+            "volatile": null,
+            "zone": null,
+            "uuid": "aa7177b8-4257-4f5e-a89e-5529ecb1a9b6"
+        }
+    },
+    "Datafield": {
+        "1": {
+            "varname": "laravel_failed_jobs_always_ok",
+            "caption": "Laravel Failed Jobs: Always OK?",
+            "description": "Always returns OK.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "a8cad1c1-6f22-4633-857c-c150ec64f31e"
+        },
+        "2": {
+            "varname": "laravel_failed_jobs_critical",
+            "caption": "Laravel Failed Jobs: Critical",
+            "description": "CRIT threshold for the number of failed jobs. Supports Nagios ranges. Example: `--critical=100`.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "86b293a9-20e6-437f-bcdf-e4f08fbd4f3d"
+        },
+        "3": {
+            "varname": "laravel_failed_jobs_ignore",
+            "caption": "Laravel Failed Jobs: Ignore",
+            "description": "Ignore a failed job whose queue and class match this Python regular expression. Matched against `connection@queue class`, for example `redis@mail App\\Jobs\\SendInvoice`. Any item matching this Python regex will be ignored. Can be specified multiple times. Example: `(?i)linuxfabrik` for a case-insensitive match. Example: `--ignore='@low '`",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeArray",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "d0e6ad0f-9196-40fb-8eda-61e282fbdd5f"
+        },
+        "4": {
+            "varname": "laravel_failed_jobs_path",
+            "caption": "Laravel Failed Jobs: Path",
+            "description": "Directory of the Laravel application, the one that holds `artisan`. For a deployment with releases, the link to the current one. Has to be spelled the way the sudo rule spells it. Example: `--path=/var/www/html/shop/current`.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "9571952a-ab24-4a9f-ad6e-f7d4f8bcfbcf"
+        },
+        "5": {
+            "varname": "laravel_failed_jobs_php_path",
+            "caption": "Laravel Failed Jobs: PHP Path",
+            "description": "PHP command line interpreter to run `artisan` with. Has to be the binary the sudo rule names. Example: `--php-path=/usr/bin/php8.3`.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "7a0f6585-f996-4acd-a054-b40c4792aa87"
+        },
+        "6": {
+            "varname": "laravel_failed_jobs_timeout",
+            "caption": "Laravel Failed Jobs: Timeout",
+            "description": "Network timeout in seconds.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "cca199d0-ca53-444a-a17a-5194ac9f7c33"
+        },
+        "7": {
+            "varname": "laravel_failed_jobs_user",
+            "caption": "Laravel Failed Jobs: User",
+            "description": "User the application runs as, and `artisan` is run as. Requires the right to `sudo -u <user>` unless the check runs as that user already. Example: `--user=nginx`. Default: the first of apache, www-data this host knows",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "13aa4b14-17d2-41f1-a6d2-7536bb9111e6"
+        },
+        "8": {
+            "varname": "laravel_failed_jobs_warning",
+            "caption": "Laravel Failed Jobs: Warning",
+            "description": "WARN threshold for the number of failed jobs. Supports Nagios ranges. Example: `--warning=10`.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "8b647771-d65c-433a-9fb4-dac1526db10a"
+        }
+    }
+}

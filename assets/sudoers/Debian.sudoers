@@ -75,5 +75,14 @@ Cmnd_Alias LF_LIBRENMS_VALIDATE = /usr/bin/php /opt/librenms/validate.php -s,\
                     /usr/bin/php /opt/librenms/validate.php -s -g mail,\
                     /usr/bin/php /opt/librenms/validate.php -s -g rrdcheck
 
+# laravel-failed-jobs does not run as root. It asks the application for its failed jobs,
+# which runs the application's code, so that happens as the user the application runs
+# as. The command is listed with the exact arguments the check uses, for the reason
+# given above. Adjust the path here if the application does not live in /var/www/html
+# or PHP is not at /usr/bin/php, add a line per further application, and pass the same
+# values to the check via --path and --php-path. The colon has to stay escaped.
+Cmnd_Alias LF_LARAVEL_FAILED_JOBS = /usr/bin/php /var/www/html/artisan queue\:failed --no-ansi
+
 nagios ALL = NOPASSWD: LF_NAGIOS
+nagios ALL = (www-data) NOPASSWD: LF_LARAVEL_FAILED_JOBS
 nagios ALL = (librenms) NOPASSWD: LF_LIBRENMS_VALIDATE

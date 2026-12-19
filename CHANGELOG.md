@@ -30,6 +30,7 @@ Monitoring Plugins:
 * icinga-director-basket-drift: Warns when Linuxfabrik objects in the Icinga Director differ from the basket of the installed plugins.
 * icinga-director-overrides: Lists the service variables overridden per host in the Icinga Director, and overrides without effect.
 * icinga-director-template-overrides: Lists where your own templates in the Icinga Director override the Linuxfabrik templates.
+* laravel-failed-jobs: Warns when queued jobs of a Laravel application failed for good and wait to be retried or removed.
 * laravel-logfile: Warns when a Laravel application logs uncaught exceptions or other errors.
 * regula-health: Warns when a Regula Document Reader or Face SDK service does not answer or has no valid license.
 * regula-version: Warns when a Regula Document Reader or Face SDK service lags behind the vendor's releases for too long.
