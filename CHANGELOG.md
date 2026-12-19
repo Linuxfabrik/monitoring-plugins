@@ -145,6 +145,7 @@ Monitoring Plugins:
 * aide-logfile: The difference graphs no longer break off for hours after an accepted AIDE database update.
 * apache-httpd-logfile, mysql-logfile, php-fpm-logfile, postfix-logfile, sshd-logfile: An empty log right after a rotation no longer hides what the rotated log holds.
 * apache-httpd-security: A lock file in `/tmp` or a core dump directory in the document root gets the advice to move it, instead of a `chmod` that would break `/tmp`.
+* dhcp-relayed: Shows the DHCP server instead of the PXE next server as server ID, and `n/a` instead of random bytes for a subnet mask or broadcast address the server did not send ([#1713](https://github.com/Linuxfabrik/monitoring-plugins/issues/1713), [#1714](https://github.com/Linuxfabrik/monitoring-plugins/issues/1714)).
 * dmesg: Ignores `SMBus base address uninitialized` on Intel hosts too.
 * graylog-version: No longer times out right after a reboot on RHEL 8.
 * memory-paging: Workers coming and going no longer show as swap gained, and swap they share counts once with sudo.

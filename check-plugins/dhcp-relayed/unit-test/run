@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8; py-indent-offset: 4 -*-
+#
+# Author:  Linuxfabrik GmbH, Zurich, Switzerland
+# Contact: info (at) linuxfabrik (dot) ch
+#          https://www.linuxfabrik.ch/
+# License: The Unlicense, see LICENSE file.
+
+# https://github.com/Linuxfabrik/monitoring-plugins/blob/main/CONTRIBUTING.md
+
+"""Unit tests for dhcp-relayed.
+
+The plugin needs port 68 and a DHCP server, so these tests build DHCPOFFER packets and
+check how the plugin decodes their options.
+"""
+
+import importlib.machinery
+import importlib.util
+import os
+import sys
+import unittest
+
+sys.path.insert(0, '..')
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PLUGIN = os.path.join(HERE, '..', 'dhcp-relayed')
+
+MAGIC_COOKIE = b'\x63\x82\x53\x63'
+MESSAGE_TYPE = b'\x35\x01\x02'
+SERVER_ID = b'\x36\x04\xc0\x00\x02\x02'
+SUBNET_MASK = b'\x01\x04\xff\xff\xff\x00'
+BROADCAST = b'\x1c\x04\xc0\x00\x02\xff'
+END = b'\xff'
+
+
+def _load_plugin_module():
+    """Import the hyphen-named plugin as a Python module for direct function
+    unit tests."""
+    loader = importlib.machinery.SourceFileLoader('dhcp_relayed', PLUGIN)
+    spec = importlib.util.spec_from_loader('dhcp_relayed', loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+class TestCheck(unittest.TestCase):
+    def setUp(self):
+        self.plugin = _load_plugin_module()
+
+    def _decode(self, options, cookie=MAGIC_COOKIE):
+        """Decode an offer and return subnet mask, broadcast address and server ID."""
+        # htype, hlen, hops and the start of the xid are what the plugin printed for a
+        # missing option
+        packet = b'\x02\x01\x06\x00\x73' + b'\x00' * 231 + cookie + options
+        options = self.plugin.decode_dhcp_options(packet)
+        return tuple(self.plugin.get_ip_option(options, code) for code in (1, 28, 54))
+
+    def test_parses_all_options(self):
+        self.assertEqual(
+            self._decode(MESSAGE_TYPE + SERVER_ID + SUBNET_MASK + BROADCAST + END),
+            ('255.255.255.0', '192.0.2.255', '192.0.2.2'),
+        )
+
+    def test_missing_options(self):
+        self.assertEqual(self._decode(MESSAGE_TYPE + END), ('n/a', 'n/a', 'n/a'))
+
+    def test_option_code_inside_another_value(self):
+        # option 43 (vendor specific) holds bytes that look like options 1 and 28
+        vendor = b'\x2b\x0c' + b'\x01\x04\x0a\x0a\x0a\x0a' + b'\x1c\x04\x0b\x0b\x0b\x0b'
+        self.assertEqual(
+            self._decode(vendor + SUBNET_MASK + SERVER_ID + END),
+            ('255.255.255.0', 'n/a', '192.0.2.2'),
+        )
+
+    def test_pad_options(self):
+        self.assertEqual(
+            self._decode(b'\x00\x00' + SUBNET_MASK + b'\x00' + SERVER_ID + END),
+            ('255.255.255.0', 'n/a', '192.0.2.2'),
+        )
+
+    def test_nothing_after_the_end_option(self):
+        self.assertEqual(
+            self._decode(SUBNET_MASK + END + BROADCAST), ('255.255.255.0', 'n/a', 'n/a')
+        )
+
+    def test_truncated_option(self):
+        self.assertEqual(
+            self._decode(SUBNET_MASK + SERVER_ID[:4]), ('255.255.255.0', 'n/a', 'n/a')
+        )
+        self.assertEqual(
+            self._decode(SUBNET_MASK + SERVER_ID[:1]), ('255.255.255.0', 'n/a', 'n/a')
+        )
+
+    def test_no_magic_cookie(self):
+        self.assertEqual(
+            self._decode(SUBNET_MASK, cookie=b'\x00' * 4), ('n/a', 'n/a', 'n/a')
+        )
+
+
+if __name__ == '__main__':
+    unittest.main()
