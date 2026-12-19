@@ -6,7 +6,7 @@ Counts the queued jobs of a Laravel application that failed for good: jobs that 
 
 **Important Notes:**
 
-* One check per application: name its directory with `--path`. For a deployment with releases, that is the link to the current release.
+* One check per application: name its directory with `--path`. For a deployment with releases, that is the link to the current release. Because each application needs a path and a sudo rule of its own, the check is added as a service per application and is not part of the Laravel Service Set.
 * The check does not run as root, because `artisan` runs the code of the application. The monitoring user needs a sudo rule that permits exactly `/usr/bin/php /var/www/html/artisan queue:failed --no-ansi` as the user the application runs as. `assets/sudoers` ships it for an application in `/var/www/html`; adjust the path there and add a line per further application. `--path` and `--php-path` have to be spelled the way the rule spells them.
 * `--user` defaults to `apache` on the Red Hat family and to `www-data` on Debian and Ubuntu, whichever the host knows.
 * An application configured to keep no failed jobs (`QUEUE_FAILED_DRIVER=null`) always reports none.
