@@ -6,7 +6,8 @@ Scans the logs of the Laravel applications on this host for the lines written at
 
 **Important Notes:**
 
-* One check covers all Laravel applications of a host: every directory below `/var/www` and `/var/www/html` that holds an `artisan`, and its `current` link where the application is deployed with releases. Applications elsewhere are named with `--path`, a directory or a pattern such as `/srv/www/*/current`; naming one path also limits the check to it.
+* One check covers all Laravel applications of a host: every directory below `/var/www` and `/var/www/html` that holds an `artisan`, and its `current` link where the application is deployed with releases. Applications elsewhere are added with `--extend-path`, a directory or a pattern such as `/srv/www/*/current`; `--path` replaces the places to look and so limits the check to what it names.
+* Applications are read below `/opt`, `/srv` and `/var/www` only, because the check runs as root and is told where to look. One installed elsewhere has to be bind-mounted into one of them; a link does not count.
 * `--lookback` has to be longer than the time the monitoring system needs to turn a state hard (check interval times attempts), otherwise a single line never leads to a notification.
 * Laravel does not log what it considers the visitor's fault: a page that does not exist, a failed validation, a missing login, an expired form token. A flood of those is in the access log of the web server, not here.
 * `WARNING` lines do not alert by default, because Laravel writes PHP deprecation notices at that level where the application asks for them. `--warning-level=WARNING` changes that.
@@ -41,7 +42,8 @@ Scans the logs of the Laravel applications on this host for the lines written at
 ```text
 usage: laravel-logfile [-h] [-V] [--always-ok]
                        [--critical-level {EMERGENCY,ALERT,CRITICAL,ERROR,WARNING,none}]
-                       [--ignore IGNORE] [--lookback LOOKBACK] [--match MATCH]
+                       [--extend-path EXTEND_PATH] [--ignore IGNORE]
+                       [--lookback LOOKBACK] [--match MATCH]
                        [--no-match-severity {ok,warn,crit,unknown}]
                        [--path PATH] [--timeout TIMEOUT]
                        [--warning-level {EMERGENCY,ALERT,CRITICAL,ERROR,WARNING,none}]
@@ -71,6 +73,11 @@ options:
                         as well. Case-sensitive. `none` lets no level return
                         CRITICAL. Example: `--critical-level=CRITICAL`.
                         Default: none
+  --extend-path EXTEND_PATH
+                        Directory of a Laravel application, or a pattern to
+                        find some, appended to the default or the `--path`
+                        list. Can be specified multiple times. Example:
+                        `--extend-path='/srv/www/*/current'`
   --ignore IGNORE       Ignore a log line matching this Python regular
                         expression. Matched against the first line of a
                         message, the one that carries the level and the class
@@ -103,8 +110,9 @@ options:
                         `artisan` and `storage/`; for a deployment with
                         releases, the link to the current one. With a wildcard
                         it is a place to look for applications: every match
-                        that holds an `artisan` is read. Can be specified
-                        multiple times. Example:
+                        that holds an `artisan` is read. Replaces the default
+                        list, use `--extend-path` to append to it. Can be
+                        specified multiple times. Example:
                         `--path='/srv/www/*/current'`. Default: /var/www/*,
                         /var/www/*/current, /var/www/html/*,
                         /var/www/html/*/current
@@ -189,9 +197,9 @@ Read 3.6K lines from 3 files of 2 applications, covering 2026-12-17 00:00 .. 202
 
 ### No Laravel application found
 
-`No Laravel application found in /var/www/*, /var/www/*/current, /var/www/html/*, /var/www/html/*/current: nothing there holds an artisan`
+`No Laravel application found in /var/www/*, /var/www/*/current, /var/www/html/*, /var/www/html/*/current: nothing there holds an artisan, or it is not below /opt, /srv, /var/www, where this check reads`
 
-The applications live elsewhere: name the directory that holds `artisan` and `storage/` with `--path`, or a pattern that matches it. Without sudo, the monitoring user usually cannot enter it: run the check with sudo (see `assets/sudoers`).
+The applications live elsewhere below `/opt`, `/srv` or `/var/www`: name the directory that holds `artisan` and `storage/` with `--extend-path`, or a pattern that matches it. Without sudo, the monitoring user usually cannot enter it: run the check with sudo (see `assets/sudoers`).
 
 ### No log file yet
 

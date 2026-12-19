@@ -21,12 +21,13 @@ import lib.args
 import lib.base
 import lib.disk
 import lib.human
+import lib.lftest
 import lib.logsource
 import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026121901'
+__version__ = '2026121903'
 
 DESCRIPTION = """Scans the logs of the Laravel applications on this host for the lines
 written at a level that says something is wrong: the exceptions nobody caught, which Laravel logs as
@@ -66,6 +67,12 @@ DEFAULT_PATHS = (
     '/var/www/html/*/current',
 )
 ARTISAN = 'artisan'
+# This check runs as root and is told where to look, so it reads below these
+# directories only: where web applications are installed, and where an account
+# without privileges cannot create a directory of its own. Without that, anybody
+# allowed to run the check could have it read a log named like Laravel's anywhere
+# on the host.
+READ_ROOTS = ('/opt', '/srv', '/var/www')
 WILDCARDS = '*?['
 DEFAULT_TIMEOUT = 8
 DEFAULT_WARNING_LEVEL = 'ERROR'
@@ -214,6 +221,16 @@ def parse_args():
         default=False,
     )
 
+    # Hidden, for the unit tests: a directory that stands in for `/`, so the tests
+    # can build their applications below it. Only one inside the check's own
+    # `unit-test/` directory is accepted, see main().
+    parser.add_argument(
+        '--config-root',
+        help=argparse.SUPPRESS,
+        dest='CONFIG_ROOT',
+        default='',
+    )
+
     parser.add_argument(
         '--critical-level',
         help='Least severe Laravel log level that returns CRITICAL. '
@@ -226,6 +243,17 @@ def parse_args():
         dest='CRITICAL_LEVEL',
         choices=LEVEL_CHOICES,
         default=DEFAULT_CRITICAL_LEVEL,
+    )
+
+    parser.add_argument(
+        '--extend-path',
+        help='Directory of a Laravel application, or a pattern to find some, '
+        'appended to the default or the `--path` list. '
+        'Can be specified multiple times. '
+        "Example: `--extend-path='/srv/www/*/current'`",
+        action='append',
+        default=None,
+        dest='EXTEND_PATH',
     )
 
     parser.add_argument(
@@ -283,6 +311,7 @@ def parse_args():
         'one. '
         'With a wildcard it is a place to look for applications: every match that '
         'holds an `artisan` is read. '
+        'Replaces the default list, use `--extend-path` to append to it. '
         'Can be specified multiple times. '
         "Example: `--path='/srv/www/*/current'`. "
         f'Default: {", ".join(DEFAULT_PATHS)}',
@@ -317,9 +346,10 @@ def parse_args():
     return args
 
 
-def get_log_files(path):
+def get_log_files(path, roots):
     """
-    Find the log files of the application at `path`.
+    Find the log files of the application at `path`, which has to lie below one of
+    `roots`, and so does its log directory.
 
     Returns `(True, (directory, files))`, with the directory resolved and the files
     in the order they were written, the most recent last and at most LOG_FILES of
@@ -327,13 +357,21 @@ def get_log_files(path):
     the check is not allowed to.
 
     This check runs as root and `--path` is the caller's, so the directory cannot
-    be trusted, and neither can what an application user put into it. It is only
-    listed here: a link is never taken for a log file, and every file is opened by
-    `lib.logsource`, which refuses one that is not a regular file inside this
-    directory. What the check can be pointed at is therefore a file that is named
-    like a Laravel log, which is what it is there to read.
+    be trusted, and neither can what an application user put into it. Both the
+    application and the directory its `storage/logs` resolves to have to lie below
+    READ_ROOTS, checked before anything is listed and answered like a directory
+    that does not exist. The directory is only listed here: a link is never taken
+    for a log file, and every file is opened by `lib.logsource`, which refuses one
+    that is not a regular file inside this directory.
     """
+    not_found = (
+        f'No Laravel application found at "{path}": there is no `{LOG_DIRECTORY}`'
+        f' to read in it, or it is not below {", ".join(READ_ROOTS)}, where this'
+        f' check reads. Name its directory with `--path`.'
+    )
     directory = os.path.realpath(os.path.join(path, LOG_DIRECTORY))
+    if not lib.disk.is_within(path, roots) or not lib.disk.is_within(directory, roots):
+        return False, not_found
     found = []
     try:
         with os.scandir(directory) as entries:
@@ -349,10 +387,7 @@ def get_log_files(path):
             f' check with sudo.'
         )
     except OSError:
-        return False, (
-            f'No Laravel application found at "{path}": there is no'
-            f' `{LOG_DIRECTORY}` to read in it. Name its directory with `--path`.'
-        )
+        return False, not_found
     found.sort()
     return True, (directory, [item[1] for item in found[-LOG_FILES:]])
 
@@ -433,13 +468,14 @@ def get_message(log_line):
     return message
 
 
-def get_applications(paths):
+def get_applications(paths, roots):
     """
     Return the directories of the applications `paths` name, each once.
 
     A path with a wildcard is a place to look: what it expands to counts if it
-    holds an `artisan`. A path without one is taken at its word, so a mistake in
-    it is reported instead of read past.
+    lies below one of `roots` and holds an `artisan`, in that order, so nothing is
+    looked at outside them. A path without one is taken at its word, so a mistake
+    in it is reported instead of read past.
     """
     found = []
     for path in paths:
@@ -447,7 +483,8 @@ def get_applications(paths):
             candidates = [
                 item
                 for item in sorted(glob.glob(path))
-                if os.path.isfile(os.path.join(item, ARTISAN))
+                if lib.disk.is_within(item, roots)
+                and os.path.isfile(os.path.join(item, ARTISAN))
             ]
         else:
             candidates = [path]
@@ -576,13 +613,23 @@ def main():
     if args.LOOKBACK < 1:
         lib.base.cu('--lookback must be at least 1 second.')
 
+    # The hidden --config-root points the unit tests at a tree of their own. This
+    # check runs as root, so only a tree inside its own unit-test/ directory counts.
+    root = ''
+    if args.CONFIG_ROOT:
+        root = lib.base.coe(lib.lftest.fixture_root(args.CONFIG_ROOT))
+    roots = [root + item for item in READ_ROOTS]
+
     # set default values for append parameters that were not specified
     if args.IGNORE is None:
         args.IGNORE = []
     if args.MATCH is None:
         args.MATCH = []
+    if args.EXTEND_PATH is None:
+        args.EXTEND_PATH = []
     if args.PATH is None:
-        args.PATH = list(DEFAULT_PATHS)
+        args.PATH = [root + item for item in DEFAULT_PATHS]
+    args.PATH = args.PATH + args.EXTEND_PATH
 
     # init some vars
     state = STATE_OK
@@ -598,11 +645,12 @@ def main():
     )
 
     # fetch data
-    paths = get_applications(args.PATH)
+    paths = get_applications(args.PATH, roots)
     if not paths:
         lib.base.oao(
             f'No Laravel application found in {", ".join(args.PATH)}: nothing there'
-            f' holds an `{ARTISAN}`. Name the directory of the application with'
+            f' holds an `{ARTISAN}`, or it is not below {", ".join(READ_ROOTS)},'
+            f' where this check reads. Name the directory of the application with'
             f' `--path`'
             + ('.' if os.geteuid() == 0 else ', and run the check with sudo.'),
             STATE_UNKNOWN,
@@ -610,7 +658,7 @@ def main():
     applications = []
     directories = []
     for path in paths:
-        directory, log_files = lib.base.coe(get_log_files(path))
+        directory, log_files = lib.base.coe(get_log_files(path, roots))
         if directory in directories:
             # two paths to the same logs, for example two links to one release
             continue
@@ -624,8 +672,9 @@ def main():
     several = application_cnt > 1
 
     def named(text, items):
-        """Say which applications a statement is about, unless it is all of them."""
-        if len(items) == application_cnt:
+        """Say which applications a statement is about, unless it is all of those
+        that have a log."""
+        if len(items) == len(logging):
             return text
         where = ', '.join(f'`{item["path"]}`' for item in items)
         return f'{text} ({where})'
@@ -726,18 +775,17 @@ def main():
         if item['shift']:
             shifted.setdefault(int(item['shift'].total_seconds()), []).append(item)
     for seconds, items in sorted(shifted.items()):
-        who = (
-            'The application stamps its log'
-            if not several
-            else 'The applications stamp their logs'
-        )
+        if len(items) < len(logging):
+            who = ', '.join(f'`{item["path"]}`' for item in items)
+            who += ' stamps its log' if len(items) == 1 else ' stamp their logs'
+        elif len(items) == 1:
+            who = 'The application stamps its log'
+        else:
+            who = 'The applications stamp their logs'
         facts.append(
-            named(
-                f'{who} {lib.human.seconds2human(abs(seconds))}'
-                f" {'behind' if seconds > 0 else 'ahead of'} this host's time zone,"
-                f" the times here are the host's",
-                items,
-            )
+            f'{who} {lib.human.seconds2human(abs(seconds))}'
+            f" {'behind' if seconds > 0 else 'ahead of'} this host's time zone,"
+            f" the times here are the host's"
         )
 
     if silent:
@@ -845,7 +893,11 @@ def main():
             f' ({lib.human.seconds2human(span)})'
         )
     described = lib.base.coe(lib.logsource.describe_sources(sources, sizes))
-    of_applications = f' of {len(logging)} applications' if several else ''
+    of_applications = (
+        f' of {len(logging)} {lib.txt.pluralize("application", len(logging))}'
+        if several
+        else ''
+    )
     # What was read comes last: the verdict and the lines behind it come first, the
     # provenance after them.
     sections.append(

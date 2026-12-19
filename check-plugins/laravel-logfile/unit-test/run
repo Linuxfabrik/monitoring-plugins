@@ -35,7 +35,6 @@ import re
 import shutil
 import subprocess  # nosec B404 - the test runs commands from argv lists, never through a shell
 import sys
-import tempfile
 import unittest
 
 sys.path.insert(0, '..')
@@ -46,8 +45,12 @@ from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.join(HERE, '..', 'laravel-logfile')
 
-SCRATCH = tempfile.mkdtemp(prefix='laravel-logfile-', dir=HERE)
-atexit.register(shutil.rmtree, SCRATCH, True)
+# The check reads below `/var/www`, `/srv` and `/opt` only, so the applications are
+# built below a directory that stands in for `/`, handed over as `--config-root`.
+ROOT = os.path.join(HERE, f'shifted-{os.getpid()}')
+SCRATCH = os.path.join(ROOT, 'var', 'www')
+os.makedirs(SCRATCH)
+atexit.register(shutil.rmtree, ROOT, True)
 
 STAMP_REGEX = re.compile(r'^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\] ')
 STAMP_FORMAT = '%Y-%m-%d %H:%M:%S'
@@ -155,6 +158,22 @@ site('zones/fresh')
 
 os.makedirs(os.path.join(SCRATCH, 'empty', 'static'))
 
+# An application outside the directories the check reads below, and one inside
+# them whose `storage/logs` leads out to it.
+OUTSIDE = os.path.join(ROOT, 'tmp')
+os.makedirs(os.path.join(OUTSIDE, 'evil', 'storage'))
+shutil.copytree(
+    os.path.join(SCRATCH, 'found', 'shop', 'storage', 'logs'),
+    os.path.join(OUTSIDE, 'evil', 'storage', 'logs'),
+)
+with open(os.path.join(OUTSIDE, 'evil', 'artisan'), 'w', encoding='utf-8') as handle:
+    handle.write('#!/usr/bin/env php\n')
+os.makedirs(os.path.join(SCRATCH, 'leading-out', 'storage'))
+os.symlink(
+    os.path.join(OUTSIDE, 'evil', 'storage', 'logs'),
+    os.path.join(SCRATCH, 'leading-out', 'storage', 'logs'),
+)
+
 
 CASES = [
     {
@@ -193,11 +212,24 @@ CASES = [
         'assert-in': [
             '8 ERROR lines [WARNING], 2 WARNING lines in the last 10m, in 2 of 3'
             ' applications.',
-            "The applications stamp their logs 1h behind this host's time zone, the"
-            f" times here are the host's (`{os.path.join(SCRATCH, 'zones', 'utc')}`).",
+            f'`{os.path.join(SCRATCH, "zones", "utc")}` stamps its log 1h behind this'
+            " host's time zone, the times here are the host's.",
             'Nothing logged yet in `',
             'from 2 files of 2 applications',
         ],
+    },
+    {
+        'id': 'warn-one-of-two-applications-has-a-log',
+        'params': [
+            f'--path={os.path.join(SCRATCH, "zones", "local")}',
+            f'--path={os.path.join(SCRATCH, "zones", "fresh")}',
+        ],
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            'in the last 10m, in 1 of 2 applications. Nothing logged yet in `',
+            'from 1 file of 1 application, covering ',
+        ],
+        'assert-not-in': ['stamp'],
     },
     {
         # the same application named twice is read once
@@ -212,12 +244,56 @@ CASES = [
         'assert-not-in': ['applications'],
     },
     {
+        # `--extend-path` adds a place to look to the ones `--path` names
+        'id': 'warn-extend-path-adds-an-application',
+        'params': [
+            f'--path={os.path.join(SCRATCH, "found", "blog")}',
+            f'--extend-path={os.path.join(SCRATCH, "found", "sho*")}',
+        ],
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            '4 ERROR lines [WARNING], 1 WARNING line in the last 10m, in 1 of 2'
+            ' applications.',
+        ],
+    },
+    {
+        # This check runs as root: it reads below the directories web applications
+        # are installed in, not wherever it is pointed at, and answers as for a
+        # directory that does not exist.
+        'id': 'unknown-application-outside-the-roots',
+        'params': [f'--path={os.path.join(OUTSIDE, "evil")}'],
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['No Laravel application found at '],
+        'assert-not-in': ['Upstream said no', 'ERROR line'],
+    },
+    {
+        'id': 'unknown-pattern-outside-the-roots',
+        'params': [f'--path={os.path.join(OUTSIDE, "*")}'],
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['No Laravel application found in '],
+        'assert-not-in': ['Upstream said no', 'ERROR line'],
+    },
+    {
+        'id': 'unknown-log-directory-leading-out-of-the-roots',
+        'params': [f'--path={os.path.join(SCRATCH, "leading-out")}'],
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['No Laravel application found at '],
+        'assert-not-in': ['Upstream said no', 'ERROR line'],
+    },
+    {
+        # outside the unit tests there is no stand-in for `/`
+        'id': 'unknown-config-root-outside-the-unit-tests',
+        'params': ['--config-root=/tmp'],
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['accepted only inside the unit tests'],
+    },
+    {
         'id': 'unknown-no-application-found',
         'params': [f'--path={os.path.join(SCRATCH, "empty", "*")}'],
         'assert-retc': STATE_UNKNOWN,
         'assert-in': [
             'No Laravel application found in ',
-            'nothing there holds an `artisan`.',
+            'nothing there holds an `artisan`, or it is not below /opt, /srv, /var/www',
         ],
     },
     {
@@ -463,7 +539,7 @@ def _prepare(case):
 def _check_case(test, case):
     _prepare(case)
     result = subprocess.run(  # nosec B603 - argv list, no shell
-        [PLUGIN, *case['params']],
+        [PLUGIN, f'--config-root={ROOT}', *case['params']],
         capture_output=True,
         text=True,
         check=False,
