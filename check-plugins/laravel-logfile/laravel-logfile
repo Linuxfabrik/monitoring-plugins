@@ -12,6 +12,7 @@
 
 import argparse
 import datetime
+import glob
 import os
 import re
 import sys
@@ -25,10 +26,10 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026121801'
+__version__ = '2026121901'
 
-DESCRIPTION = """Scans the log of a Laravel application for the lines it wrote at a level
-that says something is wrong: the exceptions nobody caught, which Laravel logs as
+DESCRIPTION = """Scans the logs of the Laravel applications on this host for the lines
+written at a level that says something is wrong: the exceptions nobody caught, which Laravel logs as
 `ERROR`, and whatever the application itself logs as a warning or worse.
 Alerts when a line at a level `--critical-level` or `--warning-level` covers arrived
 within `--lookback`. Older lines are history: the check recovers on its own once the
@@ -36,8 +37,9 @@ application stops logging problems, and nothing has to be acknowledged or rotate
 The lines behind an alert are listed grouped by what they say, with the class of the
 exception in front, so one broken backend shows up as one row and not as a wall of stack
 traces.
-Reads `storage/logs/laravel.log` and the daily `laravel-YYYY-MM-DD.log` files below the
-application named with `--path`, whichever the application wrote to last.
+Finds the applications on its own, below `/var/www` and `/var/www/html`, also where
+they are deployed with releases, and reads `storage/logs/laravel.log` and the daily
+`laravel-YYYY-MM-DD.log` files of each, whichever it wrote to last.
 Requires root or sudo."""
 
 # What `--critical-level` and `--warning-level` accept on top of the levels
@@ -54,7 +56,17 @@ DEFAULT_CRITICAL_LEVEL = 'none'
 # would never report a line that counted for less time than that.
 DEFAULT_LOOKBACK = 600  # seconds
 DEFAULT_NO_MATCH_SEVERITY = 'ok'
-DEFAULT_PATH = '/var/www/html'
+# Where a web application usually lives: in a directory of its own below the web
+# root or below `/var/www`, or, deployed with releases (Deployer, Envoyer), behind
+# the `current` link in there. An application is what holds an `artisan`.
+DEFAULT_PATHS = (
+    '/var/www/*',
+    '/var/www/*/current',
+    '/var/www/html/*',
+    '/var/www/html/*/current',
+)
+ARTISAN = 'artisan'
+WILDCARDS = '*?['
 DEFAULT_TIMEOUT = 8
 DEFAULT_WARNING_LEVEL = 'ERROR'
 
@@ -266,13 +278,17 @@ def parse_args():
 
     parser.add_argument(
         '--path',
-        help='Directory of the Laravel application, the one that holds `artisan` '
-        'and `storage/`. '
-        'For a deployment with releases, the link to the current one. '
-        'Example: `--path=/var/www/html/shop/current`. '
-        'Default: %(default)s',
+        help='Directory of a Laravel application, the one that holds `artisan` '
+        'and `storage/`; for a deployment with releases, the link to the current '
+        'one. '
+        'With a wildcard it is a place to look for applications: every match that '
+        'holds an `artisan` is read. '
+        'Can be specified multiple times. '
+        "Example: `--path='/srv/www/*/current'`. "
+        f'Default: {", ".join(DEFAULT_PATHS)}',
+        action='append',
+        default=None,
         dest='PATH',
-        default=DEFAULT_PATH,
     )
 
     parser.add_argument(
@@ -417,6 +433,123 @@ def get_message(log_line):
     return message
 
 
+def get_applications(paths):
+    """
+    Return the directories of the applications `paths` name, each once.
+
+    A path with a wildcard is a place to look: what it expands to counts if it
+    holds an `artisan`. A path without one is taken at its word, so a mistake in
+    it is reported instead of read past.
+    """
+    found = []
+    for path in paths:
+        if any(char in path for char in WILDCARDS):
+            candidates = [
+                item
+                for item in sorted(glob.glob(path))
+                if os.path.isfile(os.path.join(item, ARTISAN))
+            ]
+        else:
+            candidates = [path]
+        for item in candidates:
+            item = item.rstrip(os.sep) or os.sep
+            if item not in found:
+                found.append(item)
+    return found
+
+
+def read_application(path, directory, log_files, args, filters, since):
+    """
+    Read the log files of one application and sort its lines by level.
+
+    Returns `(True, application)` or `(False, errormessage)`. `filters` is the
+    compiled `(ignore, match)`, `since` the start of `--lookback`.
+    """
+    application = {
+        'considered_cnt': 0,
+        'directory': directory,
+        'failed': [],
+        'levels': {item['level']: [] for item in LEVELS},
+        'line_cnt': 0,
+        'message_cnt': 0,
+        'notice': '',
+        'path': path,
+        'shift': datetime.timedelta(0),
+        'sizes': {},
+        'sources': [],
+        'stray_cnt': 0,
+        'truncated': False,
+        'window_from': None,
+        'window_to': None,
+        # when each counted line was written, in the host's time
+        'written': {},
+    }
+    if not log_files:
+        return True, application
+
+    # No position is kept on purpose: every run judges what was written within
+    # `--lookback`, so it has to see that window again each time.
+    success, result = lib.logsource.read_many(
+        log_files,
+        allowed_roots=[directory],
+        max_lines=MAXLINES,
+        rotated=ROTATED_FILES,
+        timeout=args.TIMEOUT,
+    )
+    if not success:
+        return False, result
+    application['failed'] = result['failed']
+    application['line_cnt'] = len(result['lines'])
+    application['notice'] = result['notice']
+    application['sizes'] = {
+        item['label']: item['size'] for item in result['sources'] if 'size' in item
+    }
+    application['sources'] = result['sources']
+    application['truncated'] = result['truncated']
+
+    compiled_ignore, compiled_match = filters
+    for source in result['sources']:
+        shift = datetime.timedelta(seconds=get_clock_shift(source))
+        if abs(shift) > abs(application['shift']):
+            application['shift'] = shift
+        in_message = False
+        for log_line in source['lines']:
+            parsed = parse_line(log_line)
+            if parsed is None:
+                # A line of a stack trace belongs to the message above it. One that
+                # has no message above it is either the tail of a message the
+                # window cut in two, or not from Laravel at all.
+                if not in_message and log_line.strip():
+                    application['stray_cnt'] += 1
+                continue
+            in_message = True
+            application['message_cnt'] += 1
+            written_at = parsed[0] + shift
+            if (
+                application['window_from'] is None
+                or written_at < application['window_from']
+            ):
+                application['window_from'] = written_at
+            if (
+                application['window_to'] is None
+                or written_at > application['window_to']
+            ):
+                application['window_to'] = written_at
+            haystack = log_line.lower()
+            if any(item.search(haystack) for item in compiled_ignore):
+                continue
+            if compiled_match and not any(
+                item.search(haystack) for item in compiled_match
+            ):
+                continue
+            application['considered_cnt'] += 1
+            if parsed[1] not in application['levels'] or written_at < since:
+                continue
+            application['levels'][parsed[1]].append(log_line)
+            application['written'][log_line] = written_at
+    return True, application
+
+
 def get_level_states(critical_level, warning_level):
     """Map every counted level to the state it raises."""
     ranks = {item['level']: rank for rank, item in enumerate(LEVELS)}
@@ -448,35 +581,8 @@ def main():
         args.IGNORE = []
     if args.MATCH is None:
         args.MATCH = []
-
-    # fetch data
-    directory, log_files = lib.base.coe(get_log_files(args.PATH))
-    if not log_files:
-        # Laravel creates the file with the first line it writes, so an application
-        # that has had nothing to say yet has none. One that logs elsewhere (to
-        # standard error, to syslog) looks the same from here, hence the wording.
-        lib.base.oao(
-            f'Everything is ok. No `laravel.log` in `{directory}`: the application'
-            f' has not logged anything there yet. If it logs elsewhere, this check'
-            f' has nothing to read.',
-            STATE_OK,
-            always_ok=args.ALWAYS_OK,
-        )
-
-    # No position is kept on purpose: every run judges what was written within
-    # `--lookback`, so it has to see that window again each time.
-    success, result = lib.logsource.read_many(
-        log_files,
-        allowed_roots=[directory],
-        max_lines=MAXLINES,
-        rotated=ROTATED_FILES,
-        timeout=args.TIMEOUT,
-    )
-    if not success:
-        lib.base.cu(result)
-    sizes = {
-        item['label']: item['size'] for item in result['sources'] if 'size' in item
-    }
+    if args.PATH is None:
+        args.PATH = list(DEFAULT_PATHS)
 
     # init some vars
     state = STATE_OK
@@ -484,77 +590,88 @@ def main():
     facts = []
     recommendations = []
     level_states = get_level_states(args.CRITICAL_LEVEL, args.WARNING_LEVEL)
-    levels = {item['level']: [] for item in LEVELS}
-    # when each counted line was written, in the host's time
-    written = {}
     now = datetime.datetime.now()
     since = now - datetime.timedelta(seconds=args.LOOKBACK)
-    message_cnt = 0
-    considered_cnt = 0
-    stray_cnt = 0
-    shifts = set()
-    window_from = None
-    window_to = None
-    compiled_ignore = [
-        lib.base.coe(item) for item in lib.txt.compile_regex(args.IGNORE, '--ignore')
-    ]
-    compiled_match = [
-        lib.base.coe(item) for item in lib.txt.compile_regex(args.MATCH, '--match')
-    ]
+    filters = (
+        [lib.base.coe(item) for item in lib.txt.compile_regex(args.IGNORE, '--ignore')],
+        [lib.base.coe(item) for item in lib.txt.compile_regex(args.MATCH, '--match')],
+    )
+
+    # fetch data
+    paths = get_applications(args.PATH)
+    if not paths:
+        lib.base.oao(
+            f'No Laravel application found in {", ".join(args.PATH)}: nothing there'
+            f' holds an `{ARTISAN}`. Name the directory of the application with'
+            f' `--path`'
+            + ('.' if os.geteuid() == 0 else ', and run the check with sudo.'),
+            STATE_UNKNOWN,
+        )
+    applications = []
+    directories = []
+    for path in paths:
+        directory, log_files = lib.base.coe(get_log_files(path))
+        if directory in directories:
+            # two paths to the same logs, for example two links to one release
+            continue
+        directories.append(directory)
+        applications.append(
+            lib.base.coe(
+                read_application(path, directory, log_files, args, filters, since)
+            )
+        )
+    application_cnt = len(applications)
+    several = application_cnt > 1
+
+    def named(text, items):
+        """Say which applications a statement is about, unless it is all of them."""
+        if len(items) == application_cnt:
+            return text
+        where = ', '.join(f'`{item["path"]}`' for item in items)
+        return f'{text} ({where})'
 
     # analyze data
-    for source in result['sources']:
-        shift = datetime.timedelta(seconds=get_clock_shift(source))
-        if shift:
-            shifts.add(shift)
-        in_message = False
-        for log_line in source['lines']:
-            parsed = parse_line(log_line)
-            if parsed is None:
-                # A line of a stack trace belongs to the message above it. One that
-                # has no message above it is either the tail of a message the
-                # window cut in two, or not from Laravel at all.
-                if not in_message and log_line.strip():
-                    stray_cnt += 1
-                continue
-            in_message = True
-            message_cnt += 1
-            written_at = parsed[0] + shift
-            if window_from is None or written_at < window_from:
-                window_from = written_at
-            if window_to is None or written_at > window_to:
-                window_to = written_at
-            haystack = log_line.lower()
-            if any(item.search(haystack) for item in compiled_ignore):
-                continue
-            if compiled_match and not any(
-                item.search(haystack) for item in compiled_match
-            ):
-                continue
-            considered_cnt += 1
-            if parsed[1] not in levels or written_at < since:
-                continue
-            levels[parsed[1]].append(log_line)
-            written[log_line] = written_at
+    logging = [item for item in applications if item['sources']]
+    silent = [item for item in applications if not item['sources']]
+    if not logging:
+        # Laravel creates the file with the first line it writes, so an application
+        # that has had nothing to say yet has none. One that logs elsewhere (to
+        # standard error, to syslog) looks the same from here, hence the wording.
+        where = (
+            f'`{applications[0]["directory"]}`: the application has'
+            if not several
+            else ', '.join(f'`{item["directory"]}`' for item in applications)
+            + ': the applications have'
+        )
+        lib.base.oao(
+            f'Everything is ok. No `laravel.log` in {where} not logged anything'
+            f' there yet. If it logs elsewhere, this check has nothing to read.',
+            STATE_OK,
+            always_ok=args.ALWAYS_OK,
+        )
 
-    def parse_timestamp(log_line):
-        """Return when a counted line was written, in the host's time."""
-        return written.get(log_line)
-
-    source_cnt = len(result['sources'])
+    sources = [source for item in logging for source in item['sources']]
+    sizes = {}
+    for item in logging:
+        sizes.update(item['sizes'])
+    source_cnt = len(sources)
     source_label = (
         '`'
         + lib.disk.shorten_path(
-            result['sources'][0]['label'], max_len=SOURCE_PATH_MAX_LEN, truncate=False
+            sources[0]['label'], max_len=SOURCE_PATH_MAX_LEN, truncate=False
         )
         + '`'
         if source_cnt == 1
         else f'the {source_cnt} files read'
     )
+    message_cnt = sum(item['message_cnt'] for item in logging)
+    considered_cnt = sum(item['considered_cnt'] for item in logging)
 
     # Every message Laravel writes starts with its time and level, so a file without
     # a single such line is not a quiet application but something else.
-    if stray_cnt and not message_cnt:
+    alien = [item for item in logging if item['stray_cnt'] and not item['message_cnt']]
+    if alien and not several:
+        stray_cnt = alien[0]['stray_cnt']
         lib.base.oao(
             f'None of the {stray_cnt} {lib.txt.pluralize("line", stray_cnt)} read'
             f' from {source_label} starts with a time and a Laravel log level, so'
@@ -562,7 +679,7 @@ def main():
             STATE_UNKNOWN,
         )
 
-    if compiled_match and message_cnt and not considered_cnt:
+    if filters[1] and message_cnt and not considered_cnt:
         lib.base.oao(
             f'Nothing checked: `--match` dropped all {message_cnt} '
             f'{lib.txt.pluralize("message", message_cnt)} of {source_label}.',
@@ -574,17 +691,19 @@ def main():
     lookback = lib.human.seconds2human(args.LOOKBACK)
     counts = {}
     found = []
-    for item in LEVELS:
-        item_lines = lib.logsource.sort_by_time(levels[item['level']], parse_timestamp)
-        levels[item['level']] = item_lines
-        counts[item['level']] = len(item_lines)
-        if not item_lines:
+    for level in LEVELS:
+        name = level['level']
+        for item in logging:
+            item['levels'][name] = lib.logsource.sort_by_time(
+                item['levels'][name], item['written'].get
+            )
+        counts[name] = sum(len(item['levels'][name]) for item in logging)
+        if not counts[name]:
             continue
-        level_state = level_states[item['level']]
+        level_state = level_states[name]
         state = lib.base.get_worst(state, level_state)
         found.append(
-            f'{len(item_lines)} {item["level"]} '
-            f'{lib.txt.pluralize("line", len(item_lines))}'
+            f'{counts[name]} {name} {lib.txt.pluralize("line", counts[name])}'
             f'{lib.base.state2str(level_state, prefix=" ")}'
         )
     fact = (
@@ -592,40 +711,85 @@ def main():
         if found
         else f'No errors or warnings in the last {lookback}'
     )
+    if several:
+        hit_cnt = sum(1 for item in logging if any(item['levels'].values()))
+        fact += (
+            f', in {hit_cnt} of {application_cnt} applications'
+            if found
+            else f' in {application_cnt} applications'
+        )
     facts.append(f'Everything is ok. {fact}' if state == STATE_OK else fact)
 
-    if shifts:
-        # said, so the times below can be held against the log
-        shift = max(shifts, key=abs)
-        seconds = int(shift.total_seconds())
+    # said, so the times below can be held against the log
+    shifted = {}
+    for item in logging:
+        if item['shift']:
+            shifted.setdefault(int(item['shift'].total_seconds()), []).append(item)
+    for seconds, items in sorted(shifted.items()):
+        who = (
+            'The application stamps its log'
+            if not several
+            else 'The applications stamp their logs'
+        )
         facts.append(
-            f'The application stamps its log {lib.human.seconds2human(abs(seconds))}'
-            f" {'behind' if seconds > 0 else 'ahead of'} this host's time zone,"
-            f" the times here are the host's"
+            named(
+                f'{who} {lib.human.seconds2human(abs(seconds))}'
+                f" {'behind' if seconds > 0 else 'ahead of'} this host's time zone,"
+                f" the times here are the host's",
+                items,
+            )
         )
 
-    if result['notice']:
-        facts.append(result['notice'].rstrip('.'))
+    if silent:
+        facts.append(
+            'Nothing logged yet in '
+            + ', '.join(f'`{item["directory"]}`' for item in silent)
+        )
 
-    if result['failed']:
+    for item in alien:
+        state = lib.base.get_worst(state, STATE_UNKNOWN)
+        facts.append(
+            f'None of the {item["stray_cnt"]} lines read for `{item["path"]}` starts'
+            f' with a time and a Laravel log level'
+            f'{lib.base.state2str(STATE_UNKNOWN, prefix=" ")}'
+        )
+
+    for item in logging:
+        if item['notice']:
+            facts.append(item['notice'].rstrip('.'))
+
+    failed = [text for item in logging for text in item['failed']]
+    if failed:
         state = lib.base.get_worst(state, STATE_WARN)
         facts.append(
-            '; '.join(item.rstrip('.') for item in result['failed'])
+            '; '.join(text.rstrip('.') for text in failed)
             + lib.base.state2str(STATE_WARN, prefix=' ')
         )
         recommendations.append(
-            'One of the log files of the application could not be read at all;'
+            'One of the log files of an application could not be read at all;'
             ' check the message above'
         )
 
-    # Where the application logs more than the check reads per file, the oldest
+    # Where an application logs more than the check reads per file, the oldest
     # line read is younger than the start of `--lookback` and the counts are low.
-    if result['truncated'] and window_from is not None and window_from > since:
-        covered_span = max(int((now - window_from).total_seconds()), 1)
+    cut = [
+        item
+        for item in logging
+        if item['truncated']
+        and item['window_from'] is not None
+        and item['window_from'] > since
+    ]
+    if cut:
+        covered_span = min(
+            max(int((now - item['window_from']).total_seconds()), 1) for item in cut
+        )
         facts.append(
-            f'The counts are low: the most recent'
-            f' {lib.human.number2human(MAXLINES)} lines read per file reach back'
-            f' only {lib.human.seconds2human(covered_span)}'
+            named(
+                f'The counts are low: the most recent'
+                f' {lib.human.number2human(MAXLINES)} lines read per file reach back'
+                f' only {lib.human.seconds2human(covered_span)}',
+                cut,
+            )
         )
         recommendations.append(
             f'Lower `--lookback` to {covered_span} seconds or less, so the lines'
@@ -635,50 +799,58 @@ def main():
     sections.append('. '.join(facts) + '.')
 
     seen_hints = []
-    for item in LEVELS:
-        item_lines = levels[item['level']]
-        if not item_lines:
-            continue
-        groups = lib.logsource.group_lines(
-            item_lines, parse_line=parse_timestamp, group=get_message
-        )
-        sections.append(
-            f'{item["level"].capitalize()} lines in the last {lookback}:\n'
-            + '\n'.join(
-                f'* {text}' for text in lib.logsource.describe_groups(groups, last=True)
-            )
-        )
-        for hint in HINTS:
-            if hint in seen_hints:
+    for item in logging:
+        for level in LEVELS:
+            item_lines = item['levels'][level['level']]
+            if not item_lines:
                 continue
-            if any(hint['regex'].search(log_line) for log_line in item_lines):
-                seen_hints.append(hint)
-                recommendations.append(hint['recommendation'])
+            groups = lib.logsource.group_lines(
+                item_lines, parse_line=item['written'].get, group=get_message
+            )
+            where = f' in `{item["path"]}`' if several else ''
+            sections.append(
+                f'{level["level"].capitalize()} lines in the last {lookback}{where}:\n'
+                + '\n'.join(
+                    f'* {text}'
+                    for text in lib.logsource.describe_groups(groups, last=True)
+                )
+            )
+            for hint in HINTS:
+                if hint in seen_hints:
+                    continue
+                if any(hint['regex'].search(log_line) for log_line in item_lines):
+                    seen_hints.append(hint)
+                    recommendations.append(hint['recommendation'])
 
     if recommendations:
         sections.append(
             'Recommendations:\n' + '\n'.join(f'* {item}' for item in recommendations)
         )
 
-    line_cnt = len(result['lines'])
+    line_cnt = sum(item['line_cnt'] for item in logging)
     lines_read = (
         f'{lib.human.number2human(line_cnt)} {lib.txt.pluralize("line", line_cnt)}'
     )
-    if result['truncated']:
+    if any(item['truncated'] for item in logging):
         lines_read = f'the most recent {lines_read}'
     covered = ''
-    if window_from is not None and window_to is not None:
+    windows_from = [item['window_from'] for item in logging if item['window_from']]
+    windows_to = [item['window_to'] for item in logging if item['window_to']]
+    if windows_from and windows_to:
+        window_from = min(windows_from)
+        window_to = max(windows_to)
         span = int((window_to - window_from).total_seconds())
         covered = (
             f', covering {window_from:%Y-%m-%d %H:%M} .. {window_to:%Y-%m-%d %H:%M}'
             f' ({lib.human.seconds2human(span)})'
         )
-    described = lib.base.coe(lib.logsource.describe_sources(result['sources'], sizes))
+    described = lib.base.coe(lib.logsource.describe_sources(sources, sizes))
+    of_applications = f' of {len(logging)} applications' if several else ''
     # What was read comes last: the verdict and the lines behind it come first, the
     # provenance after them.
     sections.append(
         f'Read {lines_read} from {source_cnt} '
-        f'{lib.txt.pluralize("file", source_cnt)}{covered}:\n'
+        f'{lib.txt.pluralize("file", source_cnt)}{of_applications}{covered}:\n'
         + '\n'.join(f'* {item}' for item in described)
     )
 
@@ -694,11 +866,11 @@ def main():
         )
     # The counters alert from their first line on, hence `warn='0'` ("outside
     # 0..0") rather than `warn=1`.
-    for item in LEVELS:
-        level_state = level_states[item['level']]
+    for level in LEVELS:
+        level_state = level_states[level['level']]
         perfdata += lib.base.get_perfdata(
-            item['perfdata'],
-            counts[item['level']],
+            level['perfdata'],
+            counts[level['level']],
             uom=None,
             warn='0' if level_state == STATE_WARN else None,
             crit='0' if level_state == STATE_CRIT else None,

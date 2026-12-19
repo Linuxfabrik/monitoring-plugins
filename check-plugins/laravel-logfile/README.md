@@ -2,11 +2,11 @@
 
 ## Overview
 
-Scans the log of a Laravel application for the lines it wrote at a level that says something is wrong: the exceptions nobody caught, which Laravel logs as `ERROR`, and whatever the application itself logs as a warning or worse. Alerts when a line at a level `--critical-level` or `--warning-level` covers arrived within `--lookback`. Older lines are history: the check recovers on its own once the application stops logging problems, and nothing has to be acknowledged or rotated away. The lines behind an alert are listed grouped by what they say, with the class of the exception in front, so one broken backend shows up as one row and not as a wall of stack traces. Reads `storage/logs/laravel.log` and the daily `laravel-YYYY-MM-DD.log` files below the application named with `--path`, whichever the application wrote to last. Requires root or sudo.
+Scans the logs of the Laravel applications on this host for the lines written at a level that says something is wrong: the exceptions nobody caught, which Laravel logs as `ERROR`, and whatever the application itself logs as a warning or worse. Alerts when a line at a level `--critical-level` or `--warning-level` covers arrived within `--lookback`. Older lines are history: the check recovers on its own once the application stops logging problems, and nothing has to be acknowledged or rotated away. The lines behind an alert are listed grouped by what they say, with the class of the exception in front, so one broken backend shows up as one row and not as a wall of stack traces. Finds the applications on its own, below `/var/www` and `/var/www/html`, also where they are deployed with releases, and reads `storage/logs/laravel.log` and the daily `laravel-YYYY-MM-DD.log` files of each, whichever it wrote to last. Requires root or sudo.
 
 **Important Notes:**
 
-* One check per application: name its directory with `--path`. For a deployment with releases, that is the link to the current release.
+* One check covers all Laravel applications of a host: every directory below `/var/www` and `/var/www/html` that holds an `artisan`, and its `current` link where the application is deployed with releases. Applications elsewhere are named with `--path`, a directory or a pattern such as `/srv/www/*/current`; naming one path also limits the check to it.
 * `--lookback` has to be longer than the time the monitoring system needs to turn a state hard (check interval times attempts), otherwise a single line never leads to a notification.
 * Laravel does not log what it considers the visitor's fault: a page that does not exist, a failed validation, a missing login, an expired form token. A flood of those is in the access log of the web server, not here.
 * `WARNING` lines do not alert by default, because Laravel writes PHP deprecation notices at that level where the application asks for them. `--warning-level=WARNING` changes that.
@@ -18,7 +18,7 @@ Scans the log of a Laravel application for the lines it wrote at a level that sa
 
 **Data Collection:**
 
-* Lists `storage/logs` below `--path` and reads the two most recently written log files, the last 30000 lines of each, plus a predecessor logrotate left next to them.
+* Lists `storage/logs` of each application and reads the two most recently written log files, the last 30000 lines of each, plus a predecessor logrotate left next to them.
 * Takes a message apart into its time, level, text and the class of its exception. The lines of a stack trace belong to the message above them and are not counted.
 * Keeps no state between runs.
 
@@ -46,18 +46,19 @@ usage: laravel-logfile [-h] [-V] [--always-ok]
                        [--path PATH] [--timeout TIMEOUT]
                        [--warning-level {EMERGENCY,ALERT,CRITICAL,ERROR,WARNING,none}]
 
-Scans the log of a Laravel application for the lines it wrote at a level that
-says something is wrong: the exceptions nobody caught, which Laravel logs as
-`ERROR`, and whatever the application itself logs as a warning or worse.
-Alerts when a line at a level `--critical-level` or `--warning-level` covers
-arrived within `--lookback`. Older lines are history: the check recovers on
-its own once the application stops logging problems, and nothing has to be
-acknowledged or rotated away. The lines behind an alert are listed grouped by
-what they say, with the class of the exception in front, so one broken backend
-shows up as one row and not as a wall of stack traces. Reads
-`storage/logs/laravel.log` and the daily `laravel-YYYY-MM-DD.log` files below
-the application named with `--path`, whichever the application wrote to last.
-Requires root or sudo.
+Scans the logs of the Laravel applications on this host for the lines written
+at a level that says something is wrong: the exceptions nobody caught, which
+Laravel logs as `ERROR`, and whatever the application itself logs as a warning
+or worse. Alerts when a line at a level `--critical-level` or
+`--warning-level` covers arrived within `--lookback`. Older lines are history:
+the check recovers on its own once the application stops logging problems, and
+nothing has to be acknowledged or rotated away. The lines behind an alert are
+listed grouped by what they say, with the class of the exception in front, so
+one broken backend shows up as one row and not as a wall of stack traces.
+Finds the applications on its own, below `/var/www` and `/var/www/html`, also
+where they are deployed with releases, and reads `storage/logs/laravel.log`
+and the daily `laravel-YYYY-MM-DD.log` files of each, whichever it wrote to
+last. Requires root or sudo.
 
 options:
   -h, --help            show this help message and exit
@@ -98,11 +99,15 @@ options:
   --no-match-severity {ok,warn,crit,unknown}
                         State to report when no item matches the filters and
                         nothing is checked. Default: ok
-  --path PATH           Directory of the Laravel application, the one that
-                        holds `artisan` and `storage/`. For a deployment with
-                        releases, the link to the current one. Example:
-                        `--path=/var/www/html/shop/current`. Default:
-                        /var/www/html
+  --path PATH           Directory of a Laravel application, the one that holds
+                        `artisan` and `storage/`; for a deployment with
+                        releases, the link to the current one. With a wildcard
+                        it is a place to look for applications: every match
+                        that holds an `artisan` is read. Can be specified
+                        multiple times. Example:
+                        `--path='/srv/www/*/current'`. Default: /var/www/*,
+                        /var/www/*/current, /var/www/html/*,
+                        /var/www/html/*/current
   --timeout TIMEOUT     Network timeout in seconds. Default: 8 (seconds)
   --warning-level {EMERGENCY,ALERT,CRITICAL,ERROR,WARNING,none}
                         Least severe Laravel log level that returns WARNING.
@@ -120,27 +125,29 @@ https://linuxfabrik.github.io/monitoring-plugins/check-plugins/laravel-logfile/
 ## Usage Examples
 
 ```bash
-./laravel-logfile --path=/var/www/html/shop/current
+./laravel-logfile
 ```
 
 ```text
-Everything is ok. No errors or warnings in the last 10m.
+Everything is ok. No errors or warnings in the last 10m in 2 applications.
 
-Read 3K lines from 2 files, covering 2026-12-17 00:00 .. 2026-12-18 08:00 (1d 8h):
+Read 3.6K lines from 3 files of 2 applications, covering 2026-12-17 00:00 .. 2026-12-18 08:00 (1D 8h):
+* `/var/www/html/blog/storage/logs/laravel.log` (size: 78.5KiB)
 * `/var/www/html/shop/shared/storage/logs/laravel-2026-12-17.log` (size: 9.0KiB)
 * `/var/www/html/shop/shared/storage/logs/laravel-2026-12-18.log` (size: 624.1KiB)
 ```
 
-An application whose cache backend refuses connections, on a host an hour ahead of the application's time zone:
+A host with two applications, one of them with a cache backend that refuses connections, an hour ahead of the applications' time zone:
 
 ```text
-14 ERROR lines [WARNING] in the last 10m. The application stamps its log 1h behind this host's time zone, the times here are the host's.
+14 ERROR lines [WARNING] in the last 10m, in 1 of 2 applications. The applications stamp their logs 1h behind this host's time zone, the times here are the host's.
 
-Error lines in the last 10m:
+Error lines in the last 10m in `/var/www/html/shop/current`:
 * 13x RedisException: Connection refused (last: 2026-12-18 08:00:02)
 * 1x Exception: Scheduled command ['/usr/bin/php' 'artisan' app:reminder] failed with exit code [1]. (last: 2026-12-18 08:00:02)
 
-Read 3K lines from 2 files, covering 2026-12-17 00:00 .. 2026-12-18 08:00 (1d 8h):
+Read 3.6K lines from 3 files of 2 applications, covering 2026-12-17 00:00 .. 2026-12-18 08:00 (1D 8h):
+* `/var/www/html/blog/storage/logs/laravel.log` (size: 78.5KiB)
 * `/var/www/html/shop/shared/storage/logs/laravel-2026-12-17.log` (size: 9.0KiB)
 * `/var/www/html/shop/shared/storage/logs/laravel-2026-12-18.log` (size: 624.1KiB)
 ```
@@ -161,7 +168,7 @@ Read 3K lines from 2 files, covering 2026-12-17 00:00 .. 2026-12-18 08:00 (1d 8h
 * WARN if a line at `--warning-level` (default: `ERROR`) or worse was written within `--lookback`, CRIT at `--critical-level` (default: `none`) or worse.
 * WARN if one of the log files could not be read.
 * If the most recent 30000 lines read per file reach back less far than `--lookback`, the output says so and recommends a shorter `--lookback`, without changing the state.
-* UNKNOWN if `--path` holds no `storage/logs`, if no line read starts with a time and a Laravel log level, and on invalid command-line arguments.
+* UNKNOWN if no Laravel application is found, if a directory named with `--path` holds no `storage/logs`, if no line read starts with a time and a Laravel log level, and on invalid command-line arguments.
 * `--no-match-severity` sets the state when `--match` drops every message (default: `ok`).
 * `--always-ok` suppresses all alerts and always returns OK.
 
@@ -182,9 +189,9 @@ Read 3K lines from 2 files, covering 2026-12-17 00:00 .. 2026-12-18 08:00 (1d 8h
 
 ### No Laravel application found
 
-`No Laravel application found at "/var/www/html": there is no storage/logs to read in it`
+`No Laravel application found in /var/www/*, /var/www/*/current, /var/www/html/*, /var/www/html/*/current: nothing there holds an artisan`
 
-Name the directory that holds `artisan` and `storage/` with `--path`. Without sudo, the monitoring user usually cannot enter it: run the check with sudo (see `assets/sudoers`).
+The applications live elsewhere: name the directory that holds `artisan` and `storage/` with `--path`, or a pattern that matches it. Without sudo, the monitoring user usually cannot enter it: run the check with sudo (see `assets/sudoers`).
 
 ### No log file yet
 

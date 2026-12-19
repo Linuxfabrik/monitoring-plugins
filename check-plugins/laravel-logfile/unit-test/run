@@ -22,6 +22,10 @@ command that fails. `not-laravel.log` is an access log.
 A fixture read as it stands would sit inside `--lookback` on the day it was captured
 and outside it on every day after, so each test builds an application directory of
 its own with all the lines moved by one offset, see app().
+
+Where the check is to find the applications itself, they are built side by side
+below one directory, each with an `artisan`, and the check is given that directory
+with a wildcard.
 """
 
 import atexit
@@ -102,7 +106,120 @@ def bare(name, entries=()):
     return os.path.join(SCRATCH, name)
 
 
+def site(name, layout='flat'):
+    """
+    Give the application `name` built by app() or bare() the `artisan` the check
+    finds applications by, and return the application's path. With
+    `layout='releases'` the application is turned into a deployment with releases
+    first: `current` links to `releases/1`, which holds the `artisan` and links its
+    `storage` to `shared/storage`.
+    """
+    path = os.path.join(SCRATCH, name)
+    if layout == 'releases':
+        release = os.path.join(path, 'releases', '1')
+        os.makedirs(os.path.join(path, 'shared'))
+        os.makedirs(release)
+        os.rename(
+            os.path.join(path, 'storage'), os.path.join(path, 'shared', 'storage')
+        )
+        os.symlink(
+            os.path.join('..', '..', 'shared', 'storage'),
+            os.path.join(release, 'storage'),
+        )
+        os.symlink(os.path.join('releases', '1'), os.path.join(path, 'current'))
+        path = release
+    with open(os.path.join(path, 'artisan'), 'w', encoding='utf-8') as handle:
+        handle.write('#!/usr/bin/env php\n')
+    return os.path.join(SCRATCH, name)
+
+
+# two applications side by side, one of them logging errors, next to a directory
+# that is no application
+app('found/shop', {'laravel.log': ('laravel-13.log', 2)})
+site('found/shop')
+app('found/blog', {'laravel.log': ('laravel-13.log', 30)})
+site('found/blog')
+app('found/static', {'laravel.log': ('laravel-13.log', 2)})
+
+# one application deployed with releases
+app('deployed/portal', {'laravel.log': ('laravel-12-production.log', 2)})
+site('deployed/portal', layout='releases')
+
+# two applications in two time zones, one that has not logged anything yet
+app('zones/local', {'laravel.log': ('laravel-13.log', 2)})
+site('zones/local')
+app('zones/utc', {'laravel.log': ('laravel-13.log', 2)}, behind=3600)
+site('zones/utc')
+bare('zones/fresh')
+site('zones/fresh')
+
+os.makedirs(os.path.join(SCRATCH, 'empty', 'static'))
+
+
 CASES = [
+    {
+        'id': 'warn-two-applications-found',
+        'params': [f'--path={os.path.join(SCRATCH, "found", "*")}'],
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            '4 ERROR lines [WARNING], 1 WARNING line in the last 10m, in 1 of 2'
+            ' applications.',
+            f'Error lines in the last 10m in `{os.path.join(SCRATCH, "found", "shop")}`:',
+            'Read 214 lines from 2 files of 2 applications, covering ',
+            "'laravel_error_lines'=4;0;;0",
+        ],
+        # a directory without an `artisan` is no application
+        'assert-not-in': ['static'],
+    },
+    {
+        'id': 'warn-application-deployed-with-releases',
+        'params': [
+            f'--path={os.path.join(SCRATCH, "deployed", "*")}',
+            f'--path={os.path.join(SCRATCH, "deployed", "*", "current")}',
+            '--lookback=18000',
+        ],
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            '4 ERROR lines [WARNING] in the last 5h.',
+            'Error lines in the last 5h:',
+            os.path.join('deployed', 'portal', 'shared', 'storage', 'logs'),
+            'from 1 file, covering ',
+        ],
+    },
+    {
+        'id': 'warn-applications-in-two-time-zones-one-silent',
+        'params': [f'--path={os.path.join(SCRATCH, "zones", "*")}'],
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            '8 ERROR lines [WARNING], 2 WARNING lines in the last 10m, in 2 of 3'
+            ' applications.',
+            "The applications stamp their logs 1h behind this host's time zone, the"
+            f" times here are the host's (`{os.path.join(SCRATCH, 'zones', 'utc')}`).",
+            'Nothing logged yet in `',
+            'from 2 files of 2 applications',
+        ],
+    },
+    {
+        # the same application named twice is read once
+        'id': 'warn-same-application-twice',
+        'params': [
+            f'--path={os.path.join(SCRATCH, "found", "shop")}',
+            f'--path={os.path.join(SCRATCH, "found", "sho*")}',
+            f'--path={os.path.join(SCRATCH, "found", "shop")}/',
+        ],
+        'assert-retc': STATE_WARN,
+        'assert-in': ['4 ERROR lines [WARNING], 1 WARNING line in the last 10m.'],
+        'assert-not-in': ['applications'],
+    },
+    {
+        'id': 'unknown-no-application-found',
+        'params': [f'--path={os.path.join(SCRATCH, "empty", "*")}'],
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': [
+            'No Laravel application found in ',
+            'nothing there holds an `artisan`.',
+        ],
+    },
     {
         'id': 'warn-every-level-laravel-13',
         'params': [f'--path={app("l13", {"laravel.log": ("laravel-13.log", 2)})}'],

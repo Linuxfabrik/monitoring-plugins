@@ -23,7 +23,8 @@
                     "value": "$laravel_logfile_no_match_severity$"
                 },
                 "--path": {
-                    "value": "$laravel_logfile_path$"
+                    "value": "$laravel_logfile_path$",
+                    "repeat_key": true
                 },
                 "--timeout": {
                     "value": "$laravel_logfile_timeout$"
@@ -122,7 +123,7 @@
                 "tpl-service-generic"
             ],
             "max_check_attempts": 5,
-            "notes": "Scans the log of a Laravel application for the lines it wrote at a level that says something is wrong: the exceptions nobody caught, which Laravel logs as `ERROR`, and whatever the application itself logs as a warning or worse. Alerts when a line at a level `--critical-level` or `--warning-level` covers arrived within `--lookback`. Older lines are history: the check recovers on its own once the application stops logging problems, and nothing has to be acknowledged or rotated away. The lines behind an alert are listed grouped by what they say, with the class of the exception in front, so one broken backend shows up as one row and not as a wall of stack traces. Reads `storage/logs/laravel.log` and the daily `laravel-YYYY-MM-DD.log` files below the application named with `--path`, whichever the application wrote to last. Requires root or sudo.",
+            "notes": "Scans the logs of the Laravel applications on this host for the lines written at a level that says something is wrong: the exceptions nobody caught, which Laravel logs as `ERROR`, and whatever the application itself logs as a warning or worse. Alerts when a line at a level `--critical-level` or `--warning-level` covers arrived within `--lookback`. Older lines are history: the check recovers on its own once the application stops logging problems, and nothing has to be acknowledged or rotated away. The lines behind an alert are listed grouped by what they say, with the class of the exception in front, so one broken backend shows up as one row and not as a wall of stack traces. Finds the applications on its own, below `/var/www` and `/var/www/html`, also where they are deployed with releases, and reads `storage/logs/laravel.log` and the daily `laravel-YYYY-MM-DD.log` files of each, whichever it wrote to last. Requires root or sudo.",
             "notes_url": "https://linuxfabrik.github.io/monitoring-plugins/check-plugins/laravel-logfile/",
             "object_name": "tpl-service-laravel-logfile",
             "object_type": "template",
@@ -139,7 +140,7 @@
                 "laravel_logfile_lookback": 600,
                 "laravel_logfile_match": [],
                 "laravel_logfile_no_match_severity": "ok",
-                "laravel_logfile_path": "/var/www/html",
+                "laravel_logfile_path": [],
                 "laravel_logfile_timeout": 8,
                 "laravel_logfile_warning_level": "ERROR"
             },
@@ -339,8 +340,8 @@
         "7": {
             "varname": "laravel_logfile_path",
             "caption": "Laravel Logfile: Path",
-            "description": "Directory of the Laravel application, the one that holds `artisan` and `storage/`. For a deployment with releases, the link to the current one. Example: `--path=/var/www/html/shop/current`.",
-            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "description": "Directory of a Laravel application, the one that holds `artisan` and `storage/`; for a deployment with releases, the link to the current one. With a wildcard it is a place to look for applications: every match that holds an `artisan` is read. Can be specified multiple times. Example: `--path='/srv/www/*/current'`. Default: /var/www/*, /var/www/*/current, /var/www/html/*, /var/www/html/*/current",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeArray",
             "format": null,
             "settings": {
                 "visibility": "visible"
