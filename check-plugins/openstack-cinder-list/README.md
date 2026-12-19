@@ -32,7 +32,7 @@ Lists the OpenStack Cinder block storage volumes of a project and reports the st
 |----|----|
 | Check Plugin Download                 | <https://github.com/Linuxfabrik/monitoring-plugins/tree/main/check-plugins/openstack-cinder-list> |
 | Nagios/Icinga Check Name              | `check_openstack_cinder_list` |
-| Check Interval Recommendation         | Every minute |
+| Check Interval Recommendation         | Every 5 minutes |
 | Can be called without parameters      | Yes |
 | Runs on                               | Cross-platform |
 | Compiled for Windows                  | No (runs with Python interpreter) |
