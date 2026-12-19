@@ -34,7 +34,7 @@ import unittest
 sys.path.insert(0, '..')
 
 import lib.lftest
-from lib.globals import STATE_CRIT, STATE_WARN
+from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 LIBRENMS_IMAGE = 'docker.io/librenms/librenms:latest'
 MARIADB_IMAGE = 'quay.io/sclorg/mariadb-118-c10s'
@@ -45,7 +45,7 @@ SCENARIOS = [
         'params': ['--lengthy'],
         'assert-retc': STATE_CRIT,
         'assert-in': [
-            'There are 4 alerts. Checked 6 devices.',
+            'There are 5 alerts. Checked 6 devices.',
             'dev-active',
             'dev-worse',
             'dev-better',
@@ -63,11 +63,57 @@ SCENARIOS = [
         ],
     },
     {
+        # --device-group filters on one of the two groups of dev-active and dev-acked.
+        'id': 'crit-device-group',
+        'params': ['--lengthy', '--device-group=group-a'],
+        'assert-retc': STATE_CRIT,
+        'assert-in': [
+            'There are 2 alerts. Checked 2 devices.',
+            'High load',
+            'Disk full',
+        ],
+        'assert-not-in': ['dev-worse'],
+    },
+    {
         'id': 'warn-severity-warn',
         'params': ['--lengthy', '--severity=warn'],
         'assert-retc': STATE_WARN,
-        'assert-in': ['There are 4 alerts. Checked 6 devices.'],
+        'assert-in': ['There are 5 alerts. Checked 6 devices.'],
         'assert-regex': [r'dev-worse\s.*\[WARNING\]'],
+    },
+    {
+        # --match narrows the check to one device. It has two open alerts and sits in
+        # two device groups, and is still one device with two alerts.
+        'id': 'crit-match-one-device',
+        'params': ['--lengthy', '--match=^dev-active$'],
+        'assert-retc': STATE_CRIT,
+        'assert-in': ['There are 2 alerts. Checked 1 device.', 'dev-active'],
+        'assert-not-in': ['dev-worse', 'dev-acked'],
+    },
+    {
+        # --ignore drops the devices that have a check of their own; what is left
+        # has no open alert.
+        'id': 'ok-ignore-alerting-devices',
+        'params': ['--lengthy', '--ignore=^dev-(active|worse|better|changed)$'],
+        'assert-retc': STATE_OK,
+        'assert-in': ['Checked 2 devices.', 'dev-acked'],
+        'assert-not-in': ['dev-active', 'dev-worse', 'There are', 'Everything is ok'],
+    },
+    {
+        # A filter that leaves no device says what is there and which filter dropped
+        # it, in the state the operator picked.
+        'id': 'warn-nothing-matches',
+        'params': ['--match=^nothing$', '--no-match-severity=warn'],
+        'assert-retc': STATE_WARN,
+        'assert-in': ['6 devices in LibreNMS (', 'filtered out by `--match`.'],
+        'assert-not-in': ['Checked'],
+    },
+    {
+        # An invalid regex is a wrong parameter, not a statement about the devices.
+        'id': 'unknown-invalid-regex',
+        'params': ['--ignore=('],
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['--ignore'],
     },
 ]
 

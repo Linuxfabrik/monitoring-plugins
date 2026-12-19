@@ -47,7 +47,7 @@ This is the same set of checks LibreNMS shows under "Validate Config" in its web
 ```text
 usage: librenms-validate [-h] [-V] [--always-ok] [--brief]
                          [--fail-severity {ok,warn,crit,unknown}]
-                         [--group {configuration,database,dependencies,disk,distributedpoller,mail,php,poller,programs,python,rrd,rrdcheck,scheduler,system,updates,user}]
+                         [--group {configuration,database,dependencies,disk,distributedpoller,mail,php,poller,programs,python,rrd,rrdcheck,scheduler,smokeping,snmp,system,updates,user}]
                          [--ignore IGNORE] [--lengthy] [--match MATCH]
                          [--no-match-severity {ok,warn,crit,unknown}]
                          [--no-perfdata] [--path PATH] [--php-path PHP_PATH]
@@ -76,7 +76,7 @@ options:
                         installation is broken in a way that stops it from
                         working correctly, which is worth acting on but rarely
                         worth waking somebody up for. Default: warn
-  --group {configuration,database,dependencies,disk,distributedpoller,mail,php,poller,programs,python,rrd,rrdcheck,scheduler,system,updates,user}
+  --group {configuration,database,dependencies,disk,distributedpoller,mail,php,poller,programs,python,rrd,rrdcheck,scheduler,smokeping,snmp,system,updates,user}
                         Validation group to check. Can be specified multiple
                         times. The groups distributedpoller, mail, rrdcheck
                         are left out of a default run and each costs an
@@ -86,9 +86,11 @@ options:
                         covers it. Two of them have side effects: "mail" sends
                         a real test message to the configured alerting address
                         on every check run, and "rrdcheck" reads every RRD
-                        file, which takes minutes on a grown installation. If
-                        not specified, everything the default run reports is
-                        checked. Example: `--group=database --group=poller`
+                        file, which takes minutes on a grown installation. A
+                        LibreNMS without the "rrdcheck" group runs nothing for
+                        it, which the check reports. If not specified,
+                        everything the default run reports is checked.
+                        Example: `--group=database --group=poller`
   --ignore IGNORE       Any item matching this Python regex will be ignored.
                         Can be specified multiple times. Example:
                         `(?i)linuxfabrik` for a case-insensitive match.

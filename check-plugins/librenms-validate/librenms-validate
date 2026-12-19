@@ -24,7 +24,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026100101'
+__version__ = '2026121901'
 
 DESCRIPTION = """Runs the self-validation of a LibreNMS installation and reports every check it
 performs: database schema, dependencies, poller activity, disk space, file ownership and
@@ -48,6 +48,8 @@ DEFAULT_GROUPS = (
     'python',
     'rrd',
     'scheduler',
+    'smokeping',
+    'snmp',
     'system',
     'updates',
     'user',
@@ -267,6 +269,8 @@ def parse_args():
         'Two of them have side effects: "mail" sends a real test message to the '
         'configured alerting address on every check run, and "rrdcheck" reads every RRD '
         'file, which takes minutes on a grown installation. '
+        'A LibreNMS without the "rrdcheck" group runs nothing for it, which '
+        'the check reports. '
         'If not specified, everything the default run reports is checked. '
         'Example: `--group=database --group=poller`',
         dest='GROUP',

@@ -96,7 +96,8 @@ TESTS = [
         'id': 'ok-in-range',
         'test': 'stdout/humidity-ok-in-range,,0',
         'assert-retc': STATE_OK,
-        'assert-in': ['Everything is ok.', 'Checked 1 sensor.'],
+        'assert-in': ['Checked 1 sensor.'],
+        'assert-not-in': ['There is', 'Everything is ok'],
     },
     {
         # Only the critical limits are set (both warn columns NULL) and the
@@ -149,11 +150,85 @@ TESTS = [
         'assert-in': ['There are 2 alerts.', 'Checked 2 sensors.', '[CRITICAL]'],
     },
     {
-        # Everything within limits: OK, with the verdict printed first.
+        # --match keeps the device whose hostname matches. The critical sensor of the
+        # other device is out of scope, so the warning is the worst state left.
+        'id': 'warn-match-by-hostname',
+        'test': 'stdout/mixed,,0',
+        'params': '--match=^storinator02$',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['There is 1 alert.', 'Checked 1 sensor.', 'storinator02'],
+        'assert-not-in': ['c0401'],
+    },
+    {
+        # --match is tried against the sysName as well, which is what a device is
+        # known by when its hostname is an IP address.
+        'id': 'crit-match-by-sysname',
+        'test': 'stdout/mixed,,0',
+        'params': '--match="(?i)^ros c0401$"',
+        'assert-retc': STATE_CRIT,
+        'assert-in': ['There is 1 alert.', 'Checked 1 sensor.', 'c0401'],
+        'assert-not-in': ['storinator02'],
+    },
+    {
+        # --ignore drops a device by hostname or sysName: the check for everything
+        # that has no check of its own.
+        'id': 'warn-ignore-by-sysname',
+        'test': 'stdout/mixed,,0',
+        'params': '--ignore="^ROS C0401$"',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['There is 1 alert.', 'Checked 1 sensor.', 'storinator02'],
+        'assert-not-in': ['c0401'],
+    },
+    {
+        # --ignore wins over --match. A filter that leaves nothing is OK by default,
+        # and the one line says what is there and which filter dropped it.
+        'id': 'ok-ignore-wins-over-match',
+        'test': 'stdout/mixed,,0',
+        'params': '--match=c0401 --ignore=^c0401$ --ignore=^synoRZ04$',
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            '2 sensors on 2 devices in LibreNMS (ROS C0401, synoRZ04), filtered out',
+            '`--match` or `--ignore`',
+        ],
+        'assert-not-in': ['There is', 'Everything is ok', 'Checked'],
+    },
+    {
+        # The state of a run whose filters dropped everything is the operator's call.
+        'id': 'warn-nothing-matches',
+        'test': 'stdout/mixed,,0',
+        'params': '--match=^nothing$ --no-match-severity=warn',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['filtered out by `--match`.'],
+    },
+    {
+        # --brief hides the sensors that are ok. They still count and the perfdata
+        # stays complete.
+        'id': 'ok-brief-hides-ok-sensors',
+        'test': 'stdout/all-ok,,0',
+        'params': '--brief',
+        'assert-retc': STATE_OK,
+        'assert-in': ['Checked 2 sensors.', "'sensor_count'=2"],
+        'assert-not-in': ['Hostname', '[OK]'],
+    },
+    {
+        # An invalid regex is a wrong parameter, not a statement about the sensors.
+        'id': 'unknown-invalid-regex',
+        'test': 'stdout/mixed,,0',
+        'params': '--ignore=(',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['--ignore'],
+    },
+    {
+        # Everything within limits: OK, and the count is the first line. With nothing
+        # to single out, the compact layout lists all sensors.
         'id': 'ok-all-within-limits',
         'test': 'stdout/all-ok,,0',
         'assert-retc': STATE_OK,
-        'assert-in': ['Everything is ok.', 'Checked 2 sensors.'],
+        'assert-in': [
+            'Checked 2 sensors.',
+            'lgpEnvSupplyAirHumidity',
+            'PSU 1 Status',
+        ],
     },
     {
         # --always-ok masks the critical breach in the return code, but the
@@ -187,6 +262,32 @@ TESTS = [
         # that survived. Its sibling, Sensor#1, legitimately reads 21.0 and stays.
         'assert-regex': r'Sensor#2, RED.*71\.0.*\[CRITICAL\]',
         'assert-not-in': ['Sensor#2, RED   ! temperature ! None    ! 21.0'],
+    },
+    {
+        # One name is not one sensor: a disk has a status, a health status, a
+        # temperature and a bad sector count, all called "Disk 1". All four are
+        # counted and listed, and the one that warns is not folded into a healthy one.
+        'id': 'warn-same-name-different-sensors',
+        'test': 'stdout/same-name-different-sensors,,0',
+        'params': '--lengthy',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            'There is 1 alert.',
+            'Checked 4 sensors.',
+            'temperature',
+            'count',
+        ],
+    },
+    {
+        # Wireless sensors come from a table of their own and are judged by the same
+        # limits: 34 clients are at or above the warning limit of 30. Their ids carry
+        # a prefix, so `w1` and the health sensor `1` of the same device both count.
+        'id': 'warn-wireless-sensor-over-warn-limit',
+        'test': 'stdout/wireless,,0',
+        'params': '--lengthy',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['There is 1 alert.', 'Checked 4 sensors.', 'Total Util (na)'],
+        'assert-regex': r'Clients \(na\).*34\.0 \(\.\.30\.0/\.\.40\.0\).*\[WARNING\]',
     },
     {
         # Worst first, so the row to act on is at the top. Deliberately not the Nagios

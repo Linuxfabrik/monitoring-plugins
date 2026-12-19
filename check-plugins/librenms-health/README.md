@@ -3,7 +3,7 @@
 
 ## Overview
 
-Retrieves hardware sensor information (temperature, humidity, voltage, power, state, etc.) for each device from a LibreNMS instance and alerts when sensor values exceed their configured thresholds in LibreNMS.
+Retrieves hardware sensor information (temperature, humidity, voltage, power, state, etc.) and wireless sensor information (clients, utilization, signal, etc.) for each device from a LibreNMS instance and alerts when sensor values exceed their configured thresholds in LibreNMS.
 
 **Important Notes:**
 
@@ -15,13 +15,16 @@ Retrieves hardware sensor information (temperature, humidity, voltage, power, st
 **Data Collection:**
 
 * Queries the LibreNMS MySQL/MariaDB database directly (the API is too resource-intensive for large-scale environments)
-* Joins `devices`, `sensors`, `sensors_to_state_indexes`, `state_translations`, `device_groups`, and `locations` tables
+* Joins `devices`, `sensors`, `sensors_to_state_indexes`, `state_translations`, `device_groups`, and `locations` tables, and reads `wireless_sensors` the same way
+* Wireless sensors are judged by their limits exactly like the numeric hardware sensors
 * For state-class sensors, displays the state description instead of the raw numeric value
 * For numeric sensors, compares the value against its four configured limits the same way LibreNMS does on its device health pages (warning and critical, low and high) and displays the value together with its low/high range
 * Supports filtering by device group (`--device-group`, with SQL wildcards), device hostname (`--device-hostname`, repeatable), and device type (`--device-type`, repeatable)
-* Reports each sensor once. A device that belongs to several device groups otherwise arrives with a full set of copies, and some hardware, Cisco switches above all, discovers the same physical sensor more than once. Where two copies of one sensor disagree, the worse reading is the one reported, so a healthy copy cannot hide an alert
+* Narrows the selection further by regular expression with `--match` and `--ignore`, both tried against the hostname and the sysName of a device. A check per device (`--match='^switch01$'`) plus one check that ignores all of them (`--ignore='^(switch01|switch02)$'`) reports each known device on its own and still covers every device added later
+* Reports each sensor once. A device that belongs to several device groups otherwise arrives with a full set of copies, and some hardware, Cisco switches above all, discovers the same physical sensor more than once. Sensors that merely share a name, such as the status and the temperature of a disk, stay separate. Where two copies of one sensor disagree, the worse reading is the one reported, so a healthy copy cannot hide an alert
 * Orders the table by severity, worst first, then by device and sensor name. The row to act on is therefore the top one, and the order is stable between runs
-* In default (compact) mode, only sensors with alerts are shown; use `--lengthy` to display all sensors with extended details (type, location, sensor class, last update time)
+* Lists all sensors, those that need attention first; `--brief` hides the sensors that are ok, `--lengthy` adds extended details (type, location, last update time)
+* If `--match` and `--ignore` leave no device, reports how many sensors there are and which filter dropped them, in the state set by `--no-match-severity`
 
 
 ## Fact Sheet
@@ -40,22 +43,32 @@ Retrieves hardware sensor information (temperature, humidity, voltage, power, st
 ## Help
 
 ```text
-usage: librenms-health [-h] [-V] [--always-ok] [--defaults-file DEFAULTS_FILE]
+usage: librenms-health [-h] [-V] [--always-ok] [--brief]
+                       [--defaults-file DEFAULTS_FILE]
                        [--defaults-group DEFAULTS_GROUP]
                        [--device-group DEVICE_GROUP]
                        [--device-hostname DEVICE_HOSTNAME]
-                       [--device-type {appliance,collaboration,environment,firewall,loadbalancer,management,network,power,printer,server,storage,wireless,workstation}]
-                       [--lengthy] [--no-perfdata] [--timeout TIMEOUT]
+                       [--device-type DEVICE_TYPE] [--ignore IGNORE]
+                       [--lengthy] [--match MATCH]
+                       [--no-match-severity {ok,warn,crit,unknown}]
+                       [--no-perfdata] [--timeout TIMEOUT]
 
 Retrieves hardware sensor information (temperature, humidity, voltage, power,
-etc.) for each device from a LibreNMS instance. Alerts when sensor values
-exceed their configured thresholds. Requires direct access to the LibreNMS
-MySQL/MariaDB database. Supports extended reporting via --lengthy.
+etc.) and wireless sensor information (clients, utilization, signal, etc.) for
+each device from a LibreNMS instance. Alerts when sensor values exceed their
+configured thresholds. Requires direct access to the LibreNMS MySQL/MariaDB
+database. Supports extended reporting via --lengthy and compact output via
+--brief.
 
 options:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
+  --brief               Hide the rows that are within the thresholds and show
+                        only those in a WARN or CRIT state. Perfdata and
+                        alerting are unaffected: every item still emits
+                        performance data and still drives the overall check
+                        state, so this is safe to leave on.
   --defaults-file DEFAULTS_FILE
                         Specifies a cnf file to read parameters like user,
                         host and password from (for MySQL/MariaDB cnf-style
@@ -71,10 +84,28 @@ options:
   --device-hostname DEVICE_HOSTNAME
                         Filter by LibreNMS hostname. Can be specified multiple
                         times.
-  --device-type {appliance,collaboration,environment,firewall,loadbalancer,management,network,power,printer,server,storage,wireless,workstation}
-                        Filter by LibreNMS device type. Can be specified
-                        multiple times.
+  --device-type DEVICE_TYPE
+                        Filter by LibreNMS device type. Case-insensitive. Can
+                        be specified multiple times. Example: `--device-
+                        type=network --device-type=storage`
+  --ignore IGNORE       Applies to the LibreNMS hostname and the sysName of a
+                        device. Any item matching this Python regex will be
+                        ignored. Can be specified multiple times. Example:
+                        `(?i)linuxfabrik` for a case-insensitive match.
   --lengthy             Extended reporting.
+  --match MATCH         Applies to the LibreNMS hostname and the sysName of a
+                        device. Filter by this Python regular expression.
+                        Case-sensitive by default; use `(?i)` for case-
+                        insensitive matching. Can be specified multiple times.
+                        If both `--match` and `--ignore` are given, an item
+                        must match `--match` AND not match `--ignore` to be
+                        reported (include first, exclude second). Examples:
+                        `(?i)example` to match "example" regardless of case.
+                        `^(?!.*example).*$` to match any string except
+                        "example" (negative lookahead).
+  --no-match-severity {ok,warn,crit,unknown}
+                        State to report when no item matches the filters and
+                        nothing is checked. Default: ok
   --no-perfdata         Suppress the performance data section from the output.
                         The status message and the exit code are unaffected,
                         so alerting keeps working while trending data is
@@ -95,19 +126,19 @@ https://linuxfabrik.github.io/monitoring-plugins/check-plugins/librenms-health/
 Output:
 
 ```text
-There are 2 alerts. Checked 4 sensors.
+There are 3 alerts. Checked 4 sensors.
 
-Hostname     ! SysName  ! Sensor                   ! Val (warn/crit Range)        ! State
--------------+----------+--------------------------+------------------------------+-----------
-192.0.2.11   ! pdu-a1   ! lgpEnvSupplyAirHumidity  ! 71.7 (35.0..65.0/30.0..70.0) ! [CRITICAL]
-192.0.2.11   ! pdu-a1   ! lgpEnvReturnAirHumidity  ! 82.0 (-/20.0..70.0)          ! [CRITICAL]
-storinator02 ! synoRZ04 ! Disk 17 MZILT1T9HAJQ/007 ! NotInitialized               ! [WARNING]
+Hostname     ! SysName  ! Sensor                   ! Class    ! Val (warn/crit Range)        ! State
+-------------+----------+--------------------------+----------+------------------------------+-----------
+192.0.2.11   ! pdu-a1   ! lgpEnvSupplyAirHumidity  ! humidity ! 71.7 (35.0..65.0/30.0..70.0) ! [CRITICAL]
+192.0.2.11   ! pdu-a1   ! lgpEnvReturnAirHumidity  ! humidity ! 82.0 (-/20.0..70.0)          ! [CRITICAL]
+storinator02 ! synoRZ04 ! Disk 17 MZILT1T9HAJQ/007 ! state    ! NotInitialized               ! [WARNING]
 ```
 
 With `--lengthy`:
 
 ```text
-There are 2 alerts. Checked 4 sensors.
+There are 3 alerts. Checked 4 sensors.
 
 Hostname     ! SysName        ! Type    ! Location    ! Sensor                   ! Class    ! Changed ! Val (warn/crit Range)        ! State
 -------------+----------------+---------+-------------+--------------------------+----------+---------+------------------------------+-----------

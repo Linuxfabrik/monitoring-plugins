@@ -5,6 +5,9 @@
                 "--always-ok": {
                     "set_if": "$librenms_health_always_ok$"
                 },
+                "--brief": {
+                    "set_if": "$librenms_health_brief$"
+                },
                 "--defaults-file": {
                     "value": "$librenms_health_defaults_file$"
                 },
@@ -22,8 +25,19 @@
                     "value": "$librenms_health_device_type$",
                     "repeat_key": true
                 },
+                "--ignore": {
+                    "value": "$librenms_health_ignore$",
+                    "repeat_key": true
+                },
                 "--lengthy": {
                     "set_if": "$librenms_health_lengthy$"
+                },
+                "--match": {
+                    "value": "$librenms_health_match$",
+                    "repeat_key": true
+                },
+                "--no-match-severity": {
+                    "value": "$librenms_health_no_match_severity$"
                 },
                 "--no-perfdata": {
                     "set_if": "$librenms_health_no_perfdata$"
@@ -79,6 +93,26 @@
                     "datafield_id": 9,
                     "is_required": "n",
                     "var_filter": null
+                },
+                {
+                    "datafield_id": 10,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 11,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 12,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 13,
+                    "is_required": "n",
+                    "var_filter": null
                 }
             ],
             "imports": [],
@@ -122,7 +156,7 @@
                 "tpl-service-generic"
             ],
             "max_check_attempts": 5,
-            "notes": "Retrieves hardware sensor information (temperature, humidity, voltage, power, etc.) for each device from a LibreNMS instance. Alerts when sensor values exceed their configured thresholds. Requires direct access to the LibreNMS MySQL/MariaDB database. Supports extended reporting via --lengthy.",
+            "notes": "Retrieves hardware sensor information (temperature, humidity, voltage, power, etc.) and wireless sensor information (clients, utilization, signal, etc.) for each device from a LibreNMS instance. Alerts when sensor values exceed their configured thresholds. Requires direct access to the LibreNMS MySQL/MariaDB database. Supports extended reporting via --lengthy and compact output via --brief.",
             "notes_url": "https://linuxfabrik.github.io/monitoring-plugins/check-plugins/librenms-health/",
             "object_name": "tpl-service-librenms-health",
             "object_type": "template",
@@ -134,11 +168,15 @@
             "vars": {
                 "criticality": "A",
                 "librenms_health_always_ok": false,
+                "librenms_health_brief": false,
                 "librenms_health_defaults_file": "/var/spool/icinga2/.my.cnf",
                 "librenms_health_defaults_group": "client",
                 "librenms_health_device_hostname": [],
                 "librenms_health_device_type": [],
+                "librenms_health_ignore": [],
                 "librenms_health_lengthy": false,
+                "librenms_health_match": [],
+                "librenms_health_no_match_severity": "ok",
                 "librenms_health_no_perfdata": false,
                 "librenms_health_timeout": 3
             },
@@ -148,90 +186,36 @@
         }
     },
     "DataList": {
-        "librenms_health_device_type_list": {
-            "list_name": "librenms_health_device_type_list",
+        "librenms_health_no_match_severity_list": {
+            "list_name": "librenms_health_no_match_severity_list",
             "owner": "icinga-admin",
             "entries": [
                 {
-                    "entry_name": "appliance",
-                    "entry_value": "Appliance",
+                    "entry_name": "ok",
+                    "entry_value": "OK",
                     "format": "string",
                     "allowed_roles": null
                 },
                 {
-                    "entry_name": "collaboration",
-                    "entry_value": "Collaboration",
+                    "entry_name": "warn",
+                    "entry_value": "Warn",
                     "format": "string",
                     "allowed_roles": null
                 },
                 {
-                    "entry_name": "environment",
-                    "entry_value": "Environment",
+                    "entry_name": "crit",
+                    "entry_value": "Crit",
                     "format": "string",
                     "allowed_roles": null
                 },
                 {
-                    "entry_name": "firewall",
-                    "entry_value": "Firewall",
-                    "format": "string",
-                    "allowed_roles": null
-                },
-                {
-                    "entry_name": "loadbalancer",
-                    "entry_value": "Loadbalancer",
-                    "format": "string",
-                    "allowed_roles": null
-                },
-                {
-                    "entry_name": "management",
-                    "entry_value": "Management",
-                    "format": "string",
-                    "allowed_roles": null
-                },
-                {
-                    "entry_name": "network",
-                    "entry_value": "Network",
-                    "format": "string",
-                    "allowed_roles": null
-                },
-                {
-                    "entry_name": "power",
-                    "entry_value": "Power",
-                    "format": "string",
-                    "allowed_roles": null
-                },
-                {
-                    "entry_name": "printer",
-                    "entry_value": "Printer",
-                    "format": "string",
-                    "allowed_roles": null
-                },
-                {
-                    "entry_name": "server",
-                    "entry_value": "Server",
-                    "format": "string",
-                    "allowed_roles": null
-                },
-                {
-                    "entry_name": "storage",
-                    "entry_value": "Storage",
-                    "format": "string",
-                    "allowed_roles": null
-                },
-                {
-                    "entry_name": "wireless",
-                    "entry_value": "Wireless",
-                    "format": "string",
-                    "allowed_roles": null
-                },
-                {
-                    "entry_name": "workstation",
-                    "entry_value": "Workstation",
+                    "entry_name": "unknown",
+                    "entry_value": "Unknown",
                     "format": "string",
                     "allowed_roles": null
                 }
             ],
-            "uuid": "856be761-99ab-4924-9a04-ee37f8e43fdf"
+            "uuid": "e87f1e68-ec52-41fe-a5f6-a896c917cbf1"
         }
     },
     "Datafield": {
@@ -245,6 +229,15 @@
             "uuid": "d45e24eb-deed-46ac-9942-3a01f0f9fd25"
         },
         "2": {
+            "varname": "librenms_health_brief",
+            "caption": "LibreNMS Health: Brief?",
+            "description": "Hide the rows that are within the thresholds and show only those in a WARN or CRIT state. Perfdata and alerting are unaffected: every item still emits performance data and still drives the overall check state, so this is safe to leave on.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "68298b87-95be-49f1-9f0c-9deafe51b8a5"
+        },
+        "3": {
             "varname": "librenms_health_defaults_file",
             "caption": "LibreNMS Health: Defaults File",
             "description": "Specifies a cnf file to read parameters like user, host and password from (for MySQL/MariaDB cnf-style files). Example: `--defaults-file=/var/spool/icinga2/.my.cnf`.",
@@ -255,7 +248,7 @@
             },
             "uuid": "c914980a-e005-4290-bd0a-22ef21fe17b7"
         },
-        "3": {
+        "4": {
             "varname": "librenms_health_defaults_group",
             "caption": "LibreNMS Health: Defaults Group",
             "description": "Group/section to read from in the cnf file.",
@@ -266,7 +259,7 @@
             },
             "uuid": "b3118ffe-ca60-4a3b-b5e6-83d4bc08253c"
         },
-        "4": {
+        "5": {
             "varname": "librenms_health_device_group",
             "caption": "LibreNMS Health: Device Group",
             "description": "Filter by LibreNMS device group. Supports SQL wildcards.",
@@ -277,7 +270,7 @@
             },
             "uuid": "4700aeef-e9b4-4ed3-8db8-8855fab09e6b"
         },
-        "5": {
+        "6": {
             "varname": "librenms_health_device_hostname",
             "caption": "LibreNMS Health: Device Hostname",
             "description": "Filter by LibreNMS hostname. Can be specified multiple times.",
@@ -288,20 +281,29 @@
             },
             "uuid": "04b54cdb-f9a0-453a-9cd6-fbbce7ef7f8f"
         },
-        "6": {
+        "7": {
             "varname": "librenms_health_device_type",
             "caption": "LibreNMS Health: Device Type",
-            "description": "Filter by LibreNMS device type. Can be specified multiple times.",
-            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeDatalist",
+            "description": "Filter by LibreNMS device type. Case-insensitive. Can be specified multiple times. Example: `--device-type=network --device-type=storage`",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeArray",
             "format": null,
             "settings": {
-                "behavior": "strict",
-                "data_type": "array",
-                "datalist": "librenms_health_device_type_list"
+                "visibility": "visible"
             },
             "uuid": "e936f886-05d0-48e3-bb1d-e54000bfeef3"
         },
-        "7": {
+        "8": {
+            "varname": "librenms_health_ignore",
+            "caption": "LibreNMS Health: Ignore",
+            "description": "Applies to the LibreNMS hostname and the sysName of a device. Any item matching this Python regex will be ignored. Can be specified multiple times. Example: `(?i)linuxfabrik` for a case-insensitive match.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeArray",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "32c964bc-db14-416f-9840-098833e1014e"
+        },
+        "9": {
             "varname": "librenms_health_lengthy",
             "caption": "LibreNMS Health: Lengthy?",
             "description": "Extended reporting.",
@@ -310,7 +312,31 @@
             "settings": {},
             "uuid": "35d6da6d-19a8-4208-9629-6d7d4f470bd4"
         },
-        "8": {
+        "10": {
+            "varname": "librenms_health_match",
+            "caption": "LibreNMS Health: Match",
+            "description": "Applies to the LibreNMS hostname and the sysName of a device. Filter by this Python regular expression. Case-sensitive by default; use `(?i)` for case-insensitive matching. Can be specified multiple times. If both `--match` and `--ignore` are given, an item must match `--match` AND not match `--ignore` to be reported (include first, exclude second). Examples: `(?i)example` to match \"example\" regardless of case. `^(?!.*example).*$` to match any string except \"example\" (negative lookahead).",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeArray",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "198ee04d-38f7-4ca6-a445-17b9eb8d6b3d"
+        },
+        "11": {
+            "varname": "librenms_health_no_match_severity",
+            "caption": "LibreNMS Health: No Match Severity",
+            "description": "State to report when no item matches the filters and nothing is checked.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeDatalist",
+            "format": null,
+            "settings": {
+                "behavior": "strict",
+                "data_type": "string",
+                "datalist": "librenms_health_no_match_severity_list"
+            },
+            "uuid": "ee5e41d2-aa19-4569-b59b-45e98fa4fc28"
+        },
+        "12": {
             "varname": "librenms_health_no_perfdata",
             "caption": "LibreNMS Health: No Perfdata?",
             "description": "Suppress the performance data section from the output. The status message and the exit code are unaffected, so alerting keeps working while trending data is dropped.",
@@ -319,7 +345,7 @@
             "settings": {},
             "uuid": "ee0c66e0-40d6-4a47-8cfa-c8795386a538"
         },
-        "9": {
+        "13": {
             "varname": "librenms_health_timeout",
             "caption": "LibreNMS Health: Timeout",
             "description": "Network timeout in seconds.",

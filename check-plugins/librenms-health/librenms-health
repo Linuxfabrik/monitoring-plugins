@@ -24,17 +24,20 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026083001'
+__version__ = '2026121901'
 
 DESCRIPTION = """Retrieves hardware sensor information (temperature, humidity, voltage, power, etc.)
-for each device from a LibreNMS instance. Alerts when sensor values exceed their
+and wireless sensor information (clients, utilization, signal, etc.) for each device
+from a LibreNMS instance. Alerts when sensor values exceed their
 configured thresholds. Requires direct access to the LibreNMS MySQL/MariaDB
 database.
-Supports extended reporting via --lengthy."""
+Supports extended reporting via --lengthy and compact output via --brief."""
 
 DEFAULT_DEFAULTS_FILE = '/var/spool/icinga2/.my.cnf'
+DEFAULT_BRIEF = False
 DEFAULT_DEFAULTS_GROUP = 'client'
 DEFAULT_LENGTHY = False
+DEFAULT_NO_MATCH_SEVERITY = 'ok'
 DEFAULT_TIMEOUT = 3
 
 # The values LibreNMS stores in `state_generic_value`, which happen to be the Nagios
@@ -78,6 +81,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=DEFAULT_BRIEF,
+    )
+
+    parser.add_argument(
         '--defaults-file',
         help=lib.args.help('--defaults-file') + ' '
         'Example: `--defaults-file=/var/spool/icinga2/.my.cnf`. '
@@ -108,25 +119,21 @@ def parse_args():
 
     parser.add_argument(
         '--device-type',
-        help='Filter by LibreNMS device type. Can be specified multiple times.',
+        help='Filter by LibreNMS device type. '
+        'Case-insensitive. '
+        'Can be specified multiple times. '
+        'Example: `--device-type=network --device-type=storage`',
         dest='DEVICE_TYPE',
         action='append',
-        # choices from the librenms source resources/definitions/config_definitions.json
-        choices=[
-            'appliance',
-            'collaboration',
-            'environment',
-            'firewall',
-            'loadbalancer',
-            'management',
-            'network',
-            'power',
-            'printer',
-            'server',
-            'storage',
-            'wireless',
-            'workstation',
-        ],
+    )
+
+    parser.add_argument(
+        '--ignore',
+        help='Applies to the LibreNMS hostname and the sysName of a device. '
+        + lib.args.help('--ignore-regex'),
+        action='append',
+        default=None,
+        dest='IGNORE',
     )
 
     parser.add_argument(
@@ -135,6 +142,23 @@ def parse_args():
         dest='LENGTHY',
         action='store_true',
         default=DEFAULT_LENGTHY,
+    )
+
+    parser.add_argument(
+        '--match',
+        help='Applies to the LibreNMS hostname and the sysName of a device. '
+        + lib.args.help('--match'),
+        action='append',
+        default=None,
+        dest='MATCH',
+    )
+
+    parser.add_argument(
+        '--no-match-severity',
+        help=lib.args.help('--no-match-severity') + ' Default: %(default)s',
+        dest='NO_MATCH_SEVERITY',
+        choices=['ok', 'warn', 'crit', 'unknown'],
+        default=DEFAULT_NO_MATCH_SEVERITY,
     )
 
     parser.add_argument(
@@ -173,9 +197,11 @@ def deduplicate(sensors):
 
     What survives that is a device having discovered the same physical sensor more than
     once, each copy with a `sensor_id` of its own - Cisco hardware does this. They are
-    folded together on the name the sensor reports itself under, and the worst reading
-    wins, so a device that reports the same sensor twice cannot hide an alert behind a
-    healthy copy of itself.
+    folded together on class, type and the name the sensor reports itself under, and the
+    worst reading wins, so a device that reports the same sensor twice cannot hide an
+    alert behind a healthy copy of itself. The name alone is not enough: a Synology disk
+    has a status, a health status, a temperature and a bad sector count, all four
+    called "Disk 1", and a UPS has an "Input" voltage and an "Input" frequency.
 
     Both passes keep the order the database returned, which is what the display order
     below builds on.
@@ -186,7 +212,12 @@ def deduplicate(sensors):
 
     by_sensor = {}
     for sensor in by_id.values():
-        key = (sensor['hostname'], sensor['sensor_descr'])
+        key = (
+            sensor['hostname'],
+            sensor['sensor_class'],
+            sensor['sensor_type'],
+            sensor['sensor_descr'],
+        )
         kept = by_sensor.get(key)
         if kept is None or severity_rank(sensor) < severity_rank(kept):
             by_sensor[key] = sensor
@@ -273,6 +304,26 @@ def format_sensor_range(sensor):
     return f'{warn or "-"}/{crit or "-"}'
 
 
+def select_devices(rows, compiled_match, compiled_ignore):
+    """Return the rows whose device passes `--match` and `--ignore`.
+
+    Both are tried against the hostname and the sysName of a device, because the
+    hostname LibreNMS stores is often just the IP address the device was added with,
+    while the sysName is what an admin recognises it by.
+    """
+    selected = []
+    for row in rows:
+        names = [row['hostname'] or '', row['sysName'] or '']
+        if compiled_match and not any(
+            regex.search(name) for regex in compiled_match for name in names
+        ):
+            continue
+        if any(regex.search(name) for regex in compiled_ignore for name in names):
+            continue
+        selected.append(row)
+    return selected
+
+
 def main():
     """The main function. This is where the magic happens."""
 
@@ -281,6 +332,12 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    # set default values for append parameters that were not specified
+    if args.IGNORE is None:
+        args.IGNORE = []
+    if args.MATCH is None:
+        args.MATCH = []
 
     # fetch data
     if args.TEST is None:
@@ -291,6 +348,21 @@ def main():
         }
         conn = lib.base.coe(lib.db_mysql.connect(mysql_connection))
         lib.base.coe(lib.db_mysql.check_privileges(conn))
+        where = ''
+        data = []
+        if args.DEVICE_GROUP:
+            where += ' AND dg.name LIKE %s '
+            data.append(args.DEVICE_GROUP)
+        if args.DEVICE_HOSTNAME:
+            where += (
+                f' AND d.hostname IN ({", ".join("%s" for _ in args.DEVICE_HOSTNAME)}) '
+            )
+            data += args.DEVICE_HOSTNAME
+        if args.DEVICE_TYPE:
+            where += f' AND d.type IN ({", ".join("%s" for _ in args.DEVICE_TYPE)}) '
+            data += args.DEVICE_TYPE
+        where += ' ORDER BY d.hostname, s.sensor_descr'
+
         sql = """
             SELECT
                 d.hostname,
@@ -307,6 +379,7 @@ def main():
                 s.sensor_limit_low_warn,
                 s.lastupdate,
                 s.sensor_class,
+                s.sensor_type,
                 st.state_descr,
                 st.state_generic_value
             FROM
@@ -327,27 +400,87 @@ def main():
             WHERE
                 disable_notify = 0
                 AND s.sensor_alert = 1
+                AND s.sensor_deleted = 0
         """
-        data = []
-        if args.DEVICE_GROUP:
-            sql += ' AND dg.name LIKE %s '
-            data.append(args.DEVICE_GROUP)
-        if args.DEVICE_HOSTNAME:
-            sql += (
-                f' AND d.hostname IN ({", ".join("%s" for _ in args.DEVICE_HOSTNAME)}) '
-            )
-            data += args.DEVICE_HOSTNAME
-        if args.DEVICE_TYPE:
-            sql += f' AND d.type IN ({", ".join("%s" for _ in args.DEVICE_TYPE)}) '
-            data += args.DEVICE_TYPE
-        sql += ' ORDER BY d.hostname, s.sensor_descr'
-        sensors = lib.base.coe(lib.db_mysql.select(conn, sql, data))
+        sensors = list(lib.base.coe(lib.db_mysql.select(conn, sql + where, data)))
+
+        # LibreNMS keeps what a wireless device measures (clients, utilization, signal
+        # and the like) in a table of its own, with the same limits and the same
+        # status logic (`SensorModel` is the parent of both models). It has no state
+        # sensors, so the two state columns stay empty. The ids of both tables start
+        # at 1, hence the prefix.
+        sql = """
+            SELECT
+                d.hostname,
+                d.sysName,
+                d.sysDescr,
+                d.type,
+                l.location,
+                CONCAT('w', s.sensor_id) AS sensor_id,
+                s.sensor_descr,
+                s.sensor_current,
+                s.sensor_limit,
+                s.sensor_limit_warn,
+                s.sensor_limit_low,
+                s.sensor_limit_low_warn,
+                s.lastupdate,
+                s.sensor_class,
+                s.sensor_type,
+                NULL AS state_descr,
+                NULL AS state_generic_value
+            FROM
+                devices AS d
+                    LEFT JOIN
+                locations AS l ON d.location_id = l.id
+                    LEFT JOIN
+                device_group_device AS dgd ON d.device_id = dgd.device_id
+                    LEFT JOIN
+                device_groups AS dg ON dgd.device_group_id = dg.id
+                    LEFT JOIN
+                wireless_sensors AS s ON d.device_id = s.device_id
+            WHERE
+                disable_notify = 0
+                AND s.sensor_alert = 1
+                AND s.sensor_deleted = 0
+        """
+        sensors += list(lib.base.coe(lib.db_mysql.select(conn, sql + where, data)))
         lib.db_mysql.close(conn)
     else:
         # do not query the database, put in test data (a JSON array of rows,
-        # shaped exactly like the SELECT above returns them)
+        # shaped exactly like the SELECTs above return them)
         stdout, _, _ = lib.lftest.test(args.TEST)
         sensors = json.loads(stdout)
+
+    # init some vars
+    msg = ''
+    state = STATE_OK
+    perfdata = ''
+    alert_count = 0
+    # compile the user-supplied regexes. lib.txt.compile_regex() names the parameter
+    # in its error message, so an invalid pattern exits UNKNOWN via lib.base.coe().
+    compiled_match = [
+        lib.base.coe(item) for item in lib.txt.compile_regex(args.MATCH, '--match')
+    ]
+    compiled_ignore = [
+        lib.base.coe(item) for item in lib.txt.compile_regex(args.IGNORE, '--ignore')
+    ]
+
+    # analyze data
+    found = sorted({sensor['sysName'] or sensor['hostname'] for sensor in sensors})
+    found_count = len(sensors)
+    sensors = select_devices(sensors, compiled_match, compiled_ignore)
+    # every sensor was filtered out, so there is nothing to report on
+    if found and not sensors:
+        lib.base.oao(
+            lib.txt.filtered_out(
+                f'{found_count} {lib.txt.pluralize("sensor", found_count)} on '
+                f'{len(found)} {lib.txt.pluralize("device", len(found))} in LibreNMS',
+                found,
+                [('--match', args.MATCH), ('--ignore', args.IGNORE)],
+            ),
+            lib.base.str2state(args.NO_MATCH_SEVERITY),
+            always_ok=args.ALWAYS_OK,
+        )
 
     # Before anything is counted: the same sensor can arrive several times, and every
     # copy would otherwise be counted, graphed and printed as one more sensor.
@@ -362,14 +495,8 @@ def main():
             item['sensor_descr'] or '',
         )
     )
-
-    # init some vars
-    state = STATE_OK
-    perfdata = ''
-    alert_count = 0
     sensors_count = len(sensors)
 
-    # analyze data
     for i, sensor in enumerate(sensors):
         if not sensor['sysName']:
             sensors[i]['sysName'] = sensor['sysDescr']
@@ -395,15 +522,14 @@ def main():
             delta = lib.time.now(as_type='datetime') - sensor['lastupdate']
             sensor['lastupdate'] = lib.human.seconds2human(delta.total_seconds())
 
-    # filter data if compact layout is choosen (just get everything that is not ok)
-    if not args.LENGTHY:
-        # brief data
+    # --brief hides the sensors that are ok; they still count and still drive the state
+    if args.BRIEF:
         sensors = [sensor for sensor in sensors if sensor['state'] != '[OK]']
 
     # build the message
-    if state == STATE_OK:
-        msg = 'Everything is ok. '
-    else:
+    # No verdict sentence when everything is ok: the state says so, and the count is
+    # the fact worth the first line.
+    if state != STATE_OK:
         msg = (
             f'There {lib.txt.pluralize("", alert_count, "is,are")} '
             f'{alert_count} {lib.txt.pluralize("alert", alert_count)}. '
@@ -422,7 +548,7 @@ def main():
         _min=0,
     )
 
-    if sensors_count > 0:
+    if sensors:
         if not args.LENGTHY:
             msg += lib.base.get_table(
                 sensors,
@@ -430,6 +556,7 @@ def main():
                     'hostname',
                     'sysName',
                     'sensor_descr',
+                    'sensor_class',
                     'sensor_current',
                     'state',
                 ],
@@ -437,6 +564,7 @@ def main():
                     'Hostname',
                     'SysName',
                     'Sensor',
+                    'Class',
                     'Val (warn/crit Range)',
                     'State',
                 ],

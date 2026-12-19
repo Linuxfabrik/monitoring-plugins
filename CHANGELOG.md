@@ -60,6 +60,8 @@ Monitoring Plugins:
 * fail2ban: Warns when the firewall does not hold a ban fail2ban lists, for example after a firewall reload, for nftables, iptables, ipset and firewalld.
 * huawei-dorado-quota, huawei-pacific-quota: Also alert when a quota nears its limit on the number of files.
 * infomaniak-swiss-backup-\*: API answers are cached for 10 minutes, so one check per customer stays below the API rate limit.
+* librenms-alerts, librenms-health: The output no longer starts with `Everything is ok.`.
+* librenms-health: Also checks wireless sensors such as clients and utilization, and always lists all sensors instead of only those with an alert.
 * lvm-volumes: Warns while a RAID or mirror volume is not fully in sync.
 * lynis-logfile: Reports how many tests the lynis profile skips.
 * md-raid: Warns about an array from `mdadm.conf` that is not running, such as one whose disks were missing at boot.
@@ -98,6 +100,7 @@ Icinga Director:
 * Collabora Online Service Set: Also runs collabora-stats, which needs the admin console password in `/var/spool/icinga2/.collabora`.
 * deb-updates, rpm-updates: Check for updates every 8 hours instead of once a day, and alert on a pending security update only after 30 hours.
 * FreeIPA Server Service Set: Also checks the result of ipa-healthcheck and its timer.
+* LibreNMS Service Set: One `LibreNMS Alerts` and one `LibreNMS Health` service cover all devices and replace the 24 services per device type, so their history starts over once.
 * libvirtd, virtqemud Service Sets: Also check the virtlogd socket; virtqemud also checks the network, secret and storage daemons.
 * MariaDB and MySQL Metrics Service Sets: Also check long-running queries, which moved there from the Schemas Service Sets.
 * Mastodon, Rocket.Chat Service Sets: The container services are now called `Mastodon Container` and `Rocket.Chat Container`, so their history starts over once.
@@ -147,6 +150,10 @@ Monitoring Plugins:
 * apache-httpd-security: A lock file in `/tmp` or a core dump directory in the document root gets the advice to move it, instead of a `chmod` that would break `/tmp`.
 * dmesg: Ignores `SMBus base address uninitialized` on Intel hosts too.
 * graylog-version: No longer times out right after a reboot on RHEL 8.
+* librenms-alerts, librenms-health: `--device-type` accepts every device type, including those of current LibreNMS releases such as `security`.
+* librenms-alerts: A device in several device groups is counted once, and so are its alerts.
+* librenms-health: Sensors of one device that share a name, such as the status and the temperature of a disk, are all reported.
+* librenms-validate: `--group` accepts `smokeping` and `snmp`.
 * memory-paging: Workers coming and going no longer show as swap gained, and swap they share counts once with sudo.
 * mysql-health: The fix hints name the buffer pool hit rate that gives full points, and point to `mysql-tls` for TLS findings.
 * mysql-index-health: Never suggests dropping a primary key as a redundant index.

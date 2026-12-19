@@ -18,6 +18,8 @@
 -- may have created a default localhost device and alert_rule on
 -- first run; we do not want them to interfere with the fixture.
 DELETE FROM alerts;
+DELETE FROM device_group_device;
+DELETE FROM device_groups;
 DELETE FROM alert_rules;
 DELETE FROM devices;
 
@@ -35,7 +37,8 @@ VALUES
 INSERT INTO alert_rules
     (severity, extra, disabled, name, query, builder)
 VALUES
-    ('critical', '{}', 0, 'High load', '', '');
+    ('critical', '{}', 0, 'High load', '', ''),
+    ('critical', '{}', 0, 'Disk full', '', '');
 
 -- Join by hostname so the fixture does not depend on auto-increment values.
 INSERT INTO alerts (device_id, rule_id, state, alerted, open, info)
@@ -50,3 +53,19 @@ FROM (
 ) AS x
 JOIN devices AS d ON d.hostname = x.hostname
 JOIN alert_rules AS r ON r.name = 'High load';
+
+-- dev-active has a second open alert. It is one more alert, not one more device.
+INSERT INTO alerts (device_id, rule_id, state, alerted, open, info)
+SELECT d.device_id, r.id, 1, 1, 1, ''
+FROM devices AS d
+JOIN alert_rules AS r ON r.name = 'Disk full'
+WHERE d.hostname = 'dev-active';
+
+-- dev-active and dev-acked sit in two device groups each. The plugin joins the
+-- groups for --device-group, and must not count such a device or its alerts twice.
+INSERT INTO device_groups (name, type) VALUES ('group-a', 'static'), ('group-b', 'static');
+
+INSERT INTO device_group_device (device_group_id, device_id)
+SELECT g.id, d.device_id
+FROM device_groups AS g
+JOIN devices AS d ON d.hostname IN ('dev-active', 'dev-acked');
