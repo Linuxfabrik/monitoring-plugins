@@ -11,6 +11,7 @@
 """See the check's README for more details."""
 
 import argparse
+import glob
 import os
 import re
 import socket
@@ -44,7 +45,7 @@ except ImportError:
 
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026121802 / v8.1.0'
+__version__ = '2026121803 / v8.1.0'
 
 DESCRIPTION = """Collects and displays key system information: OS and kernel version, CPU
 configuration (physical, logical, and usable cores plus frequency), RAM, disk count,
@@ -732,6 +733,21 @@ def get_lftags(distro):
             'sw': 'KVM Host',
             'package': [],
             'expr': [libvirtd_enabled, virtqemud_enabled],
+        },
+        {
+            # A Laravel application is its `artisan`, in the document root itself, in
+            # a directory of its own or, deployed with releases, behind `current`.
+            'sw': 'Laravel',
+            'package': [],
+            'expr': [
+                glob.glob(pattern)
+                for pattern in (
+                    '/var/www/*/artisan',
+                    '/var/www/*/current/artisan',
+                    '/var/www/html/*/artisan',
+                    '/var/www/html/*/current/artisan',
+                )
+            ],
         },
         {
             'sw': 'LibreNMS',
