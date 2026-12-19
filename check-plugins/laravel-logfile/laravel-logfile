@@ -1,0 +1,716 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8; py-indent-offset: 4 -*-
+#
+# Author:  Linuxfabrik GmbH, Zurich, Switzerland
+# Contact: info (at) linuxfabrik (dot) ch
+#          https://www.linuxfabrik.ch/
+# License: The Unlicense, see LICENSE file.
+
+# https://github.com/Linuxfabrik/monitoring-plugins/blob/main/CONTRIBUTING.md
+
+"""See the check's README for more details."""
+
+import argparse
+import datetime
+import os
+import re
+import sys
+
+import lib.args
+import lib.base
+import lib.disk
+import lib.human
+import lib.logsource
+import lib.txt
+from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
+
+__author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
+__version__ = '2026121801'
+
+DESCRIPTION = """Scans the log of a Laravel application for the lines it wrote at a level
+that says something is wrong: the exceptions nobody caught, which Laravel logs as
+`ERROR`, and whatever the application itself logs as a warning or worse.
+Alerts when a line at a level `--critical-level` or `--warning-level` covers arrived
+within `--lookback`. Older lines are history: the check recovers on its own once the
+application stops logging problems, and nothing has to be acknowledged or rotated away.
+The lines behind an alert are listed grouped by what they say, with the class of the
+exception in front, so one broken backend shows up as one row and not as a wall of stack
+traces.
+Reads `storage/logs/laravel.log` and the daily `laravel-YYYY-MM-DD.log` files below the
+application named with `--path`, whichever the application wrote to last.
+Requires root or sudo."""
+
+# What `--critical-level` and `--warning-level` accept on top of the levels
+# themselves: no level at all raises that state.
+LEVEL_NONE = 'none'
+
+# Nothing Laravel logs on its own is worth getting up for at night: an uncaught
+# exception is `ERROR`, and the levels above it are written by the application's
+# own code only, apart from one `EMERGENCY` about a log channel that could not be
+# built. Whoever knows that their application means it sets `--critical-level`.
+DEFAULT_CRITICAL_LEVEL = 'none'
+# Long enough for a single line to keep the state until a notification is sent:
+# a check that runs every minute and needs five attempts to turn a state hard
+# would never report a line that counted for less time than that.
+DEFAULT_LOOKBACK = 600  # seconds
+DEFAULT_NO_MATCH_SEVERITY = 'ok'
+DEFAULT_PATH = '/var/www/html'
+DEFAULT_TIMEOUT = 8
+DEFAULT_WARNING_LEVEL = 'ERROR'
+
+MAXLINES = 30000  # maximum log lines to consider from the end of each file
+ROTATED_FILES = 1
+
+SOURCE_PATH_MAX_LEN = 32
+
+# Where the `single` and the `daily` log channel write, relative to the application
+# (`storage_path('logs/laravel.log')` in `config/logging.php`). The `daily` channel
+# puts the date in front of the extension (Monolog's `RotatingFileHandler`).
+# Verified against Laravel 9.0, 10.0, 12.41 and 13.48.
+LOG_DIRECTORY = os.path.join('storage', 'logs')
+LOG_FILE_REGEX = re.compile(r'^laravel(?:-\d{4}-\d{2}-\d{2})?\.log$')
+# How many of those files are read, the most recently written ones: today's file
+# and the one before it, so the minutes after midnight still see what happened
+# just before.
+LOG_FILES = 2
+
+# Laravel hands every file channel Monolog's `LineFormatter` with the date format
+# `Y-m-d H:i:s` (`LogManager::formatter()`), which writes
+# `[2026-12-18 07:00:02] production.ERROR: message {context} {extra}`. The channel
+# is the name of the environment unless the channel configuration names one, and
+# `laravel` for the emergency logger. A formatter without a date format of its own
+# writes Monolog's default instead, `2026-12-18T07:00:02+00:00` or, with
+# microseconds, `2026-12-18T07:00:02.123456+00:00`; both are read.
+# Verified against Laravel 9.0, 10.0, 12.41 and 13.48 and Monolog 3.
+LINE_REGEX = re.compile(
+    r'^\[(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?'
+    r'(Z|[+-]\d{2}:?\d{2})?\] '
+    r'(\S+?)\.(DEBUG|INFO|NOTICE|WARNING|ERROR|CRITICAL|ALERT|EMERGENCY): ?(.*)$'
+)
+
+# An exception arrives in the context of its line as
+# `{"exception":"[object] (RuntimeException(code: 0): boom at /path/File.php:9)`,
+# after a `userId` where somebody was logged in, followed by the stack trace on
+# lines of its own (`LineFormatter` is told to keep line breaks and stack traces).
+# The class is what tells two messages apart that say the same thing.
+EXCEPTION_REGEX = re.compile(r'"exception":"\[object\] \(([^\s(]+)\(code: ')
+# Where the message ends and its context begins.
+CONTEXT_START = ' {"'
+
+# What differs between two lines saying the same thing, for grouping them in a
+# listing: the release directory of a deployment, ids and counters.
+MESSAGE_MASKS = (
+    (re.compile(r'/releases/[^/\s]+'), '/releases/*'),
+    (
+        re.compile(
+            r'\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}'
+            r'-[0-9a-fA-F]{12}\b'
+        ),
+        '*',
+    ),
+    (re.compile(r'\b\d{4,}\b'), '*'),
+)
+MESSAGE_MAX_LEN = 160
+
+# Laravel stamps its lines in the time zone of the application (`app.timezone`,
+# UTC unless configured) and does not say which. The last line of a file was
+# written when the file was last modified, so the distance between the two is the
+# distance between the application's time zone and the host's. Time zones are
+# whole multiples of a quarter of an hour apart; a distance that is not one, or
+# beyond what time zones span (UTC-12 to UTC+14), is not a time zone and is left
+# alone. Measured on a production host: file written at 08:00:02 +0100, last line
+# stamped 07:00:02.
+TIMEZONE_STEP = 900  # seconds
+TIMEZONE_TOLERANCE = 60  # seconds
+TIMEZONE_SPAN = 26 * 3600  # seconds
+
+# The levels Monolog knows (`Monolog\Level`), all eight of them, worst first.
+# `NOTICE`, `INFO` and `DEBUG` say nothing is wrong and are read past.
+LEVELS = (
+    {'level': 'EMERGENCY', 'perfdata': 'laravel_emergency_lines'},
+    {'level': 'ALERT', 'perfdata': 'laravel_alert_lines'},
+    {'level': 'CRITICAL', 'perfdata': 'laravel_critical_lines'},
+    {'level': 'ERROR', 'perfdata': 'laravel_error_lines'},
+    {'level': 'WARNING', 'perfdata': 'laravel_warning_lines'},
+)
+LEVEL_CHOICES = [item['level'] for item in LEVELS] + [LEVEL_NONE]
+
+# Messages that name their own remedy. They change no state, the level does that;
+# they add what to do. The texts are Laravel's own and were found unchanged in
+# 10.0, 12.41 and 13.48 (`Log/LogManager.php`, `Encryption/MissingAppKeyException.php`,
+# `Queue/MaxAttemptsExceededException.php`, `Queue/TimeoutExceededException.php`,
+# `Foundation/Vite.php`).
+HINTS = (
+    {
+        'regex': re.compile(
+            r'Unable to create configured logger\. Using emergency logger\.'
+        ),
+        'recommendation': (
+            'The log channel the application is configured for could not be built,'
+            ' so it logs through its emergency channel; the line above names the'
+            ' reason, check `LOG_CHANNEL` in `.env` and `config/logging.php`'
+        ),
+    },
+    {
+        'regex': re.compile(r'No application encryption key has been specified\.'),
+        'recommendation': (
+            'The application has no `APP_KEY` in `.env`, so nothing that is'
+            ' encrypted works, sessions included; set the key the application was'
+            ' deployed with rather than a fresh one, which could not read what the'
+            ' old one encrypted'
+        ),
+    },
+    {
+        'regex': re.compile(r' has been attempted too many times\.| has timed out\.'),
+        'recommendation': (
+            'Queued jobs were given up on; list them with `php artisan queue:failed`'
+            ' as the user the application runs as, and watch them with the'
+            ' `laravel-failed-jobs` check'
+        ),
+    },
+    {
+        'regex': re.compile(r'Vite manifest not found at'),
+        'recommendation': (
+            'The front-end assets of this release were not built, so pages fail to'
+            ' render; run `npm run build` in the application directory as part of'
+            ' the deployment'
+        ),
+    },
+)
+
+
+def parse_args():
+    """Parse command line arguments using argparse."""
+    parser = argparse.ArgumentParser(
+        description=DESCRIPTION,
+        epilog=lib.args.epilog(__file__),
+        formatter_class=lib.args.HelpFormatter,
+    )
+
+    parser.add_argument(
+        '-V',
+        '--version',
+        action='version',
+        version=f'%(prog)s: v{__version__} by {__author__}',
+    )
+
+    parser.add_argument(
+        '--always-ok',
+        help=lib.args.help('--always-ok'),
+        dest='ALWAYS_OK',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
+        '--critical-level',
+        help='Least severe Laravel log level that returns CRITICAL. '
+        'Each level includes everything more severe than itself, so `CRITICAL` '
+        'covers `ALERT` and `EMERGENCY` as well. '
+        'Case-sensitive. '
+        '`none` lets no level return CRITICAL. '
+        'Example: `--critical-level=CRITICAL`. '
+        'Default: %(default)s',
+        dest='CRITICAL_LEVEL',
+        choices=LEVEL_CHOICES,
+        default=DEFAULT_CRITICAL_LEVEL,
+    )
+
+    parser.add_argument(
+        '--ignore',
+        help='Ignore a log line matching this Python regular expression. '
+        'Matched against the first line of a message, the one that carries the '
+        'level and the class of the exception, not against its stack trace. '
+        'The log line is lowercased before matching, so write the pattern in '
+        'lowercase (or use the `(?i)` flag). '
+        'Can be specified multiple times. '
+        "Example: `--ignore='tokenmismatchexception'`",
+        action='append',
+        default=None,
+        dest='IGNORE',
+    )
+
+    parser.add_argument(
+        '--lookback',
+        help='Only lines written within this window count. '
+        + lib.args.help('--lookback')
+        + ' Example: `--lookback=3600`. '
+        'Default: %(default)s (seconds)',
+        dest='LOOKBACK',
+        type=int,
+        default=DEFAULT_LOOKBACK,
+    )
+
+    parser.add_argument(
+        '--match',
+        help='Only consider a log line matching this Python regular expression. '
+        'Matched against the first line of a message, the one that carries the '
+        'level and the class of the exception, not against its stack trace. '
+        'The log line is lowercased before matching, so write the pattern in '
+        'lowercase (or use the `(?i)` flag). '
+        'Can be specified multiple times. '
+        + lib.args.MATCH_IGNORE_PRECEDENCE
+        + " Example: `--match='queryexception'`",
+        action='append',
+        default=None,
+        dest='MATCH',
+    )
+
+    parser.add_argument(
+        '--no-match-severity',
+        help=lib.args.help('--no-match-severity') + ' Default: %(default)s',
+        dest='NO_MATCH_SEVERITY',
+        choices=['ok', 'warn', 'crit', 'unknown'],
+        default=DEFAULT_NO_MATCH_SEVERITY,
+    )
+
+    parser.add_argument(
+        '--path',
+        help='Directory of the Laravel application, the one that holds `artisan` '
+        'and `storage/`. '
+        'For a deployment with releases, the link to the current one. '
+        'Example: `--path=/var/www/html/shop/current`. '
+        'Default: %(default)s',
+        dest='PATH',
+        default=DEFAULT_PATH,
+    )
+
+    parser.add_argument(
+        '--timeout',
+        help=lib.args.help('--timeout') + ' Default: %(default)s (seconds)',
+        dest='TIMEOUT',
+        type=int,
+        default=DEFAULT_TIMEOUT,
+    )
+
+    parser.add_argument(
+        '--warning-level',
+        help='Least severe Laravel log level that returns WARNING. '
+        'Each level includes everything more severe than itself, and a level '
+        'that `--critical-level` already covers returns CRITICAL instead. '
+        'Case-sensitive. '
+        '`none` lets no level return WARNING. '
+        'Example: `--warning-level=WARNING`. '
+        'Default: %(default)s',
+        dest='WARNING_LEVEL',
+        choices=LEVEL_CHOICES,
+        default=DEFAULT_WARNING_LEVEL,
+    )
+
+    args, _ = parser.parse_known_args()
+    return args
+
+
+def get_log_files(path):
+    """
+    Find the log files of the application at `path`.
+
+    Returns `(True, (directory, files))`, with the directory resolved and the files
+    in the order they were written, the most recent last and at most LOG_FILES of
+    them, or `(False, errormessage)` if there is no `storage/logs` to look into or
+    the check is not allowed to.
+
+    This check runs as root and `--path` is the caller's, so the directory cannot
+    be trusted, and neither can what an application user put into it. It is only
+    listed here: a link is never taken for a log file, and every file is opened by
+    `lib.logsource`, which refuses one that is not a regular file inside this
+    directory. What the check can be pointed at is therefore a file that is named
+    like a Laravel log, which is what it is there to read.
+    """
+    directory = os.path.realpath(os.path.join(path, LOG_DIRECTORY))
+    found = []
+    try:
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                if not LOG_FILE_REGEX.match(entry.name):
+                    continue
+                if not entry.is_file(follow_symlinks=False):
+                    continue
+                found.append((entry.stat(follow_symlinks=False).st_mtime, entry.path))
+    except PermissionError:
+        return False, (
+            f'Not allowed to read the logs of the application at "{path}". Run the'
+            f' check with sudo.'
+        )
+    except OSError:
+        return False, (
+            f'No Laravel application found at "{path}": there is no'
+            f' `{LOG_DIRECTORY}` to read in it. Name its directory with `--path`.'
+        )
+    found.sort()
+    return True, (directory, [item[1] for item in found[-LOG_FILES:]])
+
+
+def parse_line(log_line):
+    """
+    Take the first line of a message apart.
+
+    Returns `(written_at, level, text, zoned)`, or None for a line that does not
+    start a message: a line of a stack trace, or of a message that spans several
+    lines. `written_at` is the time as the application stamped it; where the line
+    names its time zone, `zoned` is True and the time is the host's local time.
+    """
+    match = LINE_REGEX.match(log_line)
+    if not match:
+        return None
+    try:
+        written_at = datetime.datetime.strptime(
+            f'{match.group(1)} {match.group(2)}', '%Y-%m-%d %H:%M:%S'
+        )
+    except ValueError:
+        return None
+    offset = match.group(3)
+    if offset:
+        # the line says which time zone it was stamped in, so it needs no guessing
+        if offset == 'Z':
+            delta = datetime.timedelta(0)
+        else:
+            sign = -1 if offset[0] == '-' else 1
+            digits = offset[1:].replace(':', '')
+            delta = sign * datetime.timedelta(
+                hours=int(digits[:2]), minutes=int(digits[2:])
+            )
+        aware = written_at.replace(tzinfo=datetime.timezone(delta))
+        written_at = aware.astimezone().replace(tzinfo=None)
+    return written_at, match.group(5), match.group(6), bool(offset)
+
+
+def get_clock_shift(source):
+    """
+    Return how many seconds the application's clock is behind the host's, from how
+    far the last line of a file is from the moment the file was written to last,
+    see TIMEZONE_STEP. 0 where the two agree, where the line names its time zone
+    itself, or where the distance is not one between two time zones.
+    """
+    modified = source.get('mtime')
+    if modified is None:
+        return 0
+    for log_line in reversed(source['lines']):
+        parsed = parse_line(log_line)
+        if parsed is None:
+            continue
+        if parsed[3]:
+            return 0
+        distance = modified - parsed[0].timestamp()
+        shift = round(distance / TIMEZONE_STEP) * TIMEZONE_STEP
+        if abs(distance - shift) > TIMEZONE_TOLERANCE or abs(shift) > TIMEZONE_SPAN:
+            return 0
+        return int(shift)
+    return 0
+
+
+def get_message(log_line):
+    """Return what a line says, the class of its exception in front, with everything
+    that differs between two lines saying the same thing masked, see MESSAGE_MASKS."""
+    parsed = parse_line(log_line)
+    text = parsed[2] if parsed else log_line
+    message = text.split(CONTEXT_START, 1)[0].strip()
+    exception = EXCEPTION_REGEX.search(text)
+    if exception:
+        # the context is JSON, which doubles the backslashes of a namespace
+        message = f'{exception.group(1)}: {message}'.replace('\\\\', '\\')
+    for regex, replacement in MESSAGE_MASKS:
+        message = regex.sub(replacement, message)
+    # cut at the end: what a message is about stands at its beginning
+    if len(message) > MESSAGE_MAX_LEN:
+        message = message[: MESSAGE_MAX_LEN - 3] + '...'
+    return message
+
+
+def get_level_states(critical_level, warning_level):
+    """Map every counted level to the state it raises."""
+    ranks = {item['level']: rank for rank, item in enumerate(LEVELS)}
+    states = {}
+    for level, rank in ranks.items():
+        if critical_level != LEVEL_NONE and rank <= ranks[critical_level]:
+            states[level] = STATE_CRIT
+        elif warning_level != LEVEL_NONE and rank <= ranks[warning_level]:
+            states[level] = STATE_WARN
+        else:
+            states[level] = STATE_OK
+    return states
+
+
+def main():
+    """The main function. This is where the magic happens."""
+
+    # parse the command line
+    try:
+        args = parse_args()
+    except SystemExit:
+        sys.exit(STATE_UNKNOWN)
+
+    if args.LOOKBACK < 1:
+        lib.base.cu('--lookback must be at least 1 second.')
+
+    # set default values for append parameters that were not specified
+    if args.IGNORE is None:
+        args.IGNORE = []
+    if args.MATCH is None:
+        args.MATCH = []
+
+    # fetch data
+    directory, log_files = lib.base.coe(get_log_files(args.PATH))
+    if not log_files:
+        # Laravel creates the file with the first line it writes, so an application
+        # that has had nothing to say yet has none. One that logs elsewhere (to
+        # standard error, to syslog) looks the same from here, hence the wording.
+        lib.base.oao(
+            f'Everything is ok. No `laravel.log` in `{directory}`: the application'
+            f' has not logged anything there yet. If it logs elsewhere, this check'
+            f' has nothing to read.',
+            STATE_OK,
+            always_ok=args.ALWAYS_OK,
+        )
+
+    # No position is kept on purpose: every run judges what was written within
+    # `--lookback`, so it has to see that window again each time.
+    success, result = lib.logsource.read_many(
+        log_files,
+        allowed_roots=[directory],
+        max_lines=MAXLINES,
+        rotated=ROTATED_FILES,
+        timeout=args.TIMEOUT,
+    )
+    if not success:
+        lib.base.cu(result)
+    sizes = {
+        item['label']: item['size'] for item in result['sources'] if 'size' in item
+    }
+
+    # init some vars
+    state = STATE_OK
+    sections = []
+    facts = []
+    recommendations = []
+    level_states = get_level_states(args.CRITICAL_LEVEL, args.WARNING_LEVEL)
+    levels = {item['level']: [] for item in LEVELS}
+    # when each counted line was written, in the host's time
+    written = {}
+    now = datetime.datetime.now()
+    since = now - datetime.timedelta(seconds=args.LOOKBACK)
+    message_cnt = 0
+    considered_cnt = 0
+    stray_cnt = 0
+    shifts = set()
+    window_from = None
+    window_to = None
+    compiled_ignore = [
+        lib.base.coe(item) for item in lib.txt.compile_regex(args.IGNORE, '--ignore')
+    ]
+    compiled_match = [
+        lib.base.coe(item) for item in lib.txt.compile_regex(args.MATCH, '--match')
+    ]
+
+    # analyze data
+    for source in result['sources']:
+        shift = datetime.timedelta(seconds=get_clock_shift(source))
+        if shift:
+            shifts.add(shift)
+        in_message = False
+        for log_line in source['lines']:
+            parsed = parse_line(log_line)
+            if parsed is None:
+                # A line of a stack trace belongs to the message above it. One that
+                # has no message above it is either the tail of a message the
+                # window cut in two, or not from Laravel at all.
+                if not in_message and log_line.strip():
+                    stray_cnt += 1
+                continue
+            in_message = True
+            message_cnt += 1
+            written_at = parsed[0] + shift
+            if window_from is None or written_at < window_from:
+                window_from = written_at
+            if window_to is None or written_at > window_to:
+                window_to = written_at
+            haystack = log_line.lower()
+            if any(item.search(haystack) for item in compiled_ignore):
+                continue
+            if compiled_match and not any(
+                item.search(haystack) for item in compiled_match
+            ):
+                continue
+            considered_cnt += 1
+            if parsed[1] not in levels or written_at < since:
+                continue
+            levels[parsed[1]].append(log_line)
+            written[log_line] = written_at
+
+    def parse_timestamp(log_line):
+        """Return when a counted line was written, in the host's time."""
+        return written.get(log_line)
+
+    source_cnt = len(result['sources'])
+    source_label = (
+        '`'
+        + lib.disk.shorten_path(
+            result['sources'][0]['label'], max_len=SOURCE_PATH_MAX_LEN, truncate=False
+        )
+        + '`'
+        if source_cnt == 1
+        else f'the {source_cnt} files read'
+    )
+
+    # Every message Laravel writes starts with its time and level, so a file without
+    # a single such line is not a quiet application but something else.
+    if stray_cnt and not message_cnt:
+        lib.base.oao(
+            f'None of the {stray_cnt} {lib.txt.pluralize("line", stray_cnt)} read'
+            f' from {source_label} starts with a time and a Laravel log level, so'
+            f' this does not look like the log of a Laravel application.',
+            STATE_UNKNOWN,
+        )
+
+    if compiled_match and message_cnt and not considered_cnt:
+        lib.base.oao(
+            f'Nothing checked: `--match` dropped all {message_cnt} '
+            f'{lib.txt.pluralize("message", message_cnt)} of {source_label}.',
+            lib.base.str2state(args.NO_MATCH_SEVERITY),
+            always_ok=args.ALWAYS_OK,
+        )
+
+    # build the message
+    lookback = lib.human.seconds2human(args.LOOKBACK)
+    counts = {}
+    found = []
+    for item in LEVELS:
+        item_lines = lib.logsource.sort_by_time(levels[item['level']], parse_timestamp)
+        levels[item['level']] = item_lines
+        counts[item['level']] = len(item_lines)
+        if not item_lines:
+            continue
+        level_state = level_states[item['level']]
+        state = lib.base.get_worst(state, level_state)
+        found.append(
+            f'{len(item_lines)} {item["level"]} '
+            f'{lib.txt.pluralize("line", len(item_lines))}'
+            f'{lib.base.state2str(level_state, prefix=" ")}'
+        )
+    fact = (
+        f'{", ".join(found)} in the last {lookback}'
+        if found
+        else f'No errors or warnings in the last {lookback}'
+    )
+    facts.append(f'Everything is ok. {fact}' if state == STATE_OK else fact)
+
+    if shifts:
+        # said, so the times below can be held against the log
+        shift = max(shifts, key=abs)
+        seconds = int(shift.total_seconds())
+        facts.append(
+            f'The application stamps its log {lib.human.seconds2human(abs(seconds))}'
+            f" {'behind' if seconds > 0 else 'ahead of'} this host's time zone,"
+            f" the times here are the host's"
+        )
+
+    if result['notice']:
+        facts.append(result['notice'].rstrip('.'))
+
+    if result['failed']:
+        state = lib.base.get_worst(state, STATE_WARN)
+        facts.append(
+            '; '.join(item.rstrip('.') for item in result['failed'])
+            + lib.base.state2str(STATE_WARN, prefix=' ')
+        )
+        recommendations.append(
+            'One of the log files of the application could not be read at all;'
+            ' check the message above'
+        )
+
+    # Where the application logs more than the check reads per file, the oldest
+    # line read is younger than the start of `--lookback` and the counts are low.
+    if result['truncated'] and window_from is not None and window_from > since:
+        covered_span = max(int((now - window_from).total_seconds()), 1)
+        facts.append(
+            f'The counts are low: the most recent'
+            f' {lib.human.number2human(MAXLINES)} lines read per file reach back'
+            f' only {lib.human.seconds2human(covered_span)}'
+        )
+        recommendations.append(
+            f'Lower `--lookback` to {covered_span} seconds or less, so the lines'
+            f' are counted over the stretch of time the check actually reads'
+        )
+
+    sections.append('. '.join(facts) + '.')
+
+    seen_hints = []
+    for item in LEVELS:
+        item_lines = levels[item['level']]
+        if not item_lines:
+            continue
+        groups = lib.logsource.group_lines(
+            item_lines, parse_line=parse_timestamp, group=get_message
+        )
+        sections.append(
+            f'{item["level"].capitalize()} lines in the last {lookback}:\n'
+            + '\n'.join(
+                f'* {text}' for text in lib.logsource.describe_groups(groups, last=True)
+            )
+        )
+        for hint in HINTS:
+            if hint in seen_hints:
+                continue
+            if any(hint['regex'].search(log_line) for log_line in item_lines):
+                seen_hints.append(hint)
+                recommendations.append(hint['recommendation'])
+
+    if recommendations:
+        sections.append(
+            'Recommendations:\n' + '\n'.join(f'* {item}' for item in recommendations)
+        )
+
+    line_cnt = len(result['lines'])
+    lines_read = (
+        f'{lib.human.number2human(line_cnt)} {lib.txt.pluralize("line", line_cnt)}'
+    )
+    if result['truncated']:
+        lines_read = f'the most recent {lines_read}'
+    covered = ''
+    if window_from is not None and window_to is not None:
+        span = int((window_to - window_from).total_seconds())
+        covered = (
+            f', covering {window_from:%Y-%m-%d %H:%M} .. {window_to:%Y-%m-%d %H:%M}'
+            f' ({lib.human.seconds2human(span)})'
+        )
+    described = lib.base.coe(lib.logsource.describe_sources(result['sources'], sizes))
+    # What was read comes last: the verdict and the lines behind it come first, the
+    # provenance after them.
+    sections.append(
+        f'Read {lines_read} from {source_cnt} '
+        f'{lib.txt.pluralize("file", source_cnt)}{covered}:\n'
+        + '\n'.join(f'* {item}' for item in described)
+    )
+
+    msg = '\n\n'.join(sections)
+
+    perfdata = ''
+    if sizes:
+        perfdata += lib.base.get_perfdata(
+            'laravel_logfile_size',
+            sum(sizes.values()),
+            uom='B',
+            _min=0,
+        )
+    # The counters alert from their first line on, hence `warn='0'` ("outside
+    # 0..0") rather than `warn=1`.
+    for item in LEVELS:
+        level_state = level_states[item['level']]
+        perfdata += lib.base.get_perfdata(
+            item['perfdata'],
+            counts[item['level']],
+            uom=None,
+            warn='0' if level_state == STATE_WARN else None,
+            crit='0' if level_state == STATE_CRIT else None,
+            _min=0,
+        )
+
+    # over and out
+    lib.base.oao(msg, state, perfdata, always_ok=args.ALWAYS_OK)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception:
+        lib.base.cu()

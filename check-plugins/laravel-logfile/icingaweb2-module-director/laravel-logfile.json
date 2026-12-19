@@ -1,0 +1,375 @@
+{
+    "Command": {
+        "cmd-check-laravel-logfile": {
+            "arguments": {
+                "--always-ok": {
+                    "set_if": "$laravel_logfile_always_ok$"
+                },
+                "--critical-level": {
+                    "value": "$laravel_logfile_critical_level$"
+                },
+                "--ignore": {
+                    "value": "$laravel_logfile_ignore$",
+                    "repeat_key": true
+                },
+                "--lookback": {
+                    "value": "$laravel_logfile_lookback$"
+                },
+                "--match": {
+                    "value": "$laravel_logfile_match$",
+                    "repeat_key": true
+                },
+                "--no-match-severity": {
+                    "value": "$laravel_logfile_no_match_severity$"
+                },
+                "--path": {
+                    "value": "$laravel_logfile_path$"
+                },
+                "--timeout": {
+                    "value": "$laravel_logfile_timeout$"
+                },
+                "--warning-level": {
+                    "value": "$laravel_logfile_warning_level$"
+                }
+            },
+            "command": "/usr/bin/sudo /usr/lib64/nagios/plugins/laravel-logfile",
+            "disabled": false,
+            "fields": [
+                {
+                    "datafield_id": 1,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 2,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 3,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 4,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 5,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 6,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 7,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 8,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 9,
+                    "is_required": "n",
+                    "var_filter": null
+                }
+            ],
+            "imports": [],
+            "is_string": null,
+            "methods_execute": "PluginCheck",
+            "object_name": "cmd-check-laravel-logfile",
+            "object_type": "object",
+            "timeout": "10",
+            "vars": {},
+            "zone": null,
+            "uuid": "f0146315-8a02-4db2-873a-8fc8c777cd5c"
+        }
+    },
+    "ServiceTemplate": {
+        "tpl-service-laravel-logfile": {
+            "action_url": null,
+            "apply_for": null,
+            "assign_filter": null,
+            "check_command": "cmd-check-laravel-logfile",
+            "check_interval": 300,
+            "check_period": null,
+            "check_timeout": null,
+            "command_endpoint": null,
+            "disabled": false,
+            "display_name": null,
+            "enable_active_checks": null,
+            "enable_event_handler": null,
+            "enable_flapping": null,
+            "enable_notifications": true,
+            "enable_passive_checks": null,
+            "enable_perfdata": true,
+            "event_command": null,
+            "fields": [],
+            "flapping_threshold_high": null,
+            "flapping_threshold_low": null,
+            "groups": [],
+            "host": null,
+            "icon_image": "laravel-logfile.svg",
+            "icon_image_alt": null,
+            "imports": [
+                "tpl-service-generic"
+            ],
+            "max_check_attempts": 5,
+            "notes": "Scans the log of a Laravel application for the lines it wrote at a level that says something is wrong: the exceptions nobody caught, which Laravel logs as `ERROR`, and whatever the application itself logs as a warning or worse. Alerts when a line at a level `--critical-level` or `--warning-level` covers arrived within `--lookback`. Older lines are history: the check recovers on its own once the application stops logging problems, and nothing has to be acknowledged or rotated away. The lines behind an alert are listed grouped by what they say, with the class of the exception in front, so one broken backend shows up as one row and not as a wall of stack traces. Reads `storage/logs/laravel.log` and the daily `laravel-YYYY-MM-DD.log` files below the application named with `--path`, whichever the application wrote to last. Requires root or sudo.",
+            "notes_url": "https://linuxfabrik.github.io/monitoring-plugins/check-plugins/laravel-logfile/",
+            "object_name": "tpl-service-laravel-logfile",
+            "object_type": "template",
+            "retry_interval": 15,
+            "service_set": null,
+            "template_choice": null,
+            "use_agent": null,
+            "use_var_overrides": null,
+            "vars": {
+                "criticality": "C",
+                "laravel_logfile_always_ok": false,
+                "laravel_logfile_critical_level": "none",
+                "laravel_logfile_ignore": [],
+                "laravel_logfile_lookback": 600,
+                "laravel_logfile_match": [],
+                "laravel_logfile_no_match_severity": "ok",
+                "laravel_logfile_path": "/var/www/html",
+                "laravel_logfile_timeout": 8,
+                "laravel_logfile_warning_level": "ERROR"
+            },
+            "volatile": null,
+            "zone": null,
+            "uuid": "6e74446e-a267-4de1-8a06-ebd1bb2d53be"
+        }
+    },
+    "DataList": {
+        "laravel_logfile_critical_level_list": {
+            "list_name": "laravel_logfile_critical_level_list",
+            "owner": "icinga-admin",
+            "entries": [
+                {
+                    "entry_name": "EMERGENCY",
+                    "entry_value": "Emergency",
+                    "format": "string",
+                    "allowed_roles": null
+                },
+                {
+                    "entry_name": "ALERT",
+                    "entry_value": "Alert",
+                    "format": "string",
+                    "allowed_roles": null
+                },
+                {
+                    "entry_name": "CRITICAL",
+                    "entry_value": "Critical",
+                    "format": "string",
+                    "allowed_roles": null
+                },
+                {
+                    "entry_name": "ERROR",
+                    "entry_value": "Error",
+                    "format": "string",
+                    "allowed_roles": null
+                },
+                {
+                    "entry_name": "WARNING",
+                    "entry_value": "Warning",
+                    "format": "string",
+                    "allowed_roles": null
+                },
+                {
+                    "entry_name": "none",
+                    "entry_value": "None",
+                    "format": "string",
+                    "allowed_roles": null
+                }
+            ],
+            "uuid": "b28e4297-12a3-4a07-8995-c95c10e2998e"
+        },
+        "laravel_logfile_no_match_severity_list": {
+            "list_name": "laravel_logfile_no_match_severity_list",
+            "owner": "icinga-admin",
+            "entries": [
+                {
+                    "entry_name": "ok",
+                    "entry_value": "OK",
+                    "format": "string",
+                    "allowed_roles": null
+                },
+                {
+                    "entry_name": "warn",
+                    "entry_value": "Warn",
+                    "format": "string",
+                    "allowed_roles": null
+                },
+                {
+                    "entry_name": "crit",
+                    "entry_value": "Crit",
+                    "format": "string",
+                    "allowed_roles": null
+                },
+                {
+                    "entry_name": "unknown",
+                    "entry_value": "Unknown",
+                    "format": "string",
+                    "allowed_roles": null
+                }
+            ],
+            "uuid": "6a4d1f8e-5a71-4e4e-bfe1-43e3946ad8de"
+        },
+        "laravel_logfile_warning_level_list": {
+            "list_name": "laravel_logfile_warning_level_list",
+            "owner": "icinga-admin",
+            "entries": [
+                {
+                    "entry_name": "EMERGENCY",
+                    "entry_value": "Emergency",
+                    "format": "string",
+                    "allowed_roles": null
+                },
+                {
+                    "entry_name": "ALERT",
+                    "entry_value": "Alert",
+                    "format": "string",
+                    "allowed_roles": null
+                },
+                {
+                    "entry_name": "CRITICAL",
+                    "entry_value": "Critical",
+                    "format": "string",
+                    "allowed_roles": null
+                },
+                {
+                    "entry_name": "ERROR",
+                    "entry_value": "Error",
+                    "format": "string",
+                    "allowed_roles": null
+                },
+                {
+                    "entry_name": "WARNING",
+                    "entry_value": "Warning",
+                    "format": "string",
+                    "allowed_roles": null
+                },
+                {
+                    "entry_name": "none",
+                    "entry_value": "None",
+                    "format": "string",
+                    "allowed_roles": null
+                }
+            ],
+            "uuid": "bcb1c8ca-9a50-4be6-94ea-8887fde21910"
+        }
+    },
+    "Datafield": {
+        "1": {
+            "varname": "laravel_logfile_always_ok",
+            "caption": "Laravel Logfile: Always OK?",
+            "description": "Always returns OK.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "5d435476-1f93-4fa4-8d91-a4e83e8dc581"
+        },
+        "2": {
+            "varname": "laravel_logfile_critical_level",
+            "caption": "Laravel Logfile: Critical Level",
+            "description": "Least severe Laravel log level that returns CRITICAL. Each level includes everything more severe than itself, so `CRITICAL` covers `ALERT` and `EMERGENCY` as well. Case-sensitive. `none` lets no level return CRITICAL. Example: `--critical-level=CRITICAL`.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeDatalist",
+            "format": null,
+            "settings": {
+                "behavior": "strict",
+                "data_type": "string",
+                "datalist": "laravel_logfile_critical_level_list"
+            },
+            "uuid": "6f3fb3ae-291d-4e47-8296-f3f46817ddcc"
+        },
+        "3": {
+            "varname": "laravel_logfile_ignore",
+            "caption": "Laravel Logfile: Ignore",
+            "description": "Ignore a log line matching this Python regular expression. Matched against the first line of a message, the one that carries the level and the class of the exception, not against its stack trace. The log line is lowercased before matching, so write the pattern in lowercase (or use the `(?i)` flag). Can be specified multiple times. Example: `--ignore='tokenmismatchexception'`",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeArray",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "62ccbecc-89bc-4834-9a28-5c5e76a44aaf"
+        },
+        "4": {
+            "varname": "laravel_logfile_lookback",
+            "caption": "Laravel Logfile: Lookback",
+            "description": "Only lines written within this window count. Time window in seconds to look back over, ending at the moment of the run. Only what falls within it is counted, so what is reported is how often something happened lately rather than a total that keeps growing for as long as the source is kept. Example: `--lookback=3600`.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "5c664f2f-ceaa-4958-863d-145e23ab3a1a"
+        },
+        "5": {
+            "varname": "laravel_logfile_match",
+            "caption": "Laravel Logfile: Match",
+            "description": "Only consider a log line matching this Python regular expression. Matched against the first line of a message, the one that carries the level and the class of the exception, not against its stack trace. The log line is lowercased before matching, so write the pattern in lowercase (or use the `(?i)` flag). Can be specified multiple times. If both `--match` and `--ignore` are given, an item must match `--match` AND not match `--ignore` to be reported (include first, exclude second). Example: `--match='queryexception'`",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeArray",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "cfd0862e-2b52-44bc-a840-eefc000f8a1f"
+        },
+        "6": {
+            "varname": "laravel_logfile_no_match_severity",
+            "caption": "Laravel Logfile: No Match Severity",
+            "description": "State to report when no item matches the filters and nothing is checked.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeDatalist",
+            "format": null,
+            "settings": {
+                "behavior": "strict",
+                "data_type": "string",
+                "datalist": "laravel_logfile_no_match_severity_list"
+            },
+            "uuid": "71d6c332-79c9-4d09-bf8d-9a85535a0e2f"
+        },
+        "7": {
+            "varname": "laravel_logfile_path",
+            "caption": "Laravel Logfile: Path",
+            "description": "Directory of the Laravel application, the one that holds `artisan` and `storage/`. For a deployment with releases, the link to the current one. Example: `--path=/var/www/html/shop/current`.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "f3f80118-6b15-43d3-8ce2-1442b596d5fd"
+        },
+        "8": {
+            "varname": "laravel_logfile_timeout",
+            "caption": "Laravel Logfile: Timeout",
+            "description": "Network timeout in seconds.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "a8c5cec5-1fd6-4f3c-a86f-cdfe970ccf0b"
+        },
+        "9": {
+            "varname": "laravel_logfile_warning_level",
+            "caption": "Laravel Logfile: Warning Level",
+            "description": "Least severe Laravel log level that returns WARNING. Each level includes everything more severe than itself, and a level that `--critical-level` already covers returns CRITICAL instead. Case-sensitive. `none` lets no level return WARNING. Example: `--warning-level=WARNING`.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeDatalist",
+            "format": null,
+            "settings": {
+                "behavior": "strict",
+                "data_type": "string",
+                "datalist": "laravel_logfile_warning_level_list"
+            },
+            "uuid": "a21ef403-a061-497b-9f81-6d9f3ed0abe9"
+        }
+    }
+}

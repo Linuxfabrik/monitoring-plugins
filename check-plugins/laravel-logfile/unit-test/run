@@ -1,0 +1,377 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8; py-indent-offset: 4 -*-
+#
+# Author:  Linuxfabrik GmbH, Zurich, Switzerland
+# Contact: info (at) linuxfabrik (dot) ch
+#          https://www.linuxfabrik.ch/
+# License: The Unlicense, see LICENSE file.
+
+# https://github.com/Linuxfabrik/monitoring-plugins/blob/main/CONTRIBUTING.md
+
+"""Unit tests for laravel-logfile.
+
+`laravel-12.log` and `laravel-13.log` are the `storage/logs/laravel.log` of a fresh
+Laravel 12.77 and 13.48 application on Fedora 43 (PHP 8.4) after two queued jobs
+failed and one line was logged at each of the eight levels, followed by a reported
+exception and a message that spans two lines; the one of Laravel 12 also holds two
+calls of a command with an option that release does not know.
+`laravel-12-production.log` is an anonymized excerpt of the daily log of a production
+application (Laravel 12.41): a cache backend that refuses connections and a scheduled
+command that fails. `not-laravel.log` is an access log.
+
+A fixture read as it stands would sit inside `--lookback` on the day it was captured
+and outside it on every day after, so each test builds an application directory of
+its own with all the lines moved by one offset, see app().
+"""
+
+import atexit
+import datetime
+import os
+import re
+import shutil
+import subprocess  # nosec B404 - the test runs commands from argv lists, never through a shell
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, '..')
+
+import lib.lftest
+from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PLUGIN = os.path.join(HERE, '..', 'laravel-logfile')
+
+SCRATCH = tempfile.mkdtemp(prefix='laravel-logfile-', dir=HERE)
+atexit.register(shutil.rmtree, SCRATCH, True)
+
+STAMP_REGEX = re.compile(r'^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\] ')
+STAMP_FORMAT = '%Y-%m-%d %H:%M:%S'
+
+# Taken once, so two logs aged alike end in the same second.
+NOW = datetime.datetime.now().replace(microsecond=0)
+
+
+def app(name, logs, behind=0, touched=True):
+    """
+    Build an application directory below the scratch directory and return its path.
+
+    `logs` maps a file name in `storage/logs` to `(fixture, minutes_ago)`: the lines
+    of the fixture are moved by one offset so the last message is `minutes_ago` old,
+    and the file is given that moment as its modification time, as if the
+    application had just written it. `behind` moves the stamps, and only them, by
+    that many seconds, the way an application in another time zone writes them.
+    `touched=False` leaves the modification time at the present, as for a file
+    somebody edited.
+    """
+    directory = os.path.join(SCRATCH, name, 'storage', 'logs')
+    os.makedirs(directory)
+    for filename, (fixture, minutes_ago) in logs.items():
+        with open(os.path.join(HERE, 'fixtures', fixture), encoding='utf-8') as handle:
+            lines = handle.read().splitlines()
+        moments = [
+            datetime.datetime.strptime(match.group(1), STAMP_FORMAT)
+            for match in map(STAMP_REGEX.match, lines)
+            if match
+        ]
+        last = NOW - datetime.timedelta(minutes=minutes_ago)
+        shift = last - datetime.timedelta(seconds=behind) - moments[-1]
+        path = os.path.join(directory, filename)
+        with open(path, 'w', encoding='utf-8') as handle:
+            for line in lines:
+                match = STAMP_REGEX.match(line)
+                if match:
+                    moved = datetime.datetime.strptime(match.group(1), STAMP_FORMAT)
+                    line = f'[{moved + shift:{STAMP_FORMAT}}] {line[match.end() :]}'
+                handle.write(line + '\n')
+        if touched:
+            os.utime(path, (last.timestamp(), last.timestamp()))
+    return os.path.join(SCRATCH, name)
+
+
+def bare(name, entries=()):
+    """Build an application directory with the given entries in `storage/logs`,
+    each a `(file name, link target or None)`."""
+    directory = os.path.join(SCRATCH, name, 'storage', 'logs')
+    os.makedirs(directory)
+    for filename, target in entries:
+        if target is None:
+            os.makedirs(os.path.join(directory, filename))
+        else:
+            os.symlink(target, os.path.join(directory, filename))
+    return os.path.join(SCRATCH, name)
+
+
+CASES = [
+    {
+        'id': 'warn-every-level-laravel-13',
+        'params': [f'--path={app("l13", {"laravel.log": ("laravel-13.log", 2)})}'],
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            # the two failed jobs, the reported exception and the two-line message
+            '1 EMERGENCY line [WARNING], 1 ALERT line [WARNING], 1 CRITICAL line'
+            ' [WARNING], 4 ERROR lines [WARNING], 1 WARNING line in the last 10m.',
+            'Error lines in the last 10m:',
+            '* 2x RuntimeException: Upstream said no (last: ',
+            '* 1x RuntimeException: boom (last: ',
+            '* 1x Disk is almost full (last: ',
+            'Read 107 lines from 1 file, covering ',
+            "'laravel_error_lines'=4;0;;0",
+            "'laravel_warning_lines'=1;;;0",
+            "'laravel_logfile_size'=",
+        ],
+        # NOTICE, INFO and DEBUG are read past, and a stack trace is no line of its own
+        'assert-not-in': ['Notice lines', 'Info lines', '#0 ', '[stacktrace]'],
+    },
+    {
+        'id': 'warn-every-level-laravel-12',
+        'params': [f'--path={app("l12", {"laravel.log": ("laravel-12.log", 2)})}'],
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            # two more than on Laravel 13: the option the recording asked for there
+            # does not exist here, and Laravel logs that as well
+            '6 ERROR lines [WARNING], 1 WARNING line in the last 10m.',
+            '* 2x RuntimeException: Upstream said no (last: ',
+            '* 2x Symfony\\Component\\Console\\Exception\\RuntimeException: The'
+            ' "--json" option does not exist. (last: ',
+        ],
+    },
+    {
+        'id': 'crit-critical-level',
+        'params': [
+            f'--path={app("crit", {"laravel.log": ("laravel-13.log", 2)})}',
+            '--critical-level=CRITICAL',
+        ],
+        'assert-retc': STATE_CRIT,
+        'assert-in': [
+            '1 EMERGENCY line [CRITICAL], 1 ALERT line [CRITICAL], 1 CRITICAL line'
+            ' [CRITICAL], 4 ERROR lines [WARNING], 1 WARNING line in the last 10m.',
+            "'laravel_critical_lines'=1;;0;0",
+        ],
+    },
+    {
+        'id': 'ok-levels-turned-off',
+        'params': [
+            f'--path={app("off", {"laravel.log": ("laravel-13.log", 2)})}',
+            '--warning-level=none',
+        ],
+        'assert-retc': STATE_OK,
+        'assert-in': ['Everything is ok. 1 EMERGENCY line, 1 ALERT line, '],
+    },
+    {
+        # what was written before `--lookback` is history
+        'id': 'ok-lines-older-than-lookback',
+        'params': [f'--path={app("old", {"laravel.log": ("laravel-13.log", 30)})}'],
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            'Everything is ok. No errors or warnings in the last 10m.',
+            "'laravel_error_lines'=0;0;;0",
+        ],
+        'assert-not-in': ['Error lines'],
+    },
+    {
+        'id': 'warn-lookback-widened',
+        'params': [
+            f'--path={app("wide", {"laravel.log": ("laravel-13.log", 30)})}',
+            '--lookback=3600',
+        ],
+        'assert-retc': STATE_WARN,
+        'assert-in': ['4 ERROR lines [WARNING], 1 WARNING line in the last 1h.'],
+    },
+    {
+        # The application stamps its lines in UTC on a host that is an hour ahead:
+        # read as they stand, lines two minutes old would look 62 minutes old.
+        'id': 'warn-application-in-another-time-zone',
+        'params': [
+            f'--path={app("utc", {"laravel.log": ("laravel-13.log", 2)}, behind=3600)}'
+        ],
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            '4 ERROR lines [WARNING], 1 WARNING line in the last 10m.',
+            "The application stamps its log 1h behind this host's time zone",
+        ],
+    },
+    {
+        'id': 'warn-application-ahead-of-the-host',
+        'params': [
+            f'--path={app("ahead", {"laravel.log": ("laravel-13.log", 2)}, behind=-19800)}'
+        ],
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            '4 ERROR lines [WARNING]',
+            "The application stamps its log 5h 30m ahead of this host's time zone",
+        ],
+    },
+    {
+        # A file somebody edited is not a clock: its last line is 40 minutes away
+        # from its modification time, which no time zone is, so the stamps count
+        # as they are.
+        'id': 'ok-edited-file-is-not-shifted',
+        'params': [
+            f'--path={app("edited", {"laravel.log": ("laravel-13.log", 40)}, touched=False)}'
+        ],
+        'assert-retc': STATE_OK,
+        'assert-in': ['Everything is ok. No errors or warnings in the last 10m.'],
+        'assert-not-in': ['stamps its log'],
+    },
+    {
+        'id': 'warn-production-daily-log-grouped',
+        'params': [
+            '--path='
+            + app(
+                'daily',
+                {
+                    f'laravel-{NOW:%Y-%m-%d}.log': ('laravel-12-production.log', 2),
+                    'laravel.log': ('laravel-13.log', 60 * 24 * 30),
+                },
+            ),
+            '--lookback=18000',
+        ],
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            '4 ERROR lines [WARNING] in the last 5h.',
+            '* 2x RedisException: Connection refused (last: ',
+            "* 1x Exception: Scheduled command ['/usr/bin/php' 'artisan' app:reminder]"
+            ' failed with exit code [1]. (last: ',
+            '* 1x BadMethodCallException: Method Illuminate\\Foundation\\Application'
+            '::withLocale does not exist. (last: ',
+            # the abandoned `laravel.log` of an earlier configuration is read as well
+            'from 2 files',
+        ],
+    },
+    {
+        'id': 'ok-ignore-drops-the-backend',
+        'params': [
+            '--path='
+            + app('ignore', {'laravel.log': ('laravel-12-production.log', 2)}),
+            '--lookback=18000',
+            '--ignore=redisexception',
+            '--ignore=reminder',
+            '--ignore=withlocale',
+        ],
+        'assert-retc': STATE_OK,
+        'assert-in': ['Everything is ok. No errors or warnings in the last 5h.'],
+    },
+    {
+        'id': 'warn-match-keeps-one-class',
+        'params': [
+            f'--path={app("match", {"laravel.log": ("laravel-12-production.log", 2)})}',
+            '--lookback=18000',
+            '--match=redisexception',
+        ],
+        'assert-retc': STATE_WARN,
+        'assert-in': ['2 ERROR lines [WARNING] in the last 5h.'],
+        'assert-not-in': ['BadMethodCallException'],
+    },
+    {
+        'id': 'ok-match-drops-everything',
+        'params': [
+            f'--path={app("nomatch", {"laravel.log": ("laravel-13.log", 2)})}',
+            '--match=nothing-like-this',
+        ],
+        'assert-retc': STATE_OK,
+        'assert-in': ['Nothing checked: `--match` dropped all 11 messages of '],
+    },
+    {
+        'id': 'warn-match-drops-everything-raised',
+        'params': [
+            f'--path={app("nomatchwarn", {"laravel.log": ("laravel-13.log", 2)})}',
+            '--match=nothing-like-this',
+            '--no-match-severity=warn',
+        ],
+        'assert-retc': STATE_WARN,
+        'assert-in': ['Nothing checked: `--match` dropped all 11 messages of '],
+    },
+    {
+        'id': 'unknown-not-a-laravel-log',
+        'params': [f'--path={app("alien", {"laravel.log": ("laravel-13.log", 2)})}'],
+        'prepare': 'alien',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': [
+            'None of the 2 lines read from ',
+            'does not look like the log of a Laravel application.',
+        ],
+    },
+    {
+        'id': 'ok-nothing-logged-yet',
+        'params': [f'--path={bare("fresh")}'],
+        'assert-retc': STATE_OK,
+        'assert-in': ['Everything is ok. No `laravel.log` in '],
+    },
+    {
+        'id': 'unknown-no-application',
+        'params': [f'--path={os.path.join(SCRATCH, "nowhere")}'],
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['No Laravel application found at '],
+    },
+    {
+        # This check runs as root: a link named like a log, to a file elsewhere, is
+        # not a log file, and neither is a directory.
+        'id': 'ok-link-and-directory-are-no-log-files',
+        'params': [
+            '--path='
+            + bare(
+                'planted',
+                (
+                    ('laravel.log', os.path.join(HERE, 'fixtures', 'laravel-13.log')),
+                    ('laravel-2026-12-18.log', None),
+                ),
+            )
+        ],
+        'assert-retc': STATE_OK,
+        'assert-in': ['Everything is ok. No `laravel.log` in '],
+    },
+    {
+        'id': 'unknown-lookback-zero',
+        'params': ['--lookback=0'],
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['--lookback must be at least 1 second.'],
+    },
+]
+
+
+class TestCheck(unittest.TestCase):
+    pass
+
+
+def _prepare(case):
+    """Swap the log of an application for a file that is not one."""
+    if case.get('prepare') == 'alien':
+        shutil.copyfile(
+            os.path.join(HERE, 'fixtures', 'not-laravel.log'),
+            os.path.join(SCRATCH, 'alien', 'storage', 'logs', 'laravel.log'),
+        )
+
+
+def _check_case(test, case):
+    _prepare(case)
+    result = subprocess.run(  # nosec B603 - argv list, no shell
+        [PLUGIN, *case['params']],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    combined = result.stdout + result.stderr
+    test.assertEqual(
+        result.returncode,
+        case['assert-retc'],
+        f'expected retc {case["assert-retc"]}, got {result.returncode}.\n'
+        f'Output: {combined}',
+    )
+    for needle in case.get('assert-in', []):
+        test.assertIn(needle, combined, f'{needle!r} not in output:\n{combined}')
+    for needle in case.get('assert-not-in', []):
+        test.assertNotIn(
+            needle, combined, f'{needle!r} unexpectedly in output:\n{combined}'
+        )
+    # what was read is the last section, after the recommendations
+    output = combined.split('|', 1)[0].rstrip('\n')
+    if '\n\nRead ' in output:
+        test.assertNotIn('\n\n', output[output.rfind('\n\nRead ') + 2 :], combined)
+
+
+lib.lftest.attach_each(TestCheck, CASES, _check_case, id_func=lambda it: it['id'])
+
+
+if __name__ == '__main__':
+    unittest.main()
