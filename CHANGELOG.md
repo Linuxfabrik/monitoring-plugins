@@ -62,6 +62,7 @@ Monitoring Plugins:
 * infomaniak-swiss-backup-\*: API answers are cached for 10 minutes, so one check per customer stays below the API rate limit.
 * librenms-alerts, librenms-health: The output no longer starts with `Everything is ok.`.
 * librenms-health: Also checks wireless sensors such as clients and utilization, and always lists all sensors instead of only those with an alert.
+* librenms-health: Sensors of a device that LibreNMS marks as down are UNKNOWN instead of OK with their last reading; disabled devices are skipped.
 * lvm-volumes: Warns while a RAID or mirror volume is not fully in sync.
 * lynis-logfile: Reports how many tests the lynis profile skips.
 * md-raid: Warns about an array from `mdadm.conf` that is not running, such as one whose disks were missing at boot.

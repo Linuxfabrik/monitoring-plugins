@@ -24,13 +24,14 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026121901'
+__version__ = '2026122001'
 
 DESCRIPTION = """Retrieves hardware sensor information (temperature, humidity, voltage, power, etc.)
 and wireless sensor information (clients, utilization, signal, etc.) for each device
 from a LibreNMS instance. Alerts when sensor values exceed their
-configured thresholds. Requires direct access to the LibreNMS MySQL/MariaDB
-database.
+configured thresholds. Sensors of a device that LibreNMS marks as down are reported
+as UNKNOWN, because their readings are stale; disabled devices are skipped. Requires
+direct access to the LibreNMS MySQL/MariaDB database.
 Supports extended reporting via --lengthy and compact output via --brief."""
 
 DEFAULT_DEFAULTS_FILE = '/var/spool/icinga2/.my.cnf'
@@ -240,7 +241,16 @@ def get_sensor_state(sensor):
       softer `sensor_limit_warn` / `sensor_limit_low_warn`. Comparisons are
       inclusive, matching LibreNMS. A sensor without a current reading is
       UNKNOWN.
+
+    Before any of that: the sensors of a device that LibreNMS marks as down are
+    UNKNOWN. LibreNMS does not record sensors while a device does not answer
+    (`LibreNMS\\Modules\\Sensors`), so the row still holds the last reading from
+    before the outage, and that says nothing about now. The outage itself is
+    what LibreNMS' "Devices up/down" alert rule and librenms-alerts report.
     """
+    if not sensor['device_status']:
+        return STATE_UNKNOWN
+
     if sensor['sensor_class'] == 'state':
         generic = sensor['state_generic_value']
         if generic is None:
@@ -366,6 +376,7 @@ def main():
         sql = """
             SELECT
                 d.hostname,
+                d.status AS device_status,
                 d.sysName,
                 d.sysDescr,
                 d.type,
@@ -398,7 +409,8 @@ def main():
                 state_translations AS st ON stsi.state_index_id = st.state_index_id
                     AND st.state_value = s.sensor_current
             WHERE
-                disable_notify = 0
+                d.disable_notify = 0
+                AND d.disabled = 0
                 AND s.sensor_alert = 1
                 AND s.sensor_deleted = 0
         """
@@ -412,6 +424,7 @@ def main():
         sql = """
             SELECT
                 d.hostname,
+                d.status AS device_status,
                 d.sysName,
                 d.sysDescr,
                 d.type,
@@ -439,7 +452,8 @@ def main():
                     LEFT JOIN
                 wireless_sensors AS s ON d.device_id = s.device_id
             WHERE
-                disable_notify = 0
+                d.disable_notify = 0
+                AND d.disabled = 0
                 AND s.sensor_alert = 1
                 AND s.sensor_deleted = 0
         """
@@ -496,6 +510,13 @@ def main():
         )
     )
     sensors_count = len(sensors)
+    down = sorted(
+        {
+            sensor['sysName'] or sensor['hostname']
+            for sensor in sensors
+            if not sensor['device_status']
+        }
+    )
 
     for i, sensor in enumerate(sensors):
         if not sensor['sysName']:
@@ -535,6 +556,11 @@ def main():
             f'{alert_count} {lib.txt.pluralize("alert", alert_count)}. '
         )
     msg += f'Checked {sensors_count} {lib.txt.pluralize("sensor", sensors_count)}.'
+    if down:
+        msg += (
+            f' LibreNMS marks {", ".join(down)} as down, so the readings of '
+            f'{lib.txt.pluralize("", len(down), "its,their")} sensors are stale.'
+        )
     msg += '\n\n'
 
     perfdata += lib.base.get_perfdata(

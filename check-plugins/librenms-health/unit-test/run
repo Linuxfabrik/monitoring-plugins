@@ -305,6 +305,26 @@ TESTS = [
             r'an ok sensor.*\[OK\]'
         ),
     },
+    {
+        # LibreNMS does not record sensors while a device does not answer, so what
+        # the database holds for a device that is down is the last reading from
+        # before the outage. Both of its sensors are UNKNOWN, the one that was in
+        # range as much as the one that was over its limit, and the message names
+        # the device. The sensor of the device that is up is judged as usual.
+        'id': 'unknown-device-is-down',
+        'test': 'stdout/device-down,,0',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': [
+            'There are 2 alerts. Checked 3 sensors.',
+            'LibreNMS marks sw-down as down, so the readings of its sensors are stale.',
+        ],
+        'assert-regex': (
+            r'sw-down.*Board.*\[UNKNOWN\][\s\S]*'
+            r'sw-down.*CPU.*\[UNKNOWN\][\s\S]*'
+            r'sw-up.*CPU.*\[OK\]'
+        ),
+        'assert-not-in': ['[CRITICAL]'],
+    },
 ]
 
 

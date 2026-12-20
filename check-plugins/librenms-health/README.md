@@ -22,6 +22,7 @@ Retrieves hardware sensor information (temperature, humidity, voltage, power, st
 * Supports filtering by device group (`--device-group`, with SQL wildcards), device hostname (`--device-hostname`, repeatable), and device type (`--device-type`, repeatable)
 * Narrows the selection further by regular expression with `--match` and `--ignore`, both tried against the hostname and the sysName of a device. A check per device (`--match='^switch01$'`) plus one check that ignores all of them (`--ignore='^(switch01|switch02)$'`) reports each known device on its own and still covers every device added later
 * Reports each sensor once. A device that belongs to several device groups otherwise arrives with a full set of copies, and some hardware, Cisco switches above all, discovers the same physical sensor more than once. Sensors that merely share a name, such as the status and the temperature of a disk, stay separate. Where two copies of one sensor disagree, the worse reading is the one reported, so a healthy copy cannot hide an alert
+* Reports the sensors of a device that LibreNMS marks as down as UNKNOWN and names the device. LibreNMS does not read sensors while a device does not answer, so their last readings are stale. Devices disabled in LibreNMS are skipped
 * Orders the table by severity, worst first, then by device and sensor name. The row to act on is therefore the top one, and the order is stable between runs
 * Lists all sensors, those that need attention first; `--brief` hides the sensors that are ok, `--lengthy` adds extended details (type, location, last update time)
 * If `--match` and `--ignore` leave no device, reports how many sensors there are and which filter dropped them, in the state set by `--no-match-severity`
@@ -56,9 +57,10 @@ usage: librenms-health [-h] [-V] [--always-ok] [--brief]
 Retrieves hardware sensor information (temperature, humidity, voltage, power,
 etc.) and wireless sensor information (clients, utilization, signal, etc.) for
 each device from a LibreNMS instance. Alerts when sensor values exceed their
-configured thresholds. Requires direct access to the LibreNMS MySQL/MariaDB
-database. Supports extended reporting via --lengthy and compact output via
---brief.
+configured thresholds. Sensors of a device that LibreNMS marks as down are
+reported as UNKNOWN, because their readings are stale; disabled devices are
+skipped. Requires direct access to the LibreNMS MySQL/MariaDB database.
+Supports extended reporting via --lengthy and compact output via --brief.
 
 options:
   -h, --help            show this help message and exit
