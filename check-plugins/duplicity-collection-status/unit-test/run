@@ -1,0 +1,355 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8; py-indent-offset: 4 -*-
+#
+# Author:  Linuxfabrik GmbH, Zurich, Switzerland
+# Contact: info (at) linuxfabrik (dot) ch
+#          https://www.linuxfabrik.ch/
+# License: The Unlicense, see LICENSE file.
+
+# https://github.com/Linuxfabrik/monitoring-plugins/blob/main/CONTRIBUTING.md
+
+import atexit
+import datetime
+import os
+import re
+import shutil
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, '..')
+
+import lib.base
+import lib.lftest
+import lib.shell
+from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
+
+# The fixtures in stdout/ map the containers of a Swift account to their object
+# listings, and all the check says about them is how far the times in the object names
+# are from today. Read as they are, they would report something else every day. Every
+# fixture is therefore copied with the times in its names moved by the time that has
+# passed since CAPTURED, so a backup that was 9 hours old then is 9 hours old in every
+# run. The copies live below unit-test/, the only place `--test` reads from, in a
+# directory of this process, so parallel runs do not delete each other's files.
+#
+# account-mixed holds, with the age of the last complete backup at CAPTURED:
+#
+# * backup01.example.com/data: 152h. The full backup started 128h ago uploaded 40
+#   volumes and no manifest, as a backup does that runs out of disk space every night.
+# * backup01.example.com/etc: 9h, a full backup and two increments
+# * backup02.example.com/var-www/alice and /bob: 9h, two levels below the container
+# * backup03.example.com/data: never, five volumes of a first backup
+# * backup03.example.com_segments: segments of a large object, no backup
+# * backup04.example.com: 40h, the files at the top of the container
+# * backup05.example.com/etc: 300h. The increment from 9h ago continues a full backup
+#   that is gone, so nothing can be restored from it.
+# * website-assets: no backup
+CAPTURED = '20261220T100000Z'
+PATTERN = '%Y%m%dT%H%M%SZ'
+RE_TIMESTAMP = re.compile(r'[0-9]{8}T[0-9]{6}Z')
+SHIFTED = f'shifted-{os.getpid()}'
+
+
+def _shift_fixtures():
+    """Write a copy of every fixture, moved to the moment of this run."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    target = os.path.join(here, SHIFTED)
+    os.makedirs(target, exist_ok=True)
+    atexit.register(shutil.rmtree, target, ignore_errors=True)
+    now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+    delta = now - datetime.datetime.strptime(CAPTURED, PATTERN)
+    for name in os.listdir(os.path.join(here, 'stdout')):
+        with open(os.path.join(here, 'stdout', name)) as f:
+            content = f.read()
+        content = RE_TIMESTAMP.sub(
+            lambda m: (
+                datetime.datetime.strptime(m.group(0), PATTERN) + delta
+            ).strftime(PATTERN),
+            content,
+        )
+        with open(os.path.join(target, name), 'w') as f:
+            f.write(content)
+
+
+_shift_fixtures()
+
+MIXED = f'{SHIFTED}/account-mixed,,0'
+
+TESTS = [
+    {
+        'id': 'crit-account-with-interrupted-and-orphaned-backups',
+        'test': MIXED,
+        'params': '',
+        'assert-retc': STATE_CRIT,
+        'assert-in': [
+            '4 of 7 backups are too old or incomplete [CRITICAL] (thresholds 36h/84h).',
+            "'backups'=7;;;0",
+            "'backups_not_ok'=4;;;0",
+        ],
+        'assert-regex': (
+            r'backup01\.example\.com/data +! [0-9: -]+ ! 6D 8h +! inc #2 ! .*'
+            r'! [0-9: -]+, no manifest, 40 volumes +! \[CRITICAL\]'
+        ),
+        'assert-not-in': ['_segments', 'website-assets'],
+    },
+    {
+        'id': 'crit-increment-without-its-full-backup',
+        'test': MIXED,
+        'params': '--url=swift://backup05.example.com',
+        'assert-retc': STATE_CRIT,
+        'assert-in': ['1 of 1 backup is too old or incomplete [CRITICAL]'],
+        'assert-regex': r'! 1W 5D +! full +! .* ! [0-9: -]+, no chain to a full backup +!',
+    },
+    {
+        'id': 'warn-first-backup-without-manifest',
+        'test': MIXED,
+        'params': '--url=swift://backup03.example.com',
+        'assert-retc': STATE_WARN,
+        'assert-regex': r'/data ! never +! 1000\.0MiB ! [0-9: -]+, no manifest, 5 volumes',
+    },
+    {
+        'id': 'warn-files-at-top-of-container',
+        'test': MIXED,
+        'params': '--url=swift://backup04.example.com',
+        'assert-retc': STATE_WARN,
+        'assert-regex': r'backup04\.example\.com ! [0-9: -]+ ! 1D 16h +! inc #1 ! .* ! \[WARNING\]',
+    },
+    {
+        'id': 'crit-thresholds-lowered',
+        'test': MIXED,
+        'params': '--url=swift://backup02.example.com --warning=4 --critical=8',
+        'assert-retc': STATE_CRIT,
+        'assert-in': ['2 of 2 backups are too old or incomplete [CRITICAL]'],
+    },
+    {
+        'id': 'ok-thresholds-raised',
+        'test': MIXED,
+        'params': '--url=swift://backup04.example.com --warning=48 --critical=72',
+        'assert-retc': STATE_OK,
+        'assert-in': ['Everything is ok. 1 backup, the oldest is from 1D 16h ago'],
+    },
+    {
+        'id': 'ok-container-two-levels-deep',
+        'test': MIXED,
+        'params': '--url=swift://backup02.example.com',
+        'assert-retc': STATE_OK,
+        # a run that crosses a second boundary reports `9h 1s`
+        'assert-regex': r'Everything is ok\. 2 backups, the oldest is from 9h( [0-9]s)? ago',
+        'assert-in': [
+            'backup02.example.com/var-www/alice',
+            'backup02.example.com/var-www/bob',
+        ],
+    },
+    {
+        'id': 'ok-url-with-path',
+        'test': MIXED,
+        'params': '--url=swift://backup01.example.com//etc/',
+        'assert-retc': STATE_OK,
+        'assert-in': ['Everything is ok. 1 backup, '],
+        'assert-not-in': ['backup01.example.com/data'],
+    },
+    {
+        'id': 'ok-table-shows-chain',
+        'test': MIXED,
+        'params': '--url=swift://backup01.example.com/etc',
+        'assert-retc': STATE_OK,
+        'assert-regex': r'/etc ! [0-9: -]+ ! 9h( [0-9]s)? +! inc #2 ! [0-9: -]+ ! 407\.0MiB',
+    },
+    {
+        'id': 'ok-match-and-ignore',
+        'test': MIXED,
+        'params': r'--match=^backup0[12]\. --ignore=/data$',
+        'assert-retc': STATE_OK,
+        'assert-in': ['Everything is ok. 3 backups, '],
+    },
+    {
+        'id': 'crit-brief-hides-ok-rows',
+        'test': MIXED,
+        'params': '--url=swift://backup01.example.com --brief',
+        'assert-retc': STATE_CRIT,
+        'assert-in': ['1 of 2 backups', 'backup01.example.com/data'],
+        'assert-not-in': ['backup01.example.com/etc'],
+    },
+    {
+        'id': 'ok-always-ok-masks-crit',
+        'test': MIXED,
+        'params': '--always-ok',
+        'assert-retc': STATE_OK,
+        'assert-in': ['4 of 7 backups are too old or incomplete [CRITICAL]'],
+    },
+    {
+        'id': 'ok-everything-filtered-out',
+        'test': MIXED,
+        'params': '--ignore=.',
+        'assert-retc': STATE_OK,
+        'assert-in': ['7 backups in `swift://` (', 'filtered out by `--ignore`.'],
+    },
+    {
+        'id': 'warn-everything-filtered-out-severity',
+        'test': MIXED,
+        'params': '--match=nothing-like-this --no-match-severity=warn',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['filtered out by `--match`.'],
+    },
+    {
+        'id': 'unknown-container-without-backups',
+        'test': MIXED,
+        'params': '--url=swift://website-assets',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['No duplicity backup found in `swift://website-assets`.'],
+    },
+    {
+        'id': 'warn-container-missing',
+        'test': MIXED,
+        'params': '--url=swift://backup99.example.com',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            'No duplicity backup found in `swift://backup99.example.com` so far. '
+            '1 location could not be read [WARNING]: backup99.example.com.'
+        ],
+    },
+    {
+        'id': 'unknown-account-without-backups',
+        'test': f'{SHIFTED}/account-without-backups,,0',
+        'params': '',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['No duplicity backup found in `swift://`.'],
+    },
+    {
+        'id': 'unknown-unsupported-backend',
+        'test': MIXED,
+        'params': '--url=sftp://backup@backup.example.com/etc',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['The backend `sftp://` is not supported'],
+    },
+    {
+        'id': 'unknown-url-without-scheme',
+        'test': MIXED,
+        'params': '--url=/backup',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['is not a URL'],
+    },
+    {
+        'id': 'unknown-invalid-regex',
+        'test': MIXED,
+        'params': '--match=[',
+        'assert-retc': STATE_UNKNOWN,
+    },
+]
+
+
+def _timestr(hours_ago):
+    """Return a time as duplicity writes it into a file name."""
+    then = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(
+        hours=hours_ago
+    )
+    return then.strftime(PATTERN)
+
+
+class TestCheck(unittest.TestCase):
+    check = '../duplicity-collection-status'
+
+    # A local directory is read from the file system, not from a fixture, so these
+    # build their tree at the moment of the run.
+
+    def _run(self, *params):
+        cmd = [sys.executable, self.check, *params]
+        stdout, stderr, retc = lib.base.coe(lib.shell.shell_exec(cmd))
+        self.assertEqual(stderr, '')
+        return stdout, retc
+
+    def _tree(self, files):
+        tmpdir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmpdir, ignore_errors=True)
+        for name in files:
+            path = os.path.join(tmpdir, name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, 'w') as f:
+                f.write('linuxfabrik')
+        return tmpdir
+
+    def test_ok_local_directory(self):
+        full, inc = _timestr(30), _timestr(6)
+        tmpdir = self._tree(
+            [
+                f'etc/duplicity-full.{full}.manifest.gpg',
+                f'etc/duplicity-full.{full}.vol1.difftar.gpg',
+                f'etc/duplicity-full-signatures.{full}.sigtar.gpg',
+                f'etc/duplicity-inc.{full}.to.{inc}.manifest.gpg',
+                f'etc/duplicity-inc.{full}.to.{inc}.vol1.difftar.gpg',
+                f'etc/duplicity-new-signatures.{full}.to.{inc}.sigtar.gpg',
+                'etc/lost+found/readme.txt',
+            ]
+        )
+        stdout, retc = self._run(f'--url=file://{tmpdir}')
+        self.assertIn('Everything is ok. 1 backup, the oldest is from 6h', stdout)
+        self.assertRegex(
+            stdout, rf'{re.escape(tmpdir)}/etc ! .* ! inc #1 ! .* ! 66\.0B'
+        )
+        self.assertEqual(retc, STATE_OK)
+
+    def test_crit_local_directory_unencrypted_backup_too_old(self):
+        # without encryption duplicity appends `.gz`, or nothing at all
+        full = _timestr(100)
+        tmpdir = self._tree(
+            [
+                f'duplicity-full.{full}.manifest',
+                f'duplicity-full.{full}.vol1.difftar.gz',
+                f'duplicity-full-signatures.{full}.sigtar.gz',
+            ]
+        )
+        stdout, retc = self._run(f'--url=file://{tmpdir}')
+        self.assertIn('1 of 1 backup is too old or incomplete [CRITICAL]', stdout)
+        self.assertEqual(retc, STATE_CRIT)
+
+    def test_warn_local_directory_manifest_still_being_written(self):
+        full = _timestr(1)
+        tmpdir = self._tree(
+            [
+                f'duplicity-full.{full}.manifest.part',
+                f'duplicity-full.{full}.vol1.difftar.gpg',
+            ]
+        )
+        stdout, retc = self._run(f'--url=file://{tmpdir}')
+        self.assertRegex(stdout, r'! never +! .*, no manifest, 1 volume +! \[WARNING\]')
+        self.assertEqual(retc, STATE_WARN)
+
+    def test_unknown_local_directory_with_unknown_names(self):
+        # short file names, a file prefix, digits that are no date, and no backup
+        tmpdir = self._tree(
+            [
+                'df.qy2kp3.m.gpg',
+                'duplicity-full.20261340T996199Z.manifest.gpg',
+                'duplicity-full.manifest.gpg',
+                'host1-duplicity-full.20261215T005703Z.manifest.gpg',
+                'notes.txt',
+            ]
+        )
+        stdout, retc = self._run(f'--url=file://{tmpdir}')
+        self.assertIn('No duplicity backup found in ', stdout)
+        self.assertEqual(retc, STATE_UNKNOWN)
+
+    def test_unknown_local_directory_empty(self):
+        tmpdir = self._tree([])
+        stdout, retc = self._run(f'--url=file://{tmpdir}')
+        self.assertIn('No duplicity backup found in ', stdout)
+        self.assertEqual(retc, STATE_UNKNOWN)
+
+    def test_warn_local_directory_missing(self):
+        tmpdir = self._tree([])
+        stdout, retc = self._run(f'--url=file://{tmpdir}/gone')
+        self.assertIn('is not a directory, or not one this user may enter.', stdout)
+        self.assertEqual(retc, STATE_WARN)
+
+    def test_unknown_rc_file_missing(self):
+        tmpdir = self._tree([])
+        stdout, retc = self._run(f'--rc-file={tmpdir}/gone')
+        self.assertIn('No such file or directory', stdout)
+        self.assertEqual(retc, STATE_UNKNOWN)
+
+
+lib.lftest.attach_tests(TestCheck, TESTS)
+
+
+if __name__ == '__main__':
+    unittest.main()

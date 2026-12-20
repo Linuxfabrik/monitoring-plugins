@@ -1,0 +1,719 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8; py-indent-offset: 4 -*-
+#
+# Author:  Linuxfabrik GmbH, Zurich, Switzerland
+# Contact: info (at) linuxfabrik (dot) ch
+#          https://www.linuxfabrik.ch/
+# License: The Unlicense, see LICENSE file.
+
+# https://github.com/Linuxfabrik/monitoring-plugins/blob/main/CONTRIBUTING.md
+
+"""See the check's README for more details."""
+
+import argparse
+import calendar
+import os
+import re
+import sys
+import time
+import urllib.parse
+
+import lib.args
+import lib.base
+import lib.disk
+import lib.human
+import lib.lftest
+import lib.openstack
+import lib.time
+import lib.txt
+from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
+
+__author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
+__version__ = '2026122001'
+
+DESCRIPTION = """Checks the age of the last complete duplicity backup of every backup found in a
+storage location, by reading the names of the files duplicity left there. Works without
+duplicity, without the GnuPG key and without access to the backed up host, so it can run
+on a monitoring server. Supports an OpenStack Swift account or container and a local
+directory.
+Alerts when the last complete backup of a location is older than the warning or critical
+age, or when a location holds backup files but not a single complete backup. A backup
+that was interrupted after uploading its volumes is not counted as a backup.
+Backups can be filtered by regular expression."""
+
+DEFAULT_BRIEF = False
+DEFAULT_CACHE_EXPIRE = 50  # minutes; a Keystone token commonly lives 60
+DEFAULT_CRIT = '84'  # hours: DEFAULT_WARN plus a weekend
+DEFAULT_INSECURE = False
+DEFAULT_NO_MATCH_SEVERITY = 'ok'
+DEFAULT_RC_FILE = '/var/spool/icinga2/.openstack.cnf'
+# One request per 10,000 objects of every container makes this check slower than most,
+# which is why its shipped check command allows 60 seconds. The default leaves the
+# plugin room to give up and report on its own before the monitoring server kills it.
+DEFAULT_TIMEOUT = 50
+DEFAULT_URL = 'swift://'
+DEFAULT_WARN = '36'  # hours: one nightly run missed, plus the time a run may take
+
+# What duplicity names its files, from `prepare_regex()` in duplicity/file_naming.py
+# (verified against duplicity 3.2.3). Every type it knows is listed here:
+#
+# * volume and manifest of a full backup, volume and manifest of an incremental one:
+#   what a backup set consists of, see RE_FULL and RE_INC.
+# * full and new signatures, JSON statistics: belong to a set, but say nothing about
+#   whether it is complete. Recognised by RE_OTHER so that they count as backup files.
+# * the short forms of all of them (`df.`, `di.`, `dfs.`, `dns.`, `dfst.`, `dist.`):
+#   left out. duplicity lists `--short-filenames` among its removed options, and the
+#   names carry base36 times nothing else in this plugin needs.
+# * names with a `--file-prefix`: left out, the prefix is free text only the backup job
+#   knows.
+#
+# A location that holds only left-out names is reported like one without any backup.
+#
+# The time in a name is always UTC, written as `20261215T005703Z`. The older form
+# `2002-01-04T12:30:43+01:00` of `--old-filenames` is a removed option as well.
+RE_TIME = r'[0-9]{8}T[0-9]{6}Z'
+RE_FULL = re.compile(
+    r'^duplicity-full'
+    rf'\.(?P<time>{RE_TIME})'
+    r'\.(?:(?P<manifest>manifest)|vol[0-9]+\.difftar)'
+    r'(?P<partial>\.part)?'
+    r'(?:$|\.)'
+)
+RE_INC = re.compile(
+    r'^duplicity-inc'
+    rf'\.(?P<start_time>{RE_TIME})'
+    rf'\.to\.(?P<time>{RE_TIME})'
+    r'\.(?:(?P<manifest>manifest)|vol[0-9]+\.difftar)'
+    r'(?P<partial>\.part)?'
+    r'(?:$|\.)'
+)
+RE_OTHER = re.compile(
+    r'^duplicity-(?:full-signatures|new-signatures|full|inc)'
+    rf'\.(?:{RE_TIME}\.to\.)?{RE_TIME}'
+    r'\.(?:sigtar|jsonstat)'
+    r'(?:$|\.)'
+)
+
+# How many objects Swift lists per request unless its operator configured less
+# (`CONTAINER_LISTING_LIMIT` in swift/common/constraints.py, verified against
+# Swift 2.38). Asked for explicitly; the paging below does not rely on getting it.
+SWIFT_LISTING_LIMIT = 10000
+
+
+def parse_args():
+    """Parse command line arguments using argparse."""
+    parser = argparse.ArgumentParser(
+        description=DESCRIPTION,
+        epilog=lib.args.epilog(__file__),
+        formatter_class=lib.args.HelpFormatter,
+    )
+
+    parser.add_argument(
+        '-V',
+        '--version',
+        action='version',
+        version=f'%(prog)s: v{__version__} by {__author__}',
+    )
+
+    parser.add_argument(
+        '--always-ok',
+        help=lib.args.help('--always-ok'),
+        dest='ALWAYS_OK',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=DEFAULT_BRIEF,
+    )
+
+    parser.add_argument(
+        '--cache-expire',
+        help=lib.args.help('--cache-expire') + ' Default: %(default)s',
+        dest='CACHE_EXPIRE',
+        type=int,
+        default=DEFAULT_CACHE_EXPIRE,
+    )
+
+    parser.add_argument(
+        '-c',
+        '--critical',
+        help='CRIT threshold for the age of the last complete backup, in hours. '
+        'Supports Nagios ranges. '
+        'Default: %(default)s',
+        dest='CRIT',
+        default=DEFAULT_CRIT,
+    )
+
+    parser.add_argument(
+        '--ignore',
+        help=lib.args.help('--ignore-regex')
+        + ' Matched against the name of the backup as the output shows it, '
+        'for example `backup01.example.com/etc`.',
+        dest='IGNORE',
+        action='append',
+        default=None,
+    )
+
+    parser.add_argument(
+        '--insecure',
+        help=lib.args.help('--insecure'),
+        dest='INSECURE',
+        action='store_true',
+        default=DEFAULT_INSECURE,
+    )
+
+    parser.add_argument(
+        '--match',
+        help=lib.args.help('--match')
+        + ' Matched against the name of the backup as the output shows it, '
+        'for example `backup01.example.com/etc`.',
+        dest='MATCH',
+        action='append',
+        default=None,
+    )
+
+    parser.add_argument(
+        '--no-match-severity',
+        help=lib.args.help('--no-match-severity') + ' Default: %(default)s',
+        dest='NO_MATCH_SEVERITY',
+        choices=['ok', 'warn', 'crit', 'unknown'],
+        default=DEFAULT_NO_MATCH_SEVERITY,
+    )
+
+    parser.add_argument(
+        '--no-perfdata',
+        help=lib.args.help('--no-perfdata'),
+        dest='NO_PERFDATA',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
+        '--no-proxy',
+        help=lib.args.help('--no-proxy'),
+        dest='NO_PROXY',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
+        '--proxy',
+        help=lib.args.help('--proxy'),
+        dest='PROXY',
+        default=None,
+    )
+
+    parser.add_argument(
+        '--rc-file',
+        help='Path to a rc file containing OpenStack connection parameters like '
+        'OS_USERNAME (instead of specifying them on the command line). '
+        'Only read for a `swift://` URL. '
+        'Example: `--rc-file=/var/spool/icinga2/.openstack.cnf`. '
+        'Default: %(default)s',
+        dest='RC_FILE',
+        default=DEFAULT_RC_FILE,
+    )
+
+    parser.add_argument(
+        '--test',
+        help=lib.args.help('--test'),
+        dest='TEST',
+        type=lib.args.csv,
+    )
+
+    parser.add_argument(
+        '--timeout',
+        help=lib.args.help('--timeout')
+        + ' Applies to the whole run, not to a single request. '
+        'Default: %(default)s (seconds)',
+        dest='TIMEOUT',
+        type=int,
+        default=DEFAULT_TIMEOUT,
+    )
+
+    parser.add_argument(
+        '-u',
+        '--url',
+        help='Where the backups are, written like the target URL of duplicity. '
+        '`swift://` checks every container of the account, '
+        '`swift://container` every backup in one container, '
+        '`swift://container/path` the backups at and below this path, '
+        '`file:///path` those in and below a local directory. '
+        'Example: `--url=swift://backup01.example.com`. '
+        'Default: %(default)s',
+        dest='URL',
+        default=DEFAULT_URL,
+    )
+
+    parser.add_argument(
+        '-w',
+        '--warning',
+        help='WARN threshold for the age of the last complete backup, in hours. '
+        'Supports Nagios ranges. '
+        'Default: %(default)s',
+        dest='WARN',
+        default=DEFAULT_WARN,
+    )
+
+    args, _ = parser.parse_known_args()
+    return args
+
+
+def parse_url(url):
+    """Split a duplicity target URL into what this plugin needs of it.
+
+    Returns (True, (scheme, container, path)) or (False, errormessage). For `file` the
+    container is empty and the path is the directory. For `swift` the path is the object
+    name prefix, with a trailing slash unless it is empty.
+
+    Both follow how duplicity reads the URL (verified against duplicity 3.2.3):
+    backends/swiftbackend.py drops empty path components, so `swift://c//a/` and
+    `swift://c/a` are the same; backends/localbackend.py takes everything after
+    `file://` as the path, so `file:///backup` is absolute and `file://backup` relative.
+    """
+    scheme, sep, rest = url.partition('://')
+    if not sep:
+        return (False, f'`--url={url}` is not a URL, it has no `://`.')
+    if scheme == 'file':
+        if not rest:
+            return (False, f'`--url={url}` names no directory.')
+        return (True, ('file', '', rest))
+    if scheme == 'swift':
+        parts = [part for part in rest.split('/') if part]
+        container = parts.pop(0) if parts else ''
+        return (True, ('swift', container, '/'.join(parts) + '/' if parts else ''))
+    return (
+        False,
+        f'The backend `{scheme}://` is not supported, only `file://` and `swift://`.',
+    )
+
+
+def to_epoch(timestr):
+    """Return the UTC time of a duplicity file name as a UNIX timestamp."""
+    return calendar.timegm(time.strptime(timestr, '%Y%m%dT%H%M%SZ'))
+
+
+def add_file(backups, location, filename, size):
+    """Sort one file into the backup of its location, if duplicity wrote it.
+
+    A backup is a dict of the sets found so far, keyed by (start time, end time) with a
+    start time of None for a full backup, plus the bytes and the number of all its files.
+    """
+    match = RE_FULL.search(filename) or RE_INC.search(filename)
+    if not match and not RE_OTHER.search(filename):
+        return
+    key = None
+    if match:
+        try:
+            start = match.groupdict().get('start_time')
+            key = (to_epoch(start) if start else None, to_epoch(match.group('time')))
+        except ValueError:
+            # digits that are no date, so a name duplicity would not parse either
+            return
+    backup = backups.setdefault(location, {'bytes': 0, 'files': 0, 'sets': {}})
+    backup['bytes'] += size
+    backup['files'] += 1
+    if key is None:
+        return
+    backup_set = backup['sets'].setdefault(key, {'complete': False, 'volumes': 0})
+    if not match.group('manifest'):
+        backup_set['volumes'] += 1
+    elif not match.group('partial'):
+        # duplicity uploads the manifest last and takes a set as complete once it is
+        # there (`BackupSet.is_complete()` in duplicity/dup_collections.py). A
+        # `manifest.part` is one it is still writing.
+        backup_set['complete'] = True
+
+
+def get_swift_data(args, env, container, prefix):
+    """List the objects of one or of every container of a Swift account.
+
+    Returns (True, (backups, truncated, unreadable)) or (False, errormessage).
+    `truncated` says whether the run ran out of time before everything was listed,
+    `unreadable` names the containers the store refused.
+    """
+    success, conn = lib.openstack.connect(
+        env,
+        ['object-store'],
+        timeout=args.TIMEOUT,
+        insecure=args.INSECURE,
+        no_proxy=args.NO_PROXY,
+        proxy=args.PROXY,
+        cache_expire=args.CACHE_EXPIRE,
+        cache_name='duplicity-collection-status',
+    )
+    if not success:
+        return (False, conn)
+    if 'object-store' not in conn['endpoints']:
+        return (
+            False,
+            'The service catalog of this cloud holds no object-store endpoint, so it '
+            'runs no Swift this account may talk to.',
+        )
+
+    if container:
+        containers = [container]
+    else:
+        success, result = lib.openstack.fetch_json(
+            conn, 'object-store', '/?format=json'
+        )
+        if not success:
+            return (False, f'Cannot read the account: {result}.')
+        containers = [item['name'] for item in result or [] if item.get('name')]
+
+    # A deadline of its own, so what it cuts off is reported as cut off instead of
+    # being passed off as a complete picture. The connection carries the hard limit on
+    # top of it and stops the run once the budget is spent either way.
+    deadline = lib.time.now() + args.TIMEOUT
+    backups = {}
+    truncated = False
+    unreadable = []
+    for name in containers:
+        marker = ''
+        while True:
+            if lib.time.now() >= deadline:
+                truncated = True
+                break
+            # Names may carry anything a URL gives a meaning to, so they are encoded
+            # rather than pasted into the path.
+            query = urllib.parse.urlencode(
+                {
+                    'format': 'json',
+                    'limit': SWIFT_LISTING_LIMIT,
+                    'marker': marker,
+                    'prefix': prefix,
+                }
+            )
+            success, page = lib.openstack.fetch_json(
+                conn,
+                'object-store',
+                f'/{urllib.parse.quote(name, safe="")}?{query}',
+            )
+            if not success:
+                unreadable.append(name)
+                break
+            # A listing ends with an empty page, whatever the page size of the store.
+            if not page:
+                break
+            for item in page:
+                dirname, _, filename = item.get('name', '').rpartition('/')
+                add_file(
+                    backups,
+                    f'{name}/{dirname}' if dirname else name,
+                    filename,
+                    int(item.get('bytes') or 0),
+                )
+            marker = page[-1].get('name', '')
+            if not marker:
+                break
+        if truncated:
+            break
+    return (True, (backups, truncated, unreadable))
+
+
+def get_file_data(args, path):
+    """Walk a local directory and collect the duplicity files in and below it.
+
+    Returns (True, (backups, truncated, unreadable)) or (False, errormessage), as
+    `get_swift_data()` does. Symlinks to directories are not followed.
+    """
+    if not os.path.isdir(path):
+        return (False, f'`{path}` is not a directory, or not one this user may enter.')
+    deadline = lib.time.now() + args.TIMEOUT
+    backups = {}
+    truncated = False
+    unreadable = []
+    for dirpath, _, filenames in os.walk(
+        path, onerror=lambda e: unreadable.append(e.filename)
+    ):
+        if lib.time.now() >= deadline:
+            truncated = True
+            break
+        for filename in filenames:
+            try:
+                size = os.lstat(os.path.join(dirpath, filename)).st_size
+            except OSError:
+                # it is normal that files disappear while a backup or a cleanup runs
+                continue
+            add_file(backups, dirpath, filename, size)
+    return (True, (backups, truncated, unreadable))
+
+
+def get_test_data(args, container, prefix):
+    """Read a storage location from a fixture.
+
+    The fixture maps each container to its object listing, as Swift answers it. The
+    container and the path of `--url` select from it as they do from the store.
+    """
+    backups = {}
+    document = lib.lftest.test_json(args.TEST)
+    if container and container not in document:
+        # the store answers a listing of a container it does not have with a 404
+        return (backups, False, [container])
+    for name, listing in document.items():
+        if container and name != container:
+            continue
+        for item in listing:
+            if not item['name'].startswith(prefix):
+                continue
+            dirname, _, filename = item['name'].rpartition('/')
+            add_file(
+                backups,
+                f'{name}/{dirname}' if dirname else name,
+                filename,
+                int(item.get('bytes') or 0),
+            )
+    return (backups, False, [])
+
+
+def get_last_backup(sets):
+    """Find the last backup a restore could use among the sets of one location.
+
+    Returns a dict with `time` (None if there is no such backup), `full_time` and the
+    number of `increments` since that full backup. What was uploaded later and is of no
+    use to a restore is described by `later_time`, the time of the newest such set,
+    `later_orphaned`, whether that set is complete but continues no chain, and
+    `volumes`, the number of volumes without a manifest.
+
+    An incremental set counts only if it continues a chain that starts with a complete
+    full backup: duplicity appends a set to a chain if its start time is the end time
+    of the chain (`BackupChain.add_inc()` in duplicity/dup_collections.py, verified
+    against duplicity 3.2.3) and cannot restore from one that hangs in the air.
+    """
+    result = {
+        'full_time': None,
+        'increments': 0,
+        'later_orphaned': False,
+        'later_time': None,
+        'time': None,
+        'volumes': 0,
+    }
+    complete = {key for key, item in sets.items() if item['complete']}
+    for _, end in sorted(key for key in complete if key[0] is None):
+        full_time = end
+        increments = 0
+        while True:
+            followers = [key[1] for key in complete if key[0] == end]
+            if not followers:
+                break
+            # two sets continuing from the same one: duplicity prefers the later
+            end = max(followers)
+            increments += 1
+        if result['time'] is None or end > result['time']:
+            result.update(full_time=full_time, increments=increments, time=end)
+
+    for (_, end), item in sets.items():
+        if result['time'] is not None and end <= result['time']:
+            continue
+        if not item['complete']:
+            result['volumes'] += item['volumes']
+        if result['later_time'] is None or end > result['later_time']:
+            result['later_orphaned'] = item['complete']
+            result['later_time'] = end
+    return result
+
+
+def main():
+    """The main function. This is where the magic happens."""
+
+    # parse the command line
+    try:
+        args = parse_args()
+    except SystemExit:
+        sys.exit(STATE_UNKNOWN)
+
+    # set default values for append parameters that were not specified
+    if args.IGNORE is None:
+        args.IGNORE = []
+    if args.MATCH is None:
+        args.MATCH = []
+
+    # fetch data
+    scheme, container, path = lib.base.coe(parse_url(args.URL))
+    if args.TEST is not None:
+        # do not call the endpoint, put in test data
+        backups, truncated, unreadable = get_test_data(args, container, path)
+    else:
+        if scheme == 'swift':
+            env = lib.base.coe(lib.disk.read_env(args.RC_FILE))
+            success, result = get_swift_data(args, env, container, path)
+        else:
+            success, result = get_file_data(args, path)
+        if not success:
+            # The store did not answer in time, refused us or is not there. That is
+            # a statement about where the backups go, so warn instead of going unknown.
+            lib.base.oao(result, STATE_WARN, always_ok=args.ALWAYS_OK)
+        backups, truncated, unreadable = result
+
+    # init some vars
+    msg = ''
+    state = STATE_OK
+    perfdata = ''
+    table_data = []
+    now = lib.time.now()
+    checked = 0
+    max_age = 0
+    not_ok = 0
+    total_bytes = 0
+    compiled_match = [
+        lib.base.coe(item) for item in lib.txt.compile_regex(args.MATCH, '--match')
+    ]
+    compiled_ignore = [
+        lib.base.coe(item) for item in lib.txt.compile_regex(args.IGNORE, '--ignore')
+    ]
+
+    # analyze data
+    for name in sorted(backups):
+        # Filter items. --match (include) is applied first, then --ignore (exclude),
+        # so an item hit by --ignore is dropped even if it also matches --match.
+        if compiled_match and not any(item.search(name) for item in compiled_match):
+            continue
+        if any(item.search(name) for item in compiled_ignore):
+            continue
+        checked += 1
+        backup = backups[name]
+        total_bytes += backup['bytes']
+        last = get_last_backup(backup['sets'])
+        row = {
+            'name': name,
+            'last': '',
+            'age': '',
+            'type': '',
+            'full': '',
+            'size': lib.human.bytes2human(backup['bytes']),
+            'unfinished': '',
+            'state': '',
+        }
+        if last['time'] is None:
+            # Files, but nothing to restore from. Whether this is a first backup that
+            # is still running or one that never got through cannot be told from here,
+            # and a first backup of a large source may run for days: warn.
+            backup_state = STATE_WARN
+            row['last'] = 'never'
+        else:
+            age = max(0, now - last['time'])
+            max_age = max(max_age, age)
+            backup_state = lib.base.get_state(
+                age / 3600, args.WARN, args.CRIT, _operator='range'
+            )
+            row['last'] = lib.time.epoch2iso(last['time'])
+            row['age'] = lib.human.seconds2human(age)
+            row['type'] = f'inc #{last["increments"]}' if last['increments'] else 'full'
+            row['full'] = lib.time.epoch2iso(last['full_time'])
+        if last['later_time'] is not None:
+            # Not rated: a backup that is running right now looks exactly like one
+            # that was interrupted, and the age above catches the latter in time.
+            row['unfinished'] = f'{lib.time.epoch2iso(last["later_time"])}, ' + (
+                'no chain to a full backup'
+                if last['later_orphaned']
+                else f'no manifest, {last["volumes"]} '
+                f'{lib.txt.pluralize("volume", last["volumes"])}'
+            )
+        if backup_state != STATE_OK:
+            not_ok += 1
+            row['state'] = lib.base.state2str(backup_state, prefix='').strip()
+        state = lib.base.get_worst(state, backup_state)
+
+        # `--brief` is a display filter only: the row above already fed the state.
+        if args.BRIEF and backup_state == STATE_OK:
+            continue
+        table_data.append(row)
+
+    # every backup was filtered out, so there is nothing to report on
+    if backups and not checked:
+        lib.base.oao(
+            lib.txt.filtered_out(
+                f'{len(backups)} {lib.txt.pluralize("backup", len(backups))}'
+                f' in `{args.URL}`',
+                list(backups),
+                [('--match', args.MATCH), ('--ignore', args.IGNORE)],
+            ),
+            lib.base.str2state(args.NO_MATCH_SEVERITY),
+            always_ok=args.ALWAYS_OK,
+        )
+
+    # build the message
+    thresholds = f'thresholds {args.WARN}h/{args.CRIT}h'
+    if not checked:
+        # Nobody points a backup check at a place without backups on purpose: the
+        # URL is wrong, the backup job never ran, or it writes names this check
+        # does not know. None of them is a reason to stay green.
+        if not truncated and not unreadable:
+            lib.base.oao(
+                f'No duplicity backup found in `{args.URL}`.',
+                STATE_UNKNOWN,
+                always_ok=args.ALWAYS_OK,
+            )
+        msg += f'No duplicity backup found in `{args.URL}` so far'
+    elif not_ok:
+        msg += (
+            f'{not_ok} of {checked} {lib.txt.pluralize("backup", checked)} '
+            f'{"is" if not_ok == 1 else "are"} too old or incomplete'
+            f'{lib.base.state2str(state, prefix=" ")} ({thresholds})'
+        )
+    else:
+        msg += (
+            f'Everything is ok. {checked} {lib.txt.pluralize("backup", checked)}, '
+            f'the oldest is from {lib.human.seconds2human(max_age)} ago ({thresholds})'
+        )
+
+    if unreadable:
+        # A place the store refused is a place nobody is watching. Say so instead of
+        # leaving a gap in the table.
+        state = lib.base.get_worst(state, STATE_WARN)
+        msg += (
+            f'. {len(unreadable)} '
+            f'{lib.txt.pluralize("location", len(unreadable))} could not be read'
+            f'{lib.base.state2str(STATE_WARN, prefix=" ")}: '
+            f'{", ".join(sorted(unreadable)[:3])}'
+            f'{", ..." if len(unreadable) > 3 else ""}'
+        )
+    if truncated:
+        # Say it, instead of presenting a partial listing as the whole picture.
+        state = lib.base.get_worst(state, STATE_WARN)
+        msg += (
+            f'. Not everything was read within {args.TIMEOUT}s'
+            f'{lib.base.state2str(STATE_WARN, prefix=" ")},'
+            f' raise `--timeout` or narrow the check down with `--url`'
+        )
+    msg += '.'
+
+    perfdata += lib.base.get_perfdata('backups', checked, uom=None, _min=0)
+    perfdata += lib.base.get_perfdata('backups_not_ok', not_ok, uom=None, _min=0)
+    perfdata += lib.base.get_perfdata('max_age', max_age, uom='s', _min=0)
+    perfdata += lib.base.get_perfdata('size', total_bytes, uom='B', _min=0)
+
+    # build table output
+    if table_data:
+        keys = ['name', 'last', 'age', 'type', 'full', 'size', 'unfinished', 'state']
+        headers = [
+            'Backup',
+            'Last Complete',
+            'Age',
+            'Type',
+            'Last Full',
+            'Size',
+            'Not Usable',
+            'State',
+        ]
+        # A column nothing filled in is noise. `Not Usable` is the usual one.
+        msg += '\n\n' + lib.base.get_table(
+            table_data, keys, header=headers, hide_empty=True
+        )
+
+    # over and out
+    lib.base.oao(
+        msg, state, perfdata, always_ok=args.ALWAYS_OK, no_perfdata=args.NO_PERFDATA
+    )
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception:
+        lib.base.cu()
