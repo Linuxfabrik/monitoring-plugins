@@ -60,6 +60,8 @@ Points that apply to every plugin in the group:
   error. Temporary files come and go while the check runs.
 * **A pattern that matches nothing** is UNKNOWN with `No files found.`, not OK.
   A check that silently reports success on a typo would be worse than useless.
+  `file-count` reports the zero it counted, and `file-age` judges zero items by
+  its count thresholds once one of them differs from its default.
 
 
 ## SMB shares

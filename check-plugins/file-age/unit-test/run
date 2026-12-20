@@ -72,7 +72,7 @@ class TestCheck(unittest.TestCase):
         self.assertIn('No files found.', stdout)
         self.assertEqual(retc, STATE_UNKNOWN)
 
-    def test_case1_empty_glob(self):
+    def test_unknown_glob_matches_nothing(self):
         tmpdir = tempfile.mkdtemp()
 
         cmd = [
@@ -90,7 +90,7 @@ class TestCheck(unittest.TestCase):
         self.assertIn('No files found.', stdout)
         self.assertEqual(retc, STATE_UNKNOWN)
 
-    def test_case1_empty_always_ok(self):
+    def test_ok_glob_matches_nothing_always_ok(self):
         tmpdir = tempfile.mkdtemp()
 
         cmd = [
@@ -105,8 +105,8 @@ class TestCheck(unittest.TestCase):
         self.assertIn('No files found.', stdout)
         self.assertEqual(retc, STATE_OK)
 
-    def test_case1_empty_with_default_count_given(self):
-        # a count threshold, even the default one, makes zero items a number to judge
+    def test_unknown_glob_matches_nothing_default_counts_passed(self):
+        # a service definition may pass the default count thresholds explicitly
         tmpdir = tempfile.mkdtemp()
 
         cmd = [
@@ -114,6 +114,26 @@ class TestCheck(unittest.TestCase):
             '../file-age',
             '--critical-count',
             '0',
+            '--filename',
+            f'{tmpdir}/*',
+            '--warning-count',
+            '0',
+        ]
+        stdout, stderr, retc = lib.base.coe(lib.shell.shell_exec(cmd))
+        self.assertEqual(stderr, '')
+        self.assertIn('No files found.', stdout)
+        self.assertEqual(retc, STATE_UNKNOWN)
+
+    def test_ok_glob_matches_nothing_count_range_set(self):
+        # `0:0` allows as many items outside the age range as the default `0`, but is a
+        # count threshold of the admin, so no item at all is judged by it
+        tmpdir = tempfile.mkdtemp()
+
+        cmd = [
+            sys.executable,
+            '../file-age',
+            '--critical-count',
+            '0:0',
             '--filename',
             f'{tmpdir}/*',
         ]

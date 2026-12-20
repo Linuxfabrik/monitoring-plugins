@@ -25,7 +25,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122001'
+__version__ = '2026122002'
 
 DESCRIPTION = """Checks the time since last modification of one or more files or directories. Supports
 glob patterns (including recursive), SMB shares, and optional aggregation (mean or
@@ -33,8 +33,8 @@ median) across all matched files.
 Alerts when an item is older than the warning or critical age. With --warning-count and
 --critical-count, alerts when the number of items outside the age range leaves the count
 range instead, for example when an application stops producing fresh files.
-Returns UNKNOWN if nothing matches, unless one of the count thresholds is set: then no
-item at all is judged by the count range like any other number.
+Returns UNKNOWN if nothing matches, unless a count threshold differs from its default:
+then no item at all is judged by the count range like any other number.
 Supports extended reporting via --lengthy.
 Reads only the file metadata, never the contents. The plugin is not shipped in the
 sudoers allowlist, so it can only see files the monitoring user may read; see
@@ -97,8 +97,9 @@ def parse_args():
         help='CRIT threshold for the number of files outside the critical age. '
         'Supports Nagios ranges. '
         'Example: `2:` alerts if fewer than 2 files are outside the critical age. '
-        f'Default: {DEFAULT_CRIT_COUNT}',
+        'Default: %(default)s',
         dest='CRIT_COUNT',
+        default=DEFAULT_CRIT_COUNT,
     )
 
     parser.add_argument(
@@ -209,8 +210,9 @@ def parse_args():
         help='WARN threshold for the number of files outside the warning age. '
         'Supports Nagios ranges. '
         'Example: `3:` alerts if fewer than 3 files are outside the warning age. '
-        f'Default: {DEFAULT_WARN_COUNT}',
+        'Default: %(default)s',
         dest='WARN_COUNT',
+        default=DEFAULT_WARN_COUNT,
     )
 
     args, _ = parser.parse_known_args()
@@ -271,16 +273,16 @@ def main():
                 # it is normal that files disappear while reading
                 pass
 
-    # Without a count threshold, the admin asks for the age of items he expects to exist,
-    # so finding none is no answer: the pattern has a typo, the monitoring user may not
-    # look into the directory, or whatever writes the files never ran. With a count
-    # threshold, the number of items is what he judges, and zero is a number.
-    count_given = args.WARN_COUNT is not None or args.CRIT_COUNT is not None
-    if args.WARN_COUNT is None:
-        args.WARN_COUNT = DEFAULT_WARN_COUNT
-    if args.CRIT_COUNT is None:
-        args.CRIT_COUNT = DEFAULT_CRIT_COUNT
-    if not items and not count_given:
+    # With the default count thresholds, the admin asks for the age of items he expects
+    # to exist, so finding none is no answer: the pattern has a typo, the monitoring user
+    # may not look into the directory, or whatever writes the files never ran. With a
+    # count threshold of his own, the number of items is what he judges, and zero is a
+    # number. A service definition that passes the defaults explicitly is not such a
+    # choice, so the thresholds are compared with the defaults, as for the message below.
+    count_set = str(args.WARN_COUNT) != str(DEFAULT_WARN_COUNT) or str(
+        args.CRIT_COUNT
+    ) != str(DEFAULT_CRIT_COUNT)
+    if not items and not count_set:
         lib.base.oao('No files found.', STATE_UNKNOWN, always_ok=args.ALWAYS_OK)
 
     # init some vars
