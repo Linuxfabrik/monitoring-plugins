@@ -101,6 +101,7 @@ Icinga Director:
 * Apache Tomcat Service Set: Checks every Tomcat unit (`tomcat*.service`), so instances such as `tomcat@author` and Debian's `tomcat9` no longer alert as a missing `tomcat.service`.
 * Collabora Online Service Set: Also runs collabora-stats, which needs the admin console password in `/var/spool/icinga2/.collabora`.
 * deb-updates, rpm-updates: Check for updates every 8 hours instead of once a day, and alert on a pending security update only after 30 hours.
+* Duplicity Service Set: Also alerts when the last successful backup of a source is too old, which needs the current `duba` of LFOps.
 * FreeIPA Server Service Set: Also checks the result of ipa-healthcheck and its timer.
 * LibreNMS Service Set: One `LibreNMS Alerts` and one `LibreNMS Health` service cover all devices and replace the 24 services per device type, so their history starts over once.
 * libvirtd, virtqemud Service Sets: Also check the virtlogd socket; virtqemud also checks the network, secret and storage daemons.
