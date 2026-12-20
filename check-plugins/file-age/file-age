@@ -25,7 +25,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102501'
+__version__ = '2026122001'
 
 DESCRIPTION = """Checks the time since last modification of one or more files or directories. Supports
 glob patterns (including recursive), SMB shares, and optional aggregation (mean or
@@ -33,6 +33,8 @@ median) across all matched files.
 Alerts when an item is older than the warning or critical age. With --warning-count and
 --critical-count, alerts when the number of items outside the age range leaves the count
 range instead, for example when an application stops producing fresh files.
+Returns UNKNOWN if nothing matches, unless one of the count thresholds is set: then no
+item at all is judged by the count range like any other number.
 Supports extended reporting via --lengthy.
 Reads only the file metadata, never the contents. The plugin is not shipped in the
 sudoers allowlist, so it can only see files the monitoring user may read; see
@@ -95,9 +97,8 @@ def parse_args():
         help='CRIT threshold for the number of files outside the critical age. '
         'Supports Nagios ranges. '
         'Example: `2:` alerts if fewer than 2 files are outside the critical age. '
-        'Default: %(default)s',
+        f'Default: {DEFAULT_CRIT_COUNT}',
         dest='CRIT_COUNT',
-        default=DEFAULT_CRIT_COUNT,
     )
 
     parser.add_argument(
@@ -208,9 +209,8 @@ def parse_args():
         help='WARN threshold for the number of files outside the warning age. '
         'Supports Nagios ranges. '
         'Example: `3:` alerts if fewer than 3 files are outside the warning age. '
-        'Default: %(default)s',
+        f'Default: {DEFAULT_WARN_COUNT}',
         dest='WARN_COUNT',
-        default=DEFAULT_WARN_COUNT,
     )
 
     args, _ = parser.parse_known_args()
@@ -270,6 +270,18 @@ def main():
             except OSError:
                 # it is normal that files disappear while reading
                 pass
+
+    # Without a count threshold, the admin asks for the age of items he expects to exist,
+    # so finding none is no answer: the pattern has a typo, the monitoring user may not
+    # look into the directory, or whatever writes the files never ran. With a count
+    # threshold, the number of items is what he judges, and zero is a number.
+    count_given = args.WARN_COUNT is not None or args.CRIT_COUNT is not None
+    if args.WARN_COUNT is None:
+        args.WARN_COUNT = DEFAULT_WARN_COUNT
+    if args.CRIT_COUNT is None:
+        args.CRIT_COUNT = DEFAULT_CRIT_COUNT
+    if not items and not count_given:
+        lib.base.oao('No files found.', STATE_UNKNOWN, always_ok=args.ALWAYS_OK)
 
     # init some vars
     crit_count = 0

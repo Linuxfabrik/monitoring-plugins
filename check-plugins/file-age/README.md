@@ -11,6 +11,7 @@ This plugin is part of the file plugin group. Selecting files with globs, readin
 
 * Thresholds support Nagios ranges (e.g. `15:` to alert when files are *younger* than 15 seconds, or `10` for a simple upper bound)
 * The `--warning-count` and `--critical-count` thresholds control how many files may exceed the age thresholds before the check alerts. This allows monitoring whether an application produces or removes files at the expected rate. When one of them is set, the plugin output names it, so a `3:` that alerts because too *few* files are fresh does not read as one file being too old
+* If nothing matches, the check returns UNKNOWN with `No files found.`: the pattern has a typo, the monitoring user may not look into the directory, or whatever writes the files never ran. As soon as `--warning-count` or `--critical-count` is set, no item at all is judged by the count range instead, like any other number. So `--critical-count=0`, which is also the default, keeps a check OK whose files come and go, such as a spool directory that is empty most of the time
 * `--brief` hides the rows within the thresholds, `--lengthy` adds the absolute modification time as a column. The two combine, and neither changes the state or the performance data.
 
 **Data Collection:**
@@ -51,7 +52,9 @@ aggregation (mean or median) across all matched files. Alerts when an item is
 older than the warning or critical age. With --warning-count and
 --critical-count, alerts when the number of items outside the age range leaves
 the count range instead, for example when an application stops producing fresh
-files. Supports extended reporting via --lengthy. Reads only the file
+files. Returns UNKNOWN if nothing matches, unless one of the count thresholds
+is set: then no item at all is judged by the count range like any other
+number. Supports extended reporting via --lengthy. Reads only the file
 metadata, never the contents. The plugin is not shipped in the sudoers
 allowlist, so it can only see files the monitoring user may read; see
 PLUGINS-FILE.md for what to do about a file it cannot access.
@@ -186,6 +189,7 @@ File                  ! Age      ! Last Modified       ! State
 * OK if the number of items outside the warning and the critical age range stays within the `--warning-count` and `--critical-count` ranges.
 * WARN if the number of items outside the warning age range is outside the `--warning-count` range (default: more than 0).
 * CRIT if the number of items outside the critical age range is outside the `--critical-count` range (default: more than 0).
+* UNKNOWN if nothing matches and neither `--warning-count` nor `--critical-count` is set.
 * `--always-ok` suppresses all alerts and always returns OK.
 
 
