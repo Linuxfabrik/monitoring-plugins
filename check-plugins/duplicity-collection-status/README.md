@@ -186,7 +186,7 @@ The overall state is the worst state of all backups that survived `--match` and 
 * WARN if a location holds duplicity files but no complete backup, shown as `never`. A first backup of a large source may run for days, so this is not rated higher.
 * Files uploaded after the last complete backup that a restore cannot use, shown in the `Not Usable` column, do not change the state.
 * WARN if the Swift API cannot be reached within `--timeout`, refuses the credentials, or answers with an error, and if the local directory is not there. A store that does not answer says nothing about the backups in it, so this does not silently pass as OK.
-* WARN if a container or a directory cannot be read, and if `--timeout` runs out before everything was read. What was not read cannot raise an alert of its own.
+* WARN if a container or a directory that survived `--match` and `--ignore` cannot be read, shown as `not readable`, and if `--timeout` runs out before everything was read. What was not read cannot raise an alert of its own.
 * UNKNOWN if no duplicity backup is found at all: the URL is wrong, the backup never ran, or it writes file names this check does not recognise.
 * UNKNOWN if `--url` names a backend other than `file://` and `swift://`, if the rc file cannot be read, or if `--match` or `--ignore` is not a valid regular expression.
 * `--no-match-severity` decides the state when `--match` or `--ignore` leaves nothing to check. Default: OK.
@@ -236,9 +236,9 @@ The endpoint did not answer within `--timeout`, or it refused the request. Verif
 
 The credentials in the rc file were refused. Verify them with `openstack token issue` using the same file. A password that was changed recently takes until the cached token expires to surface here, because the check reuses the token of the previous run; `--cache-expire=0` skips the cache for a single run.
 
-### `N locations could not be read`
+### `N containers could not be read`, `N directories could not be read`
 
-The store refused the listing of those containers while answering for the others, or the user running the check may not enter those directories. A container named in `--url` that does not exist is reported the same way. `swift stat <container>` with the same credentials, or `ls` as the monitoring user, shows the reason.
+The store did not list those containers while answering for the others, or the user running the check may not enter those directories. A container named in `--url` that does not exist is reported the same way. The reason follows each name in brackets, and each of them has a row in the table, shown as `not readable`. A container that holds no backups and keeps failing is taken out with `--ignore`.
 
 
 ## Credits, License

@@ -228,8 +228,17 @@ TESTS = [
         'assert-retc': STATE_WARN,
         'assert-in': [
             'No duplicity backup found in `swift://backup99.example.com` so far. '
-            '1 location could not be read [WARNING]: backup99.example.com.'
+            '1 container could not be read [WARNING]: backup99.example.com '
+            '(404 Not Found).',
+            'backup99.example.com ! not readable',
         ],
+    },
+    {
+        'id': 'ok-container-missing-ignored',
+        'test': MIXED,
+        'params': '--url=swift://backup99.example.com --ignore=backup99',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['No duplicity backup found in `swift://backup99.example.com`.'],
     },
     {
         'id': 'unknown-account-without-backups',
