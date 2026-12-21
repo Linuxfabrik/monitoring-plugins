@@ -11,26 +11,40 @@
 """See the check's README for more details."""
 
 import argparse
+import errno
+import os
 import socket
+import statistics
 import sys
+import time
 
 import lib.args
 import lib.base
-from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
+from lib.globals import STATE_CRIT, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102501'
+__version__ = '2026122101'
 
-DESCRIPTION = """Checks whether a TCP network port is reachable by attempting to establish a connection.
-Measures and reports the connection time. Useful for monitoring service availability
-from the network perspective.
-Alerts if the port is unreachable or the connection time exceeds the configured thresholds."""
+DESCRIPTION = """Checks whether a TCP network port is reachable by establishing a connection to
+it, and measures how long that takes. Useful for monitoring service availability and
+latency from the network perspective. With --count, it opens that many connections in a
+row, each from another source port, and counts the ones taking longer than --slow-after.
+This uncovers a network that delays only some of its connections, which a single
+connection misses most of the time.
+Alerts if the port is unreachable, and optionally if the number of slow connections
+exceeds --warning or --critical."""
 
+DEFAULT_COUNT = 1
 DEFAULT_HOSTNAME = 'localhost'
 DEFAULT_PORT = 22
 DEFAULT_SEVERITY = 'warn'
+DEFAULT_SLOW_AFTER = 10  # ms
 DEFAULT_TIMEOUT = 3
 DEFAULT_TYPE = 'tcp'
+
+# What a non-blocking connect reports once the socket timeout has passed, depending
+# on the platform. Verified against Python 3.14 on Fedora 44: EAGAIN.
+TIMEOUT_ERRNOS = (errno.EAGAIN, errno.ETIMEDOUT, errno.EWOULDBLOCK)
 
 
 def parse_args():
@@ -57,11 +71,39 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--count',
+        help='Number of connections to open in a row, each from another source port. '
+        'Example: `--count=100`. '
+        'Default: %(default)s',
+        dest='COUNT',
+        type=int,
+        default=DEFAULT_COUNT,
+    )
+
+    parser.add_argument(
+        '-c',
+        '--critical',
+        help='CRIT threshold for the number of slow connections. '
+        'Supports Nagios ranges. '
+        'Disabled by default.',
+        dest='CRIT',
+        default=None,
+    )
+
+    parser.add_argument(
         '-H',
         '--hostname',
         help='Host or IP address to check. Default: %(default)s',
         dest='HOSTNAME',
         default=DEFAULT_HOSTNAME,
+    )
+
+    parser.add_argument(
+        '--no-perfdata',
+        help=lib.args.help('--no-perfdata'),
+        dest='NO_PERFDATA',
+        action='store_true',
+        default=False,
     )
 
     parser.add_argument(
@@ -89,9 +131,21 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--slow-after',
+        help='Time in milliseconds after which a connection counts as slow. '
+        'Default: %(default)s',
+        dest='SLOW_AFTER',
+        type=float,
+        default=DEFAULT_SLOW_AFTER,
+    )
+
+    parser.add_argument(
         '-t',
         '--timeout',
-        help='Network timeout in seconds. Default: %(default)s',
+        help='Network timeout in seconds, per connection. '
+        'With `--count`, no further connection is opened once the run as a whole '
+        'has taken this long. '
+        'Default: %(default)s',
         dest='TIMEOUT',
         type=float,
         default=DEFAULT_TIMEOUT,
@@ -105,8 +159,39 @@ def parse_args():
         choices=['tcp', 'tcp6'],
     )
 
+    parser.add_argument(
+        '-w',
+        '--warning',
+        help='WARN threshold for the number of slow connections. '
+        'Supports Nagios ranges. '
+        'Example: `--warning=1` '
+        'Disabled by default.',
+        dest='WARN',
+        default=None,
+    )
+
     args, _ = parser.parse_known_args()
     return args
+
+
+def connect_error(retc, timeout):
+    """Say why a connection attempt failed, in words an admin can act on.
+
+    Parameters
+    ----------
+    retc : int
+        The error number `socket.connect_ex()` returned.
+    timeout : float
+        The socket timeout in seconds.
+
+    Returns
+    -------
+    str
+        For example "Connection refused" or "timed out after 3s".
+    """
+    if retc in TIMEOUT_ERRNOS:
+        return f'timed out after {timeout:g}s'
+    return os.strerror(retc)
 
 
 def main():
@@ -118,34 +203,138 @@ def main():
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
 
-    # fetch data
-    if args.TYPE == 'tcp':
-        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    else:
-        sock = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
-    sock.settimeout(args.TIMEOUT)
+    if args.COUNT < 1:
+        lib.base.cu('--count has to be 1 or more.')
+    if not 1 <= args.PORT <= 65535:
+        lib.base.cu('--port has to be between 1 and 65535.')
+    if args.SLOW_AFTER < 0:
+        lib.base.cu('--slow-after has to be 0 or more.')
 
+    # fetch data
+    family = socket.AF_INET if args.TYPE == 'tcp' else socket.AF_INET6
     try:
-        # Works fine for tcp connections, but not for udp. The port response for udp is based on
-        # the target application and is not standard like tcp.
-        if sock.connect_ex((args.HOSTNAME, args.PORT)) == 0:
-            state = STATE_OK
-        else:
-            state = STATE_WARN if args.SEVERITY == 'warn' else STATE_CRIT
-        sock.close()
+        # Resolve the name once and up front, so that the name lookup is neither
+        # repeated per connection nor part of the measured time.
+        sockaddr = socket.getaddrinfo(
+            args.HOSTNAME, args.PORT, family, socket.SOCK_STREAM
+        )[0][4]
     except Exception:
         lib.base.oao(
             f'Cannot initiate a connection to {args.HOSTNAME}:{args.PORT}/{args.TYPE}.',
             STATE_UNKNOWN,
         )
 
-    # over and out
+    # init some vars
+    durations = []  # ms, one per established connection
+    error = ''
+    started = time.perf_counter()
+
+    # Works fine for tcp connections, but not for udp. The port response for udp is based on
+    # the target application and is not standard like tcp.
+    # One connection after the other: in parallel they would compete with each other
+    # and measure the load of the check itself. Every socket gets its own source port
+    # from the kernel, which is what makes each connection a flow of its own.
+    for _ in range(args.COUNT):
+        if durations and time.perf_counter() - started > args.TIMEOUT:
+            break
+        try:
+            sock = socket.socket(family, socket.SOCK_STREAM)
+            sock.settimeout(args.TIMEOUT)
+            connect_started = time.perf_counter()
+            retc = sock.connect_ex(sockaddr)
+            duration = (time.perf_counter() - connect_started) * 1000
+            sock.close()
+        except Exception:
+            lib.base.oao(
+                f'Cannot initiate a connection to {args.HOSTNAME}:{args.PORT}/{args.TYPE}.',
+                STATE_UNKNOWN,
+            )
+        if retc != 0:
+            # A port that stops answering does not get the remaining connections,
+            # each of which would wait for the timeout again.
+            error = connect_error(retc, args.TIMEOUT)
+            break
+        durations.append(duration)
+
+    # analyze data
+    slow = sum(1 for duration in durations if duration > args.SLOW_AFTER)
+    slow_state = lib.base.get_state(slow, args.WARN, args.CRIT, _operator='range')
+    if error:
+        state = STATE_WARN if args.SEVERITY == 'warn' else STATE_CRIT
+    else:
+        state = slow_state
+
+    # build the message
     port_display = args.PORTNAME if args.PORTNAME else args.PORT
-    reachability = 'reachable' if state == STATE_OK else 'unreachable'
+    target = f'{args.HOSTNAME}:{port_display}/{args.TYPE}'
+    if error and not durations:
+        msg = f'{target} is unreachable ({error}).'
+    elif error:
+        msg = (
+            f'{target} is unreachable ({error}) after'
+            f' {len(durations)} of {args.COUNT} connections.'
+        )
+    elif args.COUNT == 1:
+        msg = (
+            f'{target} is reachable, connected in {durations[0]:.2f}ms'
+            f'{lib.base.state2str(slow_state, prefix=" ")}.'
+        )
+    else:
+        msg = (
+            f'{target} is reachable.'
+            f' {slow} of {len(durations)} connections took longer than'
+            f' {args.SLOW_AFTER:g}ms{lib.base.state2str(slow_state, prefix=" ")},'
+            f' median {statistics.median(durations):.2f}ms,'
+            f' max {max(durations):.2f}ms.'
+        )
+        if len(durations) < args.COUNT:
+            msg += (
+                f' Stopped after {len(durations)} of {args.COUNT} connections,'
+                f' as they took longer than {args.TIMEOUT:g}s together.'
+            )
+
+    perfdata = ''
+    if durations:
+        perfdata += lib.base.get_perfdata(
+            'connections',
+            len(durations),
+            _min=0,
+            _max=args.COUNT,
+        )
+        perfdata += lib.base.get_perfdata(
+            'slow_connections',
+            slow,
+            warn=args.WARN,
+            crit=args.CRIT,
+            _min=0,
+            _max=args.COUNT,
+        )
+        perfdata += lib.base.get_perfdata(
+            'time_max',
+            round(max(durations), 2),
+            uom='ms',
+            _min=0,
+        )
+        perfdata += lib.base.get_perfdata(
+            'time_median',
+            round(statistics.median(durations), 2),
+            uom='ms',
+            _min=0,
+        )
+        perfdata += lib.base.get_perfdata(
+            'time_min',
+            round(min(durations), 2),
+            uom='ms',
+            _min=0,
+        )
+
+    # over and out
     lib.base.oao(
-        f'{args.HOSTNAME}:{port_display}/{args.TYPE} is {reachability}.',
+        msg,
         state,
+        perfdata,
         always_ok=args.ALWAYS_OK,
+        no_perfdata=args.NO_PERFDATA,
     )
 
 

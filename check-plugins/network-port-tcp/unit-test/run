@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8; py-indent-offset: 4 -*-
+#
+# Author:  Linuxfabrik GmbH, Zurich, Switzerland
+# Contact: info (at) linuxfabrik (dot) ch
+#          https://www.linuxfabrik.ch/
+# License: The Unlicense, see LICENSE file.
+
+# https://github.com/Linuxfabrik/monitoring-plugins/blob/main/CONTRIBUTING.md
+
+import sys
+
+sys.path.insert(0, '..')
+
+import socket
+import threading
+import unittest
+
+import lib.base
+import lib.shell
+from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
+
+# The plugin measures real connections, so there is nothing a fixture could stand in
+# for. Each testcase runs against a listener this file opens on the loopback interface,
+# or against a loopback port nothing listens on.
+
+
+def open_listener():
+    """Listen on a free loopback port and accept in the background.
+
+    The backlog is larger than any `--count` used below: with a full backlog the kernel
+    drops the SYN, and the connection completes a second later on its retransmit.
+    """
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.bind(('127.0.0.1', 0))
+    listener.listen(128)
+
+    def accept_forever():
+        while True:
+            try:
+                conn, _ = listener.accept()
+            except OSError:
+                return
+            conn.close()
+
+    threading.Thread(target=accept_forever, daemon=True).start()
+    return listener
+
+
+def closed_port():
+    """Return a loopback port nothing listens on."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.bind(('127.0.0.1', 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    return port
+
+
+class TestCheck(unittest.TestCase):
+    check = '../network-port-tcp'
+
+    @classmethod
+    def setUpClass(cls):
+        cls.listener = open_listener()
+        cls.port = cls.listener.getsockname()[1]
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.listener.close()
+
+    def run_check(self, *params):
+        return lib.base.coe(lib.shell.shell_exec([self.check, *params]))
+
+    def test_ok_single_connection(self):
+        stdout, stderr, retc = self.run_check(
+            '--hostname=127.0.0.1', f'--port={self.port}'
+        )
+        self.assertRegex(
+            stdout, rf'^127\.0\.0\.1:{self.port}/tcp is reachable, connected in '
+        )
+        self.assertIn("'connections'=1;", stdout)
+        self.assertIn("'slow_connections'=0;", stdout)
+        self.assertEqual(stderr, '')
+        self.assertEqual(retc, STATE_OK)
+
+    def test_ok_portname_replaces_port(self):
+        stdout, stderr, retc = self.run_check(
+            '--hostname=127.0.0.1', f'--port={self.port}', '--portname=https'
+        )
+        self.assertRegex(stdout, r'^127\.0\.0\.1:https/tcp is reachable')
+        self.assertEqual(stderr, '')
+        self.assertEqual(retc, STATE_OK)
+
+    def test_ok_many_connections_none_slow(self):
+        stdout, stderr, retc = self.run_check(
+            '--hostname=127.0.0.1',
+            f'--port={self.port}',
+            '--count=50',
+            '--slow-after=1000',
+            '--warning=1',
+            '--critical=5',
+        )
+        self.assertIn('0 of 50 connections took longer than 1000ms,', stdout)
+        self.assertIn("'connections'=50;;;0;50", stdout)
+        self.assertIn("'slow_connections'=0;1;5;0;50", stdout)
+        self.assertEqual(stderr, '')
+        self.assertEqual(retc, STATE_OK)
+
+    def test_ok_slow_connections_without_thresholds(self):
+        stdout, stderr, retc = self.run_check(
+            '--hostname=127.0.0.1',
+            f'--port={self.port}',
+            '--count=10',
+            '--slow-after=0',
+        )
+        self.assertIn('10 of 10 connections took longer than 0ms,', stdout)
+        self.assertEqual(stderr, '')
+        self.assertEqual(retc, STATE_OK)
+
+    def test_warn_slow_connections_above_warn(self):
+        stdout, stderr, retc = self.run_check(
+            '--hostname=127.0.0.1',
+            f'--port={self.port}',
+            '--count=10',
+            '--slow-after=0',
+            '--warning=1',
+            '--critical=10',
+        )
+        self.assertIn('10 of 10 connections took longer than 0ms [WARNING],', stdout)
+        self.assertEqual(stderr, '')
+        self.assertEqual(retc, STATE_WARN)
+
+    def test_crit_slow_connections_above_crit(self):
+        stdout, stderr, retc = self.run_check(
+            '--hostname=127.0.0.1',
+            f'--port={self.port}',
+            '--count=10',
+            '--slow-after=0',
+            '--warning=1',
+            '--critical=5',
+        )
+        self.assertIn('10 of 10 connections took longer than 0ms [CRITICAL],', stdout)
+        self.assertEqual(stderr, '')
+        self.assertEqual(retc, STATE_CRIT)
+
+    def test_warn_single_slow_connection(self):
+        stdout, stderr, retc = self.run_check(
+            '--hostname=127.0.0.1',
+            f'--port={self.port}',
+            '--slow-after=0',
+            '--warning=0',
+        )
+        self.assertRegex(stdout, r'is reachable, connected in [0-9.]+ms \[WARNING\]\.')
+        self.assertEqual(stderr, '')
+        self.assertEqual(retc, STATE_WARN)
+
+    def test_ok_always_ok_masks_crit(self):
+        stdout, stderr, retc = self.run_check(
+            '--hostname=127.0.0.1',
+            f'--port={self.port}',
+            '--count=10',
+            '--slow-after=0',
+            '--critical=5',
+            '--always-ok',
+        )
+        self.assertIn('[CRITICAL]', stdout)
+        self.assertEqual(stderr, '')
+        self.assertEqual(retc, STATE_OK)
+
+    def test_ok_no_perfdata(self):
+        stdout, stderr, retc = self.run_check(
+            '--hostname=127.0.0.1', f'--port={self.port}', '--no-perfdata'
+        )
+        self.assertNotIn('connections', stdout)
+        self.assertEqual(stderr, '')
+        self.assertEqual(retc, STATE_OK)
+
+    def test_warn_unreachable(self):
+        port = closed_port()
+        stdout, stderr, retc = self.run_check(
+            '--hostname=127.0.0.1', f'--port={port}', '--count=5'
+        )
+        self.assertRegex(stdout, rf'^127\.0\.0\.1:{port}/tcp is unreachable \(.+\)\.$')
+        self.assertEqual(stderr, '')
+        self.assertEqual(retc, STATE_WARN)
+
+    def test_crit_unreachable_with_severity_crit(self):
+        stdout, stderr, retc = self.run_check(
+            '--hostname=127.0.0.1', f'--port={closed_port()}', '--severity=crit'
+        )
+        self.assertIn('is unreachable', stdout)
+        self.assertEqual(stderr, '')
+        self.assertEqual(retc, STATE_CRIT)
+
+    def test_warn_unreachable_over_ipv6(self):
+        # The listener is IPv4 only, so the same port is closed on the IPv6 loopback.
+        stdout, stderr, retc = self.run_check(
+            '--hostname=::1', f'--port={self.port}', '--type=tcp6'
+        )
+        self.assertIn('/tcp6 is unreachable', stdout)
+        self.assertEqual(stderr, '')
+        self.assertEqual(retc, STATE_WARN)
+
+    def test_unknown_name_does_not_resolve(self):
+        stdout, stderr, retc = self.run_check(
+            '--hostname=does-not-exist.invalid', '--port=80'
+        )
+        self.assertIn('Cannot initiate a connection to', stdout)
+        self.assertEqual(stderr, '')
+        self.assertEqual(retc, STATE_UNKNOWN)
+
+    def test_unknown_count_zero(self):
+        stdout, _, retc = self.run_check(f'--port={self.port}', '--count=0')
+        self.assertIn('--count has to be 1 or more.', stdout)
+        self.assertEqual(retc, STATE_UNKNOWN)
+
+    def test_unknown_negative_slow_after(self):
+        stdout, _, retc = self.run_check(f'--port={self.port}', '--slow-after=-1')
+        self.assertIn('--slow-after has to be 0 or more.', stdout)
+        self.assertEqual(retc, STATE_UNKNOWN)
+
+    def test_unknown_port_out_of_range(self):
+        for port in ('0', '65536', '-1'):
+            stdout, _, retc = self.run_check(f'--port={port}')
+            self.assertIn('--port has to be between 1 and 65535.', stdout)
+            self.assertEqual(retc, STATE_UNKNOWN)
+
+
+if __name__ == '__main__':
+    unittest.main()
