@@ -61,7 +61,7 @@ options:
   --always-ok          Always returns OK.
   -c, --critical CRIT  CRIT threshold for the number of state changes per
                        service within the lookback period. Supports Nagios
-                       ranges. Default: 19
+                       ranges. Default: 50
   --insecure           This option explicitly allows insecure SSL connections.
   --lookback LOOKBACK  State changes are counted within this window. Time
                        window in seconds to look back over, ending at the
@@ -97,7 +97,7 @@ options:
                        in `--pwfile`.
   -w, --warning WARN   WARN threshold for the number of state changes per
                        service within the lookback period. Supports Nagios
-                       ranges. Default: 7
+                       ranges. Default: 20
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/icinga-topflap-services/
@@ -117,13 +117,13 @@ https://linuxfabrik.github.io/monitoring-plugins/check-plugins/icinga-topflap-se
 Output:
 
 ```text
-There are warnings. (lookback=1D warn=7 crit=19)
+There are warnings. (lookback=1D warn=20 crit=50)
 
 Host            ! Service                 ! Cnt ! State
 ----------------+-------------------------+-----+-----------
-srv-mon01       ! Swap Usage              ! 12  ! [WARNING]
-srv-analytics01 ! Load                    ! 10  ! [WARNING]
-srv-analytics01 ! CPU Usage               ! 8   ! [WARNING]
+srv-mon01       ! Swap Usage              ! 34  ! [WARNING]
+srv-analytics01 ! Load                    ! 27  ! [WARNING]
+srv-analytics01 ! CPU Usage               ! 22  ! [WARNING]
 srv-vcs01       ! Swap Usage              ! 6   ! [OK]
 srv-cloud02     ! Apache httpd Status     ! 4   ! [OK]
 srv-repo01      ! Journald Usage          ! 2   ! [OK]
@@ -134,8 +134,8 @@ srv-cloud01     ! Nextcloud Stats         ! 2   ! [OK]
 ## States
 
 * OK if no service exceeds the warning threshold for state changes within the lookback period.
-* WARN if any service has more than `--warning` (default: 7) state changes.
-* CRIT if any service has more than `--critical` (default: 19) state changes.
+* WARN if any service has more than `--warning` (default: 20) state changes.
+* CRIT if any service has more than `--critical` (default: 50) state changes.
 * State changes during a downtime of the service are not counted. Like in Icinga, a downtime of the host alone does not cover its services; schedule host downtimes together with their services.
 * UNKNOWN on missing credentials, unreadable password file, or invalid command-line arguments.
 * `--always-ok` suppresses all alerts and always returns OK.
