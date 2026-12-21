@@ -24,7 +24,7 @@ import lib.base
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102402'
+__version__ = '2026122001'
 
 DESCRIPTION = """Tests if a DHCP server can offer IPv4 addresses by emulating a DHCP client. Sends a
 DHCPDISCOVER packet and verifies that the server responds with a valid DHCPOFFER. Only
@@ -293,19 +293,34 @@ def create_dhcp_discover_msg(macb, xid, subnet_mask, subnet_selection):
 
 
 def decode_dhcp_options(packet):
-    """Return some info from DHCP options, right after the Magic cookie."""
-    # find magic cookie 99.130.83.99 (or hexadecimal number 63.82.53.63)
-    mc_pos = packet.find(b'\x63\x82\x53\x63') + 4
+    """Return the DHCP options of a packet as a dict of option code to raw value.
 
-    # https://datatracker.ietf.org/doc/html/rfc2132#section-3.3
-    pos = packet.find(b'\x01\x04', mc_pos) + 2  # option 1, len 4
-    subnet_mask = '.'.join(str(byte) for byte in packet[pos : pos + 4])
+    Options follow the magic cookie as type-length-value, see
+    https://datatracker.ietf.org/doc/html/rfc2132#section-2. Decoding stops at the end
+    option (255) and at an option that is longer than the rest of the packet.
+    """
+    options = {}
+    pos = 240  # 236 bytes of fixed BOOTP fields plus the magic cookie
+    if packet[236:pos] != b'\x63\x82\x53\x63':
+        return options
+    while pos < len(packet) and packet[pos] != 255:
+        if packet[pos] == 0:  # pad option, has no length
+            pos += 1
+            continue
+        value_pos = pos + 2
+        if value_pos > len(packet) or value_pos + packet[pos + 1] > len(packet):
+            break
+        options[packet[pos]] = packet[value_pos : value_pos + packet[pos + 1]]
+        pos = value_pos + packet[pos + 1]
+    return options
 
-    # https://datatracker.ietf.org/doc/html/rfc2132#section-5.3
-    pos = packet.find(b'\x1c\x04', mc_pos) + 2  # option 28, len 4
-    bc_addr = '.'.join(str(byte) for byte in packet[pos : pos + 4])
 
-    return subnet_mask, bc_addr
+def get_ip_option(options, code):
+    """Return the IPv4 address a DHCP option holds, or `n/a` if the server did not send one."""
+    value = options.get(code, b'')
+    if len(value) != 4:
+        return 'n/a'
+    return str(ipaddress.IPv4Address(value))
 
 
 def main():
@@ -378,9 +393,14 @@ def main():
             if dhcp_offer[4:8] == xid:
                 # extract addresses
                 yiaddr = '.'.join(str(byte) for byte in dhcp_offer[16:20])
-                siaddr = '.'.join(str(byte) for byte in dhcp_offer[20:24])
                 # and some options
-                subnet_mask, bc_addr = decode_dhcp_options(dhcp_offer)
+                options = decode_dhcp_options(dhcp_offer)
+                # https://datatracker.ietf.org/doc/html/rfc2132#section-3.3
+                subnet_mask = get_ip_option(options, 1)
+                # https://datatracker.ietf.org/doc/html/rfc2132#section-5.3
+                bc_addr = get_ip_option(options, 28)
+                # https://datatracker.ietf.org/doc/html/rfc2132#section-9.7
+                server_id = get_ip_option(options, 54)
                 break  # jump out of the loop, otherwise we'll get a "timed out" message
         dhcps.close()
     except socket.timeout:
@@ -402,7 +422,7 @@ def main():
     msg = (
         f'DHCPOFFER: IP={yiaddr}/{subnet_mask}'
         f'{lib.base.state2str(state, prefix=" ")}'
-        f' Server ID={siaddr}'
+        f' Server ID={server_id}'
         f' Broadcast Addr={bc_addr}\n'
     )
     msg += (

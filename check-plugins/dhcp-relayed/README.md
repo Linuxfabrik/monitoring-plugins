@@ -20,7 +20,7 @@ Tests if a DHCP server can offer IPv4 addresses by emulating a DHCP client. Send
 * If `--hostname` is specified, sends to that address; otherwise sends as broadcast
 * Supports DHCP option 1 (Subnet Mask) and option 118 (Subnet Selection, RFC 3011) for targeting specific subnets
 * Waits for a DHCPOFFER response matching the transaction ID
-* Extracts the offered IP address, server ID, subnet mask, and broadcast address from the response
+* Extracts the offered IP address, server ID (option 54), subnet mask (option 1), and broadcast address (option 28) from the response; an option the server does not send is shown as `n/a`
 
 
 ## Fact Sheet
