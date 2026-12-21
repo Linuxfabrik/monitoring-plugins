@@ -100,6 +100,7 @@ Monitoring Plugins:
 
 Icinga Director:
 
+* All dump Service Sets (Bitwarden Server, GitLab, InfluxDB Dump, ...) also alert when the last successful dump is too old, which needs the current dump services of LFOps.
 * Apache Tomcat Service Set: Checks every Tomcat unit (`tomcat*.service`), so instances such as `tomcat@author` and Debian's `tomcat9` no longer alert as a missing `tomcat.service`.
 * Collabora Online Service Set: Also runs collabora-stats, which needs the admin console password in `/var/spool/icinga2/.collabora`.
 * deb-updates, rpm-updates: Check for updates every 8 hours instead of once a day, and alert on a pending security update only after 30 hours.
@@ -140,6 +141,7 @@ Monitoring Plugins:
 
 Icinga Director:
 
+* MongoDB Service Set: No longer checks the age of `/backup/mongodb-dump/mongodb-dump.tar.gz`, which the monitoring user cannot read; the MongoDB Dump Service Set checks the dump age instead.
 * system-update Service Set: No longer checks `notify-and-schedule`, which LFOps disables by default.
 
 
