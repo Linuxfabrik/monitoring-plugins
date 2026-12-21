@@ -44,6 +44,13 @@ from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 # * backup05.example.com/etc: 300h. The increment from 9h ago continues a full backup
 #   that is gone, so nothing can be restored from it.
 # * website-assets: no backup
+#
+# container-aborted-full holds one backup, backup01.example.com/data/user01, as a host
+# left it whose full backup died after the last volume: a complete chain that ended 61
+# days before CAPTURED, then a full backup with its volumes and its signatures, but
+# without a manifest. duplicity up to 3.2.0 fails on every later run in that state, so
+# nothing newer follows. The three volumes from January are what an even older aborted
+# full backup left behind, older than the complete chain.
 CAPTURED = '20261220T100000Z'
 PATTERN = '%Y%m%dT%H%M%SZ'
 RE_TIMESTAMP = re.compile(r'[0-9]{8}T[0-9]{6}Z')
@@ -73,9 +80,25 @@ def _shift_fixtures():
 
 _shift_fixtures()
 
+ABORTED = f'{SHIFTED}/container-aborted-full,,0'
 MIXED = f'{SHIFTED}/account-mixed,,0'
 
 TESTS = [
+    {
+        'id': 'crit-full-backup-aborted-before-its-manifest',
+        'test': ABORTED,
+        'params': '',
+        'assert-retc': STATE_CRIT,
+        'assert-in': [
+            '1 of 1 backup is too old or incomplete [CRITICAL] (thresholds 36h/84h).',
+            "'backups'=1;;;0",
+            "'backups_not_ok'=1;;;0",
+        ],
+        'assert-regex': (
+            r'backup01\.example\.com/data/user01 ! [0-9: -]+ ! 2M 1D +! inc #3 ! .*'
+            r'! [0-9: -]+, no manifest, 4 volumes +! \[CRITICAL\]'
+        ),
+    },
     {
         'id': 'crit-account-with-interrupted-and-orphaned-backups',
         'test': MIXED,
