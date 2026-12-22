@@ -29,7 +29,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122201'
+__version__ = '2026122202'
 
 DESCRIPTION = """Checks that every mounted NFS filesystem still answers, by asking each one for its
 filesystem statistics and giving it a deadline.
@@ -359,6 +359,11 @@ def get_status(result, args):
     """
     if result['outcome'] == 'ok':
         return STATE_OK, 'responds'
+    if result['outcome'] == 'denied':
+        # The server answered, so the mount is neither hung nor stale. Whether the
+        # user this check runs as may enter the export says nothing about the
+        # application, which the server knows under another user.
+        return STATE_OK, 'responds, denies access to the monitoring user'
     if result['outcome'] == 'hung':
         return (
             lib.base.str2state(args.HUNG_SEVERITY),
@@ -392,8 +397,8 @@ def load_test_fixture(raw_json):
           }
         }
 
-    `outcome` is one of `ok`, `hung` and `error`; `errno` carries the error number for
-    `error` and is ignored otherwise. A mount point the `probes` object does not mention
+    `outcome` is one of `ok`, `denied`, `hung` and `error`; `errno` carries the error
+    number for `error` and is ignored otherwise. A mount point the `probes` object does not mention
     answered right away, which keeps a fixture of healthy mounts short.
 
     Two optional keys stand in for the RPC counters: `mountstats`, the raw text of
@@ -429,7 +434,15 @@ def load_test_fixture(raw_json):
 
 def probe(mount_point):
     """Ask one mount point for its filesystem statistics and return `errno` and how long
-    the answer took, as a dict.
+    the answer took, as a dict, plus `denied` if it was the server that refused.
+
+    "Permission denied" has two sources. A directory above the mount point that this
+    user may not pass is a local refusal, and the server was never asked. With the way
+    to the mount point open, the refusal is the answer of the server to the request the
+    NFS client sends for every statfs call (`nfs_statfs()` in fs/nfs/super.c of Linux
+    6.12, which caches nothing), so the server is reachable and the mount works. A
+    server that grants access per user (seen with a Synology NAS and `sec=sys`) answers
+    like that to anybody it does not know.
 
     Reports instead of raising, and measures itself. It runs in a process of its own, and
     what crosses that boundary is text: an exception would arrive as its message, and the
@@ -445,12 +458,17 @@ def probe(mount_point):
         number = e.errno or PROBE_UNEXPECTED
     except Exception:
         number = PROBE_UNEXPECTED
-    return {'errno': number, 'seconds': time.time() - started}
+    seconds = time.time() - started
+    denied = number == errno.EACCES and os.access(
+        os.path.dirname(mount_point.rstrip('/')) or '/', os.X_OK
+    )
+    return {'denied': denied, 'errno': number, 'seconds': seconds}
 
 
 def probe_all(mount_points, timeout):
     """Ask every mount point and return what came back, as a dict keyed by mount point,
-    each value a dict of `outcome` (`ok`, `hung` or `error`), `errno` and `seconds`.
+    each value a dict of `outcome` (`ok`, `denied`, `hung` or `error`), `errno` and
+    `seconds`.
 
     Asking an NFS mount whose server does not answer puts the caller to sleep in the RPC
     layer in a state no timeout inside this process can cut short, which is what
@@ -471,9 +489,15 @@ def probe_all(mount_points, timeout):
     results = {}
     for mount_point, (success, answer) in answers.items():
         if success:
+            if answer['errno'] == 0:
+                outcome = 'ok'
+            elif answer['denied']:
+                outcome = 'denied'
+            else:
+                outcome = 'error'
             results[mount_point] = {
                 'errno': answer['errno'],
-                'outcome': 'ok' if answer['errno'] == 0 else 'error',
+                'outcome': outcome,
                 'seconds': answer['seconds'],
             }
         elif answer == lib.task.TIMEOUT:
@@ -608,7 +632,7 @@ def main():
         # window. A mount that does not answer already says more than that. The window,
         # rather than the last run alone, keeps the state up through the retries until
         # it is a hard one: the retry would otherwise see nothing new and recover.
-        if retrans and result['outcome'] == 'ok':
+        if retrans and result['outcome'] in ('denied', 'ok'):
             local_state = lib.base.str2state(args.RETRANS_SEVERITY)
             status = f'{retrans} {lib.txt.pluralize("request", retrans)} sent again'
             if local_state != STATE_OK:

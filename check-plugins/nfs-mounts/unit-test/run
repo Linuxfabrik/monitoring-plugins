@@ -204,6 +204,29 @@ TESTS = [
         'assert-in': ['input/output error', "'nfs_mounts_failed'=1;0;;0"],
     },
     {
+        # A server that grants access per user refuses the user this check runs as.
+        # It answered, so the mounts work; the table says what was seen.
+        'id': 'ok-a-server-that-denies-the-monitoring-user',
+        'test': 'stdout/server-denies-the-monitoring-user,,0',
+        'params': '',
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            'Everything is ok. 2 NFS mounts respond',
+            'responds, denies access to the monitoring user',
+            "'nfs_mounts_failed'=0;0;;0",
+        ],
+        'assert-not-in': ['not usable'],
+    },
+    {
+        # A directory above the mount point that the check may not pass: the server
+        # was never asked, so nothing is known about the mount.
+        'id': 'warn-a-mount-point-the-check-cannot-get-to',
+        'test': 'stdout/mount-point-out-of-reach,,0',
+        'params': '',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['permission denied', "'nfs_mounts_failed'=1;0;;0"],
+    },
+    {
         'id': 'crit-a-soft-mount-that-gave-up-can-be-graded-up',
         'test': 'stdout/soft-mount-io-error,,0',
         'params': '--error-severity=crit',
