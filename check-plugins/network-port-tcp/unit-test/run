@@ -17,6 +17,7 @@ import threading
 import unittest
 
 import lib.base
+import lib.lftest
 import lib.shell
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
@@ -219,11 +220,20 @@ class TestCheck(unittest.TestCase):
         self.assertIn('--slow-after has to be 0 or more.', stdout)
         self.assertEqual(retc, STATE_UNKNOWN)
 
-    def test_unknown_port_out_of_range(self):
-        for port in ('0', '65536', '-1'):
-            stdout, _, retc = self.run_check(f'--port={port}')
-            self.assertIn('--port has to be between 1 and 65535.', stdout)
-            self.assertEqual(retc, STATE_UNKNOWN)
+
+def _check_port_out_of_range(test, port):
+    stdout, _, retc = test.run_check(f'--port={port}')
+    test.assertIn('--port has to be between 1 and 65535.', stdout)
+    test.assertEqual(retc, STATE_UNKNOWN)
+
+
+# one test per value, so a failure names the port it failed on
+lib.lftest.attach_each(
+    TestCheck,
+    ('0', '65536', '-1'),
+    _check_port_out_of_range,
+    id_func=lambda port: f'unknown_port_out_of_range_{port.replace("-", "minus_")}',
+)
 
 
 if __name__ == '__main__':
