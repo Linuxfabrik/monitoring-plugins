@@ -11,6 +11,7 @@
 """See the check's README for more details."""
 
 import argparse
+import datetime
 import json
 import sys
 
@@ -23,7 +24,7 @@ import lib.url
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026082501'
+__version__ = '2026122201'
 
 DESCRIPTION = """Monitors a Statuspal status page, including overall status, service states, active
 incidents, and scheduled maintenances. Alerts on degraded services, ongoing incidents,
@@ -150,6 +151,34 @@ def flatten_services(services, parent_name=''):
     return result
 
 
+def page_time(timestr, page_tz):
+    """Return an API timestamp in the time zone of the status page.
+
+    The API dates in UTC and without a zone suffix, while the status page itself
+    shows every time in the zone its owner configured (`time_zone`). Verified
+    against statuspal.eu on 2026-12-22: a maintenance the API starts at
+    `2026-12-14T23:00:00` is on the page at `2026-12-15 00:00 CET`.
+
+    Parameters
+    ----------
+    timestr : str
+        A timestamp as the API returns it, for example `2026-12-14T23:00:00`.
+    page_tz : datetime.tzinfo
+        The time zone of the status page.
+
+    Returns
+    -------
+    str
+        The same moment in the zone of the page, as `YYYY-MM-DD hh:mm:ss`.
+    """
+    moment = lib.time.timestr2datetime(
+        timestr,
+        pattern='iso8601',
+        tzinfo=datetime.timezone.utc,
+    )
+    return moment.astimezone(page_tz).strftime('%Y-%m-%d %H:%M:%S')
+
+
 def statuspalstate2state(sps):
     """Convert Statuspal's incident level to the Nagios world."""
     if sps is None:
@@ -202,6 +231,9 @@ def main():
     perfdata = ''
     table_data = []
     cnt_warn, cnt_crit = 0, 0
+    # A zone this host does not know falls back to UTC, and the message names the
+    # zone that was really used.
+    page_tz = lib.time.get_timezone(result['status_page'].get('time_zone'))
 
     # analyze data and build the message
 
@@ -222,7 +254,7 @@ def main():
     msg += (
         f'{result["status_page"]["name"]} '
         f'({result["status_page"]["url"]}, '
-        f'TZ {result["status_page"]["time_zone"]})'
+        f'TZ {getattr(page_tz, "key", "UTC")})'
     )
 
     # incidents - get newest incident message only and print it on top
@@ -230,10 +262,9 @@ def main():
         msg += f': {result["incidents"][0]["title"].strip()}'
         if result['incidents'][0]['updates']:
             description = result['incidents'][0]['updates'][0]['description'].strip()
-            updated_at = (
-                result['incidents'][0]['updates'][0]['updated_at']
-                .replace('T', ' ')
-                .strip()
+            updated_at = page_time(
+                result['incidents'][0]['updates'][0]['updated_at'],
+                page_tz,
             )
             msg += f' / {description} ({updated_at})'
         msg += (
@@ -270,10 +301,10 @@ def main():
             {
                 'type': maint['type'],
                 'title': maint['title'],
-                'starts_at': f'{lib.time.timestr2datetime(maint["starts_at"], pattern="%Y-%m-%dT%H:%M:%S")}',
+                'starts_at': page_time(maint['starts_at'], page_tz),
                 # in case of an ongoing maint, ends_at is "None"
                 'ends_at': (
-                    f'{lib.time.timestr2datetime(maint["ends_at"], pattern="%Y-%m-%dT%H:%M:%S")}'
+                    page_time(maint['ends_at'], page_tz)
                     if maint.get('ends_at') is not None
                     else 'in progress'
                 ),
@@ -287,7 +318,12 @@ def main():
             header=['Maintenance', 'Type', 'Start', 'End'],
         )
         # get newest maintenance task
-        if table_data[0]['starts_at'] <= lib.time.now(as_type='iso'):
+        started = lib.time.timestr2epoch(
+            result['maintenances'][0]['starts_at'],
+            pattern='iso8601',
+            tzinfo=datetime.timezone.utc,
+        )
+        if started <= lib.time.now():
             msg = (
                 f'Ongoing maintenance since '
                 f'{table_data[0]["starts_at"]}: '
@@ -302,10 +338,10 @@ def main():
             {
                 'type': maint['type'],
                 'title': maint['title'],
-                'starts_at': f'{lib.time.timestr2datetime(maint["starts_at"], pattern="%Y-%m-%dT%H:%M:%S")}',
+                'starts_at': page_time(maint['starts_at'], page_tz),
                 # in case of an ongoing maint, ends_at is "None"
                 'ends_at': (
-                    f'{lib.time.timestr2datetime(maint["ends_at"], pattern="%Y-%m-%dT%H:%M:%S")}'
+                    page_time(maint['ends_at'], page_tz)
                     if maint.get('ends_at') is not None
                     else 'open end'
                 ),

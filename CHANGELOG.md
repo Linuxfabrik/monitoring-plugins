@@ -182,6 +182,7 @@ Monitoring Plugins:
 * rpm-updates: Lists packages with a dot in their name, such as `python3.13`, under their own name and version.
 * scanrootkit: No longer reports WP-CLI (`/usr/bin/wp`) as RH-Sharpe's rootkit.
 * sshd-logfile: Reads the sshd journal on Debian and Ubuntu, so a host without recent logins no longer ends in UNKNOWN ([#1742](https://github.com/Linuxfabrik/monitoring-plugins/issues/1742)).
+* statuspal: Times are in the time zone of the status page instead of UTC, and a maintenance that just started is reported as ongoing.
 * swap-usage: Top processes no longer count swap shared by forked workers repeatedly with sudo; without, a note says so.
 * wildfly-version: The graph no longer has gaps while the installation is up to date ([#1779](https://github.com/Linuxfabrik/monitoring-plugins/issues/1779)).
 
