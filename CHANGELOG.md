@@ -136,6 +136,7 @@ Build, CI/CD:
 
 Monitoring Plugins:
 
+* metabase-stats: Removed. It relied on an API endpoint that current Metabase no longer offers.
 * mysql-memory: No longer counts the Galera GCache, including its perfdata.
 * mysql-system: No longer checks `sunrpc.tcp_slot_table_entries`, including its perfdata and Grafana panel.
 * redis-status: No longer supports Redis older than 5.0.3, whose `redis-cli` cannot log in with `--password` anymore.
