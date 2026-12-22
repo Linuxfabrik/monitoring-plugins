@@ -45,7 +45,7 @@ except ImportError:
 
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122201 / v8.1.0'
+__version__ = '2026122202 / v8.1.0'
 
 DESCRIPTION = """Collects and displays key system information: OS and kernel version, CPU
 configuration (physical, logical, and usable cores plus frequency), RAM, disk count,
@@ -475,8 +475,14 @@ def get_lftags(distro):
             'expr': [is_enabled('solr.service')],
         },
         {
+            # Not by package: the tag stands for a Tomcat that runs as a unit of its
+            # own, which is what its Service Set checks. The package alone is also
+            # the servlet engine of Dogtag PKI on a FreeIPA server, run there by
+            # `pki-tomcatd@pki-tomcat.service` with every `tomcat*.service` disabled.
+            # Verified against tomcat 9.0 from the `ipa-server` dependencies on
+            # Rocky 8.
             'sw': 'Apache Tomcat',
-            'package': ['tomcat', 'tomcat7', 'tomcat8', 'tomcat9', 'tomcat10'],
+            'package': [],
             'expr': [
                 is_enabled('tomcat.service'),
                 is_enabled('tomcat7.service'),
@@ -735,18 +741,21 @@ def get_lftags(distro):
             'expr': [libvirtd_enabled, virtqemud_enabled],
         },
         {
-            # A Laravel application is its `artisan`, in the document root itself, in
-            # a directory of its own or, deployed with releases, behind `current`.
+            # A Laravel application is its `artisan` next to a `storage/logs`, in a
+            # directory of its own or, deployed with releases, behind `current`.
+            # An `artisan` alone is not enough: an application that only borrows the
+            # skeleton has no log for the Laravel Service Set to read.
             'sw': 'Laravel',
             'package': [],
             'expr': [
-                glob.glob(pattern)
+                os.path.isdir(os.path.join(os.path.dirname(artisan), 'storage', 'logs'))
                 for pattern in (
                     '/var/www/*/artisan',
                     '/var/www/*/current/artisan',
                     '/var/www/html/*/artisan',
                     '/var/www/html/*/current/artisan',
                 )
+                for artisan in glob.glob(pattern)
             ],
         },
         {
