@@ -26,7 +26,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026121801'
+__version__ = '2026122201'
 
 DESCRIPTION = """Reports what a libvirt host's virtual machines send and receive over each of their
 network interfaces, together with the frames those interfaces lost. Warns when an
@@ -514,9 +514,7 @@ def main():
 
     # analyze data
     for name in sorted(interfaces):
-        if compiled_match and not any(item.search(name) for item in compiled_match):
-            continue
-        if any(item.search(name) for item in compiled_ignore):
+        if not lib.txt.is_wanted(name, compiled_match, compiled_ignore):
             continue
 
         # Not measured often enough yet: the first runs after an install, after the

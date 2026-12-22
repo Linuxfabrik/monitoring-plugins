@@ -24,7 +24,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026121801'
+__version__ = '2026122201'
 
 DESCRIPTION = """Reports how full the quotas of an OpenStack project are, for compute, block
 storage and network alike. Alerts when the share of a quota that is in use reaches the
@@ -444,9 +444,7 @@ def main():
     # analyze data
     for quota in quotas:
         name = quota['name']
-        if compiled_match and not any(item.search(name) for item in compiled_match):
-            continue
-        if any(item.search(name) for item in compiled_ignore):
+        if not lib.txt.is_wanted(name, compiled_match, compiled_ignore):
             continue
 
         checked += 1

@@ -22,7 +22,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026121901'
+__version__ = '2026122201'
 
 DESCRIPTION = """Checks for unacknowledged alerts in LibreNMS and reports the open alerts per
 device. Only considers devices that do not have alerting disabled in their LibreNMS
@@ -161,26 +161,6 @@ def parse_args():
     return args
 
 
-def select_devices(rows, compiled_match, compiled_ignore):
-    """Return the rows whose device passes `--match` and `--ignore`.
-
-    Both are tried against the hostname and the sysName of a device, because the
-    hostname LibreNMS stores is often just the IP address the device was added with,
-    while the sysName is what an admin recognises it by.
-    """
-    selected = []
-    for row in rows:
-        names = [row['hostname'] or '', row['sysName'] or '']
-        if compiled_match and not any(
-            regex.search(name) for regex in compiled_match for name in names
-        ):
-            continue
-        if any(regex.search(name) for regex in compiled_ignore for name in names):
-            continue
-        selected.append(row)
-    return selected
-
-
 def main():
     """The main function. This is where the magic happens."""
 
@@ -265,7 +245,16 @@ def main():
 
     # analyze data
     found = sorted({device['sysName'] or device['hostname'] for device in devices})
-    devices = select_devices(devices, compiled_match, compiled_ignore)
+    # --match and --ignore are tried against the hostname and the sysName of a device:
+    # the hostname LibreNMS stores is often just the IP address the device was added
+    # with, while the sysName is what an admin recognises it by.
+    devices = [
+        device
+        for device in devices
+        if lib.txt.is_wanted(
+            (device['hostname'], device['sysName']), compiled_match, compiled_ignore
+        )
+    ]
     # every device was filtered out, so there is nothing to report on
     if found and not devices:
         lib.base.oao(

@@ -29,7 +29,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026121901'
+__version__ = '2026122201'
 
 DESCRIPTION = """Scans the PHP-FPM error log for the events an administrator has to act
 on: rejected configurations, worker crashes, workers killed by the kernel's OOM killer,
@@ -1404,11 +1404,9 @@ def main():
     in_php_message = False
     for log_line in result['lines']:
         haystack = log_line.lower()
-        if any(item.search(haystack) for item in compiled_ignore):
-            continue
         # `--match` (include) is applied first, then `--ignore` (exclude), so a
         # line hit by `--ignore` is dropped even if it also matches `--match`.
-        if compiled_match and not any(item.search(haystack) for item in compiled_match):
+        if not lib.txt.is_wanted(haystack, compiled_match, compiled_ignore):
             continue
         considered_cnt += 1
         # Drop a line an operator has already taken on. The whole log line is

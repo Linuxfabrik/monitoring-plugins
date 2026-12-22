@@ -21,7 +21,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026083001'
+__version__ = '2026122201'
 
 DESCRIPTION = """Checks storage engine health in MySQL/MariaDB. Lists per-engine table counts and sizes,
 flags InnoDB-enabled-but-no-InnoDB-tables, hunts fragmented tables, and warns when an
@@ -370,16 +370,12 @@ def keep_table(schema, table, filters):
     against the bare schema resp. table name, which is what they did while
     MySQL evaluated them via `NOT REGEXP`.
     """
-    if any(item.search(schema) for item in filters['--ignore-schemas']):
+    if not lib.txt.is_wanted(schema, ignore=filters['--ignore-schemas']):
         return False
-    if any(item.search(table) for item in filters['--ignore-tables']):
+    if not lib.txt.is_wanted(table, ignore=filters['--ignore-tables']):
         return False
     identifier = f'{schema}.{table}'
-    if filters['--match'] and not any(
-        item.search(identifier) for item in filters['--match']
-    ):
-        return False
-    return not any(item.search(identifier) for item in filters['--ignore'])
+    return lib.txt.is_wanted(identifier, filters['--match'], filters['--ignore'])
 
 
 def filter_tables(rows, filters):

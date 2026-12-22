@@ -23,7 +23,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102402'
+__version__ = '2026122201'
 
 DESCRIPTION = """Checks the kernel ring buffer (dmesg) for messages at severity levels emerg, alert,
 crit, and err. Known false positives and hardware-specific noise are filtered out by default; the
@@ -439,8 +439,7 @@ def main():
     errors = [
         line
         for line in all_lines
-        if (not match_patterns or any(p.search(line) for p in match_patterns))
-        and not any(p.search(line) for p in ignore_patterns)
+        if lib.txt.is_wanted(line, match_patterns, ignore_patterns)
     ]
     # drop the messages that were acknowledged on an earlier run
     suppressed_cnt = 0

@@ -30,7 +30,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026120701'
+__version__ = '2026122201'
 
 DESCRIPTION = """Scans the Apache HTTP Server error log for the events an administrator
 has to act on: children that died on a signal or had to be killed at a stop, a server that
@@ -1879,11 +1879,9 @@ def main():
     last_repeated = None  # moment of the last repeated-event line counted
     for log_line in result['lines']:
         haystack = log_line.lower()
-        if any(item.search(haystack) for item in compiled_ignore):
-            continue
         # `--match` (include) is applied first, then `--ignore` (exclude), so a
         # line hit by `--ignore` is dropped even if it also matches `--match`.
-        if compiled_match and not any(item.search(haystack) for item in compiled_match):
+        if not lib.txt.is_wanted(haystack, compiled_match, compiled_ignore):
             continue
         considered_cnt += 1
         # Drop a line an operator has already taken on. The whole log line is

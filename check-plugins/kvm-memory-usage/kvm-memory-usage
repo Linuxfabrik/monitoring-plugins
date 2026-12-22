@@ -24,7 +24,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026121801'
+__version__ = '2026122201'
 
 DESCRIPTION = """Reports how much memory each virtual machine of a libvirt host has been given, how
 much of it the guest operating system actually needs, and how much of the host's memory
@@ -308,9 +308,7 @@ def main():
 
     # analyze data
     for name in sorted(domstats):
-        if compiled_match and not any(item.search(name) for item in compiled_match):
-            continue
-        if any(item.search(name) for item in compiled_ignore):
+        if not lib.txt.is_wanted(name, compiled_match, compiled_ignore):
             continue
 
         stats = domstats[name]

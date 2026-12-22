@@ -20,7 +20,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026121801'
+__version__ = '2026122201'
 
 DESCRIPTION = """Checks that every filesystem listed in /etc/fstab is really mounted.
 A filesystem that never came up is invisible to disk usage, inode and read-only checks,
@@ -237,9 +237,7 @@ def main():
         # Filter mount points. --match (include) is applied first, then --ignore
         # (exclude), so a mount point hit by --ignore is dropped even if it also
         # matches --match. Both use case-sensitive Python regex.
-        if compiled_match and not any(p.search(mount_point) for p in compiled_match):
-            continue
-        if any(p.search(mount_point) for p in compiled_ignore):
+        if not lib.txt.is_wanted(mount_point, compiled_match, compiled_ignore):
             continue
 
         local_state = STATE_OK

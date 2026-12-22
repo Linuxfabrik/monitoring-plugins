@@ -26,7 +26,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026111601'
+__version__ = '2026122201'
 
 DESCRIPTION = """Scans a logfile for matching patterns or regular expressions and alerts based on the
 number of matches found. Only the lines added since the previous run are scanned, and the
@@ -737,12 +737,12 @@ def main():
         line = lines[index]
         # `--match` (include) is applied first, then `--ignore` (exclude), so a
         # line hit by `--ignore` is dropped even if it also matches `--match`.
-        if compiled_match and not any(item.search(line) for item in compiled_match):
+        if not lib.txt.is_wanted(line, compiled_match):
             continue
         matched_any = True
         is_ignored = any(
             ignore_pattern in line for ignore_pattern in args.IGNORE_PATTERN
-        ) or any(item.search(line) for item in compiled_ignore)
+        ) or not lib.txt.is_wanted(line, ignore=compiled_ignore)
 
         # due to lazy evaluation, the regex will only be executed
         # if the pattern does not match

@@ -20,7 +20,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026110501'
+__version__ = '2026122201'
 
 DESCRIPTION = """Reports the two index-housekeeping findings that MySQLTuner
 flags inside its `mysql_pfs()` block: unused indexes (never read since the last server
@@ -330,11 +330,7 @@ def keep_index(schema, table, index, filters):
     admin scoping a cleanup actually needs.
     """
     identifier = f'{schema}.{table}.{index}'
-    if filters['--match'] and not any(
-        item.search(identifier) for item in filters['--match']
-    ):
-        return False
-    return not any(item.search(identifier) for item in filters['--ignore'])
+    return lib.txt.is_wanted(identifier, filters['--match'], filters['--ignore'])
 
 
 def filter_index_rows(rows, index_key, filters):

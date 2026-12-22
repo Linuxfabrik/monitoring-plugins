@@ -30,7 +30,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026120101'
+__version__ = '2026122201'
 
 DESCRIPTION = """Scans the log of the blocky DNS proxy and ad-blocker for the events an
 administrator has to act on: a start that failed, deprecated configuration options, list
@@ -829,9 +829,7 @@ def main():
     earlier_failures = []
     for index, log_line in enumerate(lines):
         haystack = log_line.lower()
-        if any(item.search(haystack) for item in compiled_ignore):
-            continue
-        if compiled_match and not any(item.search(haystack) for item in compiled_match):
+        if not lib.txt.is_wanted(haystack, compiled_match, compiled_ignore):
             continue
         considered_cnt += 1
         if acked_fingerprints and lib.logmatch.key(log_line) in acked_fingerprints:

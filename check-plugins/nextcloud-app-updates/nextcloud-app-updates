@@ -26,7 +26,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102401'
+__version__ = '2026122201'
 
 DESCRIPTION = """Checks a Nextcloud installation for available app updates from the configured
 app store and alerts when an app update has been available for longer than the warning
@@ -205,20 +205,6 @@ def load_app_list_fixture(test_args):
     return lib.lftest.test_json(test_args, f'{test_args[0]}-applist')
 
 
-def keep(app_id, match_patterns, ignore_patterns):
-    """Return True if `app_id` passes the --match / --ignore filter pair.
-
-    Include first, then exclude: an app id passes if it matches any
-    `match_patterns` entry (or if `match_patterns` is empty) AND does not match
-    any `ignore_patterns` entry.
-    """
-    if ignore_patterns and any(p.search(app_id) for p in ignore_patterns):
-        return False
-    if not match_patterns:
-        return True
-    return any(p.search(app_id) for p in match_patterns)
-
-
 def first_seen_age(app_id, version, now):
     """Return the age in seconds since `version` of `app_id` was first seen as
     an available update. Persists the first-seen timestamp in the shared cache
@@ -295,7 +281,7 @@ def main():
     all_apps = {
         app_id: version
         for app_id, version in parse_app_list(app_list).items()
-        if keep(app_id, match_patterns, ignore_patterns)
+        if lib.txt.is_wanted(app_id, match_patterns, ignore_patterns)
     }
     # keep only updates for enabled apps that pass the filter
     updates = {

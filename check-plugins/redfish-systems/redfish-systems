@@ -22,7 +22,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026120302'
+__version__ = '2026122201'
 
 DESCRIPTION = """Checks the overall system health reported by a Redfish-compatible server via the
 Redfish API. Reports every system member with its identification (manufacturer, model,
@@ -320,7 +320,7 @@ def main():
                     lib.redfish.SEVERITY_TO_STATE.get(
                         condition['Severity'].lower(), STATE_OK
                     ),
-                    any(p.search(condition['Message']) for p in ignore_patterns),
+                    not lib.txt.is_wanted(condition['Message'], ignore=ignore_patterns),
                 )
             )
         for subsystem in systems['Subsystem_Health']:
@@ -335,7 +335,7 @@ def main():
                 (
                     f'{subsystem["Name"]}: {subsystem["Value"]}',
                     subsystem_state,
-                    any(p.search(subsystem['Name']) for p in ignore_patterns),
+                    not lib.txt.is_wanted(subsystem['Name'], ignore=ignore_patterns),
                 )
             )
         # The reasons decide, the ignored ones left out, but never above the health

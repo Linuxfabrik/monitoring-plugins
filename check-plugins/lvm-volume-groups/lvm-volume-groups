@@ -23,7 +23,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026121801'
+__version__ = '2026122201'
 
 DESCRIPTION = """Reports the LVM volume groups on this host, how many physical volumes
 each of them is built from, and how many of those it can no longer find. A volume group
@@ -262,9 +262,7 @@ def main():
     # analyze data
     for vg in sorted(groups, key=lambda item: item.get('vg_name') or ''):
         name = vg.get('vg_name') or '?'
-        if compiled_match and not any(item.search(name) for item in compiled_match):
-            continue
-        if any(item.search(name) for item in compiled_ignore):
+        if not lib.txt.is_wanted(name, compiled_match, compiled_ignore):
             continue
 
         report = analyze(vg, args)

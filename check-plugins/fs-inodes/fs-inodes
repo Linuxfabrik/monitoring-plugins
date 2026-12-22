@@ -23,7 +23,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102402'
+__version__ = '2026122201'
 
 DESCRIPTION = """Checks the percentage of used inodes on local filesystems. Fetches a list of local
 devices that are in use and have a filesystem. Filesystems that do not report inode usage
@@ -214,9 +214,7 @@ def main():
         # Filter mount points. --match (include) is applied first, then
         # --ignore (exclude), so a mount point hit by --ignore is dropped even
         # if it also matches --match. Both use case-sensitive Python regex.
-        if compiled_match and not any(item.search(mount) for item in compiled_match):
-            continue
-        if any(item.search(mount) for item in compiled_ignore):
+        if not lib.txt.is_wanted(mount, compiled_match, compiled_ignore):
             continue
 
         # Read inode usage. An unreadable mount point (for example a Kubernetes

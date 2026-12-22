@@ -25,7 +25,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122202'
+__version__ = '2026122203'
 
 DESCRIPTION = """Lists the OpenStack Cinder block storage volumes of a project and reports the
 status of every one of them. Alerts when a volume sits in a status that needs attention, for
@@ -458,9 +458,7 @@ def is_filtered_out(volume, filters):
     """
     for field, (match, ignore) in filters.items():
         value = volume.get(FILTER_FIELDS[field][0]) or ''
-        if match and not any(item.search(value) for item in match):
-            return True
-        if any(item.search(value) for item in ignore):
+        if not lib.txt.is_wanted(value, match, ignore):
             return True
     return False
 
@@ -573,9 +571,7 @@ def main():
     for volume in volumes:
         # A volume needs no name, and an unnamed one is only ever addressed by its id.
         name = volume.get('name') or volume.get('id', '')
-        if compiled_match and not any(item.search(name) for item in compiled_match):
-            continue
-        if any(item.search(name) for item in compiled_ignore):
+        if not lib.txt.is_wanted(name, compiled_match, compiled_ignore):
             continue
         if is_filtered_out(volume, filters):
             continue

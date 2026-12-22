@@ -23,7 +23,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026121801'
+__version__ = '2026122201'
 
 DESCRIPTION = """Reports the health of the Linux software RAID arrays (md) on this host: how
 many member devices each array is running on, which of them the kernel has thrown out,
@@ -1393,11 +1393,7 @@ def main():
         identifiers = [name]
         if array.get('label', '-') != '-':
             identifiers.append(array['label'])
-        if compiled_match and not any(
-            item.search(text) for item in compiled_match for text in identifiers
-        ):
-            continue
-        if any(item.search(text) for item in compiled_ignore for text in identifiers):
+        if not lib.txt.is_wanted(identifiers, compiled_match, compiled_ignore):
             continue
 
         # A count pinned to this array wins over the one given for every array, and
@@ -1468,11 +1464,7 @@ def main():
             if item['uuid'] in running_uuids:
                 continue
             identifier = os.path.basename(item['devname'])
-            if compiled_match and not any(
-                regex.search(identifier) for regex in compiled_match
-            ):
-                continue
-            if any(regex.search(identifier) for regex in compiled_ignore):
+            if not lib.txt.is_wanted(identifier, compiled_match, compiled_ignore):
                 continue
             not_running.append(item['devname'] or f'UUID {item["uuid"]}')
         if not_running:

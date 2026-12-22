@@ -23,7 +23,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026121801'
+__version__ = '2026122201'
 
 DESCRIPTION = """Monitors the LVM thin pools on this host. A thin pool hands out more
 space than it has, so the volumes living in it keep working only for as long as the
@@ -368,9 +368,7 @@ def main():
     # analyze data
     for pool in sorted(pools, key=lambda item: item.get('lv_full_name') or ''):
         name = pool.get('lv_full_name') or pool.get('lv_name') or '?'
-        if compiled_match and not any(item.search(name) for item in compiled_match):
-            continue
-        if any(item.search(name) for item in compiled_ignore):
+        if not lib.txt.is_wanted(name, compiled_match, compiled_ignore):
             continue
 
         report = analyze(pool, volumes, args)

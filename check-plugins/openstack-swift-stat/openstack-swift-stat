@@ -25,7 +25,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122201'
+__version__ = '2026122202'
 
 DESCRIPTION = """Checks OpenStack Swift object storage account statistics, including total container
 count, object count, and bytes used. Alerts when the free space left in a container with a quota
@@ -260,17 +260,6 @@ def get_count_state(args, quota, used):
     return (state, free)
 
 
-def is_wanted(name, match, ignore):
-    """Return whether a container passes the filters.
-
-    `--match` includes and is applied first, `--ignore` excludes and wins, so a container hit
-    by `--ignore` is dropped even if it also matches `--match`.
-    """
-    if match and not any(item.search(name) for item in match):
-        return False
-    return not any(item.search(name) for item in ignore)
-
-
 def get_data(args, env, match, ignore):
     """Fetch the account, its container listing and the headers of every container.
 
@@ -317,7 +306,7 @@ def get_data(args, env, match, ignore):
     unreadable = []
     for entry in result['response_json'] or []:
         name = entry.get('name')
-        if not name or not is_wanted(name, match, ignore):
+        if not name or not lib.txt.is_wanted(name, match, ignore):
             continue
         if lib.time.now() >= deadline:
             truncated = True
@@ -350,7 +339,7 @@ def get_test_data(args, match, ignore):
     document = lib.lftest.test_json(args.TEST, f'{args.TEST[0]}-account')
     containers = {}
     for entry in document.get('listing', []):
-        if not is_wanted(entry['name'], match, ignore):
+        if not lib.txt.is_wanted(entry['name'], match, ignore):
             continue
         container = lib.lftest.test_json(
             args.TEST, f'{args.TEST[0]}-container-{entry["name"]}'

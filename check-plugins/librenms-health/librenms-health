@@ -24,7 +24,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122001'
+__version__ = '2026122201'
 
 DESCRIPTION = """Retrieves hardware sensor information (temperature, humidity, voltage, power, etc.)
 and wireless sensor information (clients, utilization, signal, etc.) for each device
@@ -314,26 +314,6 @@ def format_sensor_range(sensor):
     return f'{warn or "-"}/{crit or "-"}'
 
 
-def select_devices(rows, compiled_match, compiled_ignore):
-    """Return the rows whose device passes `--match` and `--ignore`.
-
-    Both are tried against the hostname and the sysName of a device, because the
-    hostname LibreNMS stores is often just the IP address the device was added with,
-    while the sysName is what an admin recognises it by.
-    """
-    selected = []
-    for row in rows:
-        names = [row['hostname'] or '', row['sysName'] or '']
-        if compiled_match and not any(
-            regex.search(name) for regex in compiled_match for name in names
-        ):
-            continue
-        if any(regex.search(name) for regex in compiled_ignore for name in names):
-            continue
-        selected.append(row)
-    return selected
-
-
 def main():
     """The main function. This is where the magic happens."""
 
@@ -482,7 +462,16 @@ def main():
     # analyze data
     found = sorted({sensor['sysName'] or sensor['hostname'] for sensor in sensors})
     found_count = len(sensors)
-    sensors = select_devices(sensors, compiled_match, compiled_ignore)
+    # --match and --ignore are tried against the hostname and the sysName of a device:
+    # the hostname LibreNMS stores is often just the IP address the device was added
+    # with, while the sysName is what an admin recognises it by.
+    sensors = [
+        sensor
+        for sensor in sensors
+        if lib.txt.is_wanted(
+            (sensor['hostname'], sensor['sysName']), compiled_match, compiled_ignore
+        )
+    ]
     # every sensor was filtered out, so there is nothing to report on
     if found and not sensors:
         lib.base.oao(

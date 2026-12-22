@@ -32,7 +32,7 @@ except ImportError:
     tomllib = None
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026121802'
+__version__ = '2026122201'
 
 DESCRIPTION = """Reports the packages that the RPM package manager holds back at a
 fixed version. A version lock set to work around a broken update and then forgotten
@@ -954,11 +954,7 @@ def main():
         # Filter by package name. --match (include) is applied first, then --ignore
         # (exclude), so a package hit by --ignore is dropped even if it also matches
         # --match. Both use case-sensitive Python regex.
-        if compiled_match and not any(
-            item.search(entry['package']) for item in compiled_match
-        ):
-            continue
-        if any(item.search(entry['package']) for item in compiled_ignore):
+        if not lib.txt.is_wanted(entry['package'], compiled_match, compiled_ignore):
             continue
         table_data.append(entry)
 

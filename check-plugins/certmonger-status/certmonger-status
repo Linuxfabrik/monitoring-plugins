@@ -25,7 +25,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026121801'
+__version__ = '2026122201'
 
 DESCRIPTION = """Checks the certificates that certmonger tracks and renews on this host, for
 example those issued by a FreeIPA CA. Alerts when a certificate is about to expire, when
@@ -344,11 +344,7 @@ def main():
     for request in requests:
         request_id = request['id']
         label = get_label(request)
-        if compiled_match and not any(
-            item.search(request_id) for item in compiled_match
-        ):
-            continue
-        if any(item.search(request_id) for item in compiled_ignore):
+        if not lib.txt.is_wanted(request_id, compiled_match, compiled_ignore):
             continue
 
         status = request.get('status', 'unknown')

@@ -23,7 +23,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026121801'
+__version__ = '2026122201'
 
 DESCRIPTION = """Reports the health of the LVM logical volumes on this host: a volume
 whose physical volume has gone missing, a mirrored or RAID volume running on fewer legs
@@ -378,9 +378,7 @@ def main():
     # analyze data
     for lv in sorted(candidates, key=lambda item: item.get('lv_full_name') or ''):
         name = lv.get('lv_full_name') or lv.get('lv_name') or '?'
-        if compiled_match and not any(item.search(name) for item in compiled_match):
-            continue
-        if any(item.search(name) for item in compiled_ignore):
+        if not lib.txt.is_wanted(name, compiled_match, compiled_ignore):
             continue
 
         report = analyze(lv, args)

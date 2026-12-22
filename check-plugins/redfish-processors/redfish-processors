@@ -22,7 +22,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026120301'
+__version__ = '2026122201'
 
 DESCRIPTION = """Checks the state of all processors (CPUs) in a Redfish-compatible server via the
 Redfish API. Alerts when any processor reports a degraded or failed state. System-level health
@@ -385,9 +385,7 @@ def main():
                 inventory.append(dict(cpu_data, system_ids=systems['Id']))
             # --match/--ignore: filter by item name
             item_name = cpu_data['Name'] or cpu_data.get('Id', '')
-            if ignore_patterns and any(p.search(item_name) for p in ignore_patterns):
-                continue
-            if match_patterns and not any(p.search(item_name) for p in match_patterns):
+            if not lib.txt.is_wanted(item_name, match_patterns, ignore_patterns):
                 continue
             # is the processor healthy at all?
             cpu_data_state = lib.redfish.get_state(cpu_data)

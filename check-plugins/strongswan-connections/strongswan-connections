@@ -33,7 +33,7 @@ except ImportError:
 
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102501'
+__version__ = '2026122201'
 
 DESCRIPTION = """Checks IPSec connection states on a strongSwan VPN gateway. Connects to the charon
 daemon via the VICI interface to retrieve IKE SA and CHILD SA states. Alerts on
@@ -211,19 +211,6 @@ def _primary_uniqueids(list_sas, keyset):
             if key not in primary or rank > primary[key]:
                 primary[key] = rank
     return {key: rank[1] for key, rank in primary.items()}
-
-
-def keep_connection(name, match_patterns, ignore_patterns):
-    """Return True if `name` should be kept by the --match / --ignore
-    filter pair, False if it should be dropped. Include first, then
-    exclude: a name passes if it matches any `match_patterns` entry
-    (or if `match_patterns` is empty) AND does not match any
-    `ignore_patterns` entry. Same semantics as the disk-usage plugin
-    and the lib.args canonical `--match` / `--ignore` convention.
-    """
-    if match_patterns and not any(p.search(name) for p in match_patterns):
-        return False
-    return not any(p.search(name) for p in ignore_patterns)
 
 
 def format_sas_data(sas):
@@ -554,12 +541,12 @@ def main():
     possible_connection_keys = [
         k
         for k in possible_connection_keys
-        if keep_connection(k, match_patterns, ignore_patterns)
+        if lib.txt.is_wanted(k, match_patterns, ignore_patterns)
     ]
     active_connection_keys = [
         k
         for k in active_connection_keys
-        if keep_connection(k, match_patterns, ignore_patterns)
+        if lib.txt.is_wanted(k, match_patterns, ignore_patterns)
     ]
 
     if not possible_connection_keys:

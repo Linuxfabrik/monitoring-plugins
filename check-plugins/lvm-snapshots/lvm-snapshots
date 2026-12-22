@@ -24,7 +24,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026121801'
+__version__ = '2026122201'
 
 DESCRIPTION = """Monitors the LVM snapshots on this host. A classic snapshot holds the
 blocks its origin has overwritten since it was taken, in a store of a fixed size, and
@@ -328,9 +328,7 @@ def main():
     # analyze data
     for snapshot in sorted(snapshots, key=lambda item: item.get('lv_full_name') or ''):
         name = snapshot.get('lv_full_name') or snapshot.get('lv_name') or '?'
-        if compiled_match and not any(item.search(name) for item in compiled_match):
-            continue
-        if any(item.search(name) for item in compiled_ignore):
+        if not lib.txt.is_wanted(name, compiled_match, compiled_ignore):
             continue
 
         report = analyze(snapshot, now, args)

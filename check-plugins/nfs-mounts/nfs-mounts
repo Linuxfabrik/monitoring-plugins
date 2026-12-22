@@ -29,7 +29,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026121801'
+__version__ = '2026122201'
 
 DESCRIPTION = """Checks that every mounted NFS filesystem still answers, by asking each one for its
 filesystem statistics and giving it a deadline.
@@ -560,9 +560,7 @@ def main():
     selected = []
     for item in mounts:
         mount_point = item['mount_point']
-        if compiled_match and not any(p.search(mount_point) for p in compiled_match):
-            continue
-        if any(p.search(mount_point) for p in compiled_ignore):
+        if not lib.txt.is_wanted(mount_point, compiled_match, compiled_ignore):
             continue
         selected.append(item)
 

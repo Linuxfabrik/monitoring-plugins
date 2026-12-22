@@ -28,7 +28,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122201'
+__version__ = '2026122202'
 
 DESCRIPTION = """Checks the age of the last complete duplicity backup of every backup found in a
 storage location, by reading the names of the files duplicity left there. Works without
@@ -584,9 +584,7 @@ def main():
     for name in sorted(backups):
         # Filter items. --match (include) is applied first, then --ignore (exclude),
         # so an item hit by --ignore is dropped even if it also matches --match.
-        if compiled_match and not any(item.search(name) for item in compiled_match):
-            continue
-        if any(item.search(name) for item in compiled_ignore):
+        if not lib.txt.is_wanted(name, compiled_match, compiled_ignore):
             continue
         checked += 1
         backup = backups[name]
@@ -643,8 +641,7 @@ def main():
     unreadable = {
         name: reason
         for name, reason in unreadable.items()
-        if (not compiled_match or any(item.search(name) for item in compiled_match))
-        and not any(item.search(name) for item in compiled_ignore)
+        if lib.txt.is_wanted(name, compiled_match, compiled_ignore)
     }
     for name in unreadable:
         table_data.append(

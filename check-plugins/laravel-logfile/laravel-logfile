@@ -27,7 +27,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026121903'
+__version__ = '2026122201'
 
 DESCRIPTION = """Scans the logs of the Laravel applications on this host for the lines
 written at a level that says something is wrong: the exceptions nobody caught, which Laravel logs as
@@ -573,11 +573,7 @@ def read_application(path, directory, log_files, args, filters, since):
             ):
                 application['window_to'] = written_at
             haystack = log_line.lower()
-            if any(item.search(haystack) for item in compiled_ignore):
-                continue
-            if compiled_match and not any(
-                item.search(haystack) for item in compiled_match
-            ):
+            if not lib.txt.is_wanted(haystack, compiled_match, compiled_ignore):
                 continue
             application['considered_cnt'] += 1
             if parsed[1] not in application['levels'] or written_at < since:

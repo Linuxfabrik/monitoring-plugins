@@ -24,7 +24,7 @@ import lib.url
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122201'
+__version__ = '2026122202'
 
 DESCRIPTION = """Monitors a public Atlassian Statuspage for incidents, degraded services, and scheduled
 maintenance windows. Reports the overall status indicator, the name and latest update of
@@ -158,15 +158,6 @@ def service_status2state(status):
     return STATE_OK
 
 
-def matches_any(name, compiled_patterns):
-    """Return True if `name` matches any compiled regex, or if there are
-    no patterns (no filter).
-    """
-    if not compiled_patterns:
-        return True
-    return any(p.search(name or '') for p in compiled_patterns)
-
-
 def fmt_ts(ts):
     """Trim an ISO timestamp down to 'YYYY-MM-DD HH:MM:SS'."""
     if not ts:
@@ -244,7 +235,7 @@ def main():
     for incident in result.get('incidents') or []:
         affected = incident.get('components') or []
         if args.SERVICE is not None and not any(
-            matches_any(c.get('name'), compiled_service) for c in affected
+            lib.txt.is_wanted(c.get('name'), compiled_service) for c in affected
         ):
             continue
         incidents.append(incident)
@@ -257,7 +248,7 @@ def main():
         name = svc.get('name') or ''
         if name.startswith('Visit '):
             continue
-        if not matches_any(name, compiled_service):
+        if not lib.txt.is_wanted(name, compiled_service):
             continue
         status_value = svc.get('status') or 'operational'
         if status_value == 'operational':
@@ -281,7 +272,7 @@ def main():
     for maint in result.get('scheduled_maintenances') or []:
         affected = maint.get('components') or []
         if args.SERVICE is not None and not any(
-            matches_any(c.get('name'), compiled_service) for c in affected
+            lib.txt.is_wanted(c.get('name'), compiled_service) for c in affected
         ):
             continue
         # Atlassian Statuspage uses `status` (scheduled / in_progress /

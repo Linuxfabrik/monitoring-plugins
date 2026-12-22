@@ -22,7 +22,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026120301'
+__version__ = '2026122201'
 
 DESCRIPTION = """Checks the health of all managers (BMCs such as iLO, iDRAC, or a generic BMC) of a
 Redfish-compatible server via the Redfish API. Reports every manager with its
@@ -316,9 +316,7 @@ def main():
             inventory.append(dict(manager))
         # --match/--ignore: filter by item name
         item_name = manager['Name'] or manager.get('Id', '')
-        if ignore_patterns and any(p.search(item_name) for p in ignore_patterns):
-            continue
-        if match_patterns and not any(p.search(item_name) for p in match_patterns):
+        if not lib.txt.is_wanted(item_name, match_patterns, ignore_patterns):
             continue
         member_count += 1
         manager_state = lib.redfish.get_state(manager)

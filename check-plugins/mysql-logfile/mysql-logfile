@@ -31,7 +31,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026120101'
+__version__ = '2026122201'
 
 DESCRIPTION = """Scans the MySQL/MariaDB error log for errors, warnings, startups and
 shutdowns. On MySQL 8.0.22+ the plugin prefers the `performance_schema.error_log` table
@@ -912,13 +912,13 @@ def main():
     # analyze data
     for log_line in logfile.splitlines():
         haystack = log_line.lower()
-        if any(pattern.lower() in haystack for pattern in args.IGNORE_PATTERN) or any(
-            item.search(haystack) for item in compiled_ignore
-        ):
+        if any(
+            pattern.lower() in haystack for pattern in args.IGNORE_PATTERN
+        ) or not lib.txt.is_wanted(haystack, ignore=compiled_ignore):
             continue
         # `--match` (include) is applied first, then `--ignore` (exclude), so a
         # line hit by `--ignore` is dropped even if it also matches `--match`.
-        if compiled_match and not any(item.search(haystack) for item in compiled_match):
+        if not lib.txt.is_wanted(haystack, compiled_match):
             continue
         considered_cnt += 1
         # Drop a line an operator has already taken on. The whole log line is

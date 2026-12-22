@@ -26,7 +26,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026092501'
+__version__ = '2026122201'
 
 DESCRIPTION = """Displays system-wide Podman information including container counts, image count,
 storage driver, logging driver, number of search registries, runtime version, available
@@ -217,7 +217,7 @@ def main():
     # suppress boilerplate stderr warnings that cannot be silenced in
     # the daemon config).
     for row in stderr.strip().split('\n'):
-        if any(pattern.search(row) for pattern in ignore_patterns):
+        if not lib.txt.is_wanted(row, ignore=ignore_patterns):
             continue
         lcrow = row.lower()
         if 'warning: ' in lcrow:

@@ -22,7 +22,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026121802'
+__version__ = '2026122201'
 
 DESCRIPTION = """Checks the programs that Supervisor runs on this host, for example the queue workers
 of a web application. Alerts when a program could not be started, keeps exiting right
@@ -266,7 +266,7 @@ def main():
     # analyze data
     ignored = 0
     for program in programs:
-        if any(item.search(program['name']) for item in compiled_ignore):
+        if not lib.txt.is_wanted(program['name'], ignore=compiled_ignore):
             ignored += 1
             continue
         counts[program['state']] += 1

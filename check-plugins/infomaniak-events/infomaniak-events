@@ -25,7 +25,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026082501'
+__version__ = '2026122201'
 
 DESCRIPTION = """Monitors the Infomaniak status page for open events and incidents. Alerts when active
 events are reported."""
@@ -191,7 +191,7 @@ def main():
         if args.SERVICE and not set(services).intersection(args.SERVICE):
             # is there any intersection (services wanted)? if not, continue
             continue
-        if any(item.search(title) for item in compiled_ignore_regex):
+        if not lib.txt.is_wanted(title, ignore=compiled_ignore_regex):
             continue
 
         services = ', '.join(services)

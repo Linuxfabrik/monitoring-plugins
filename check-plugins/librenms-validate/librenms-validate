@@ -24,7 +24,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026121901'
+__version__ = '2026122201'
 
 DESCRIPTION = """Runs the self-validation of a LibreNMS installation and reports every check it
 performs: database schema, dependencies, poller activity, disk space, file ownership and
@@ -703,10 +703,7 @@ def main():
         # Filter by validation message. --match (include) is applied first, then --ignore
         # (exclude), so a message hit by --ignore is dropped even if it also matches
         # --match. Both use case-sensitive Python regex.
-        if compiled_match and not any(item.search(message) for item in compiled_match):
-            filtered_out += 1
-            continue
-        if any(item.search(message) for item in compiled_ignore):
+        if not lib.txt.is_wanted(message, compiled_match, compiled_ignore):
             filtered_out += 1
             continue
         if result['status'] == 'FAIL':
