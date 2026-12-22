@@ -20,10 +20,11 @@ import time
 
 import lib.args
 import lib.base
+import lib.net
 from lib.globals import STATE_CRIT, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122101'
+__version__ = '2026122201'
 
 DESCRIPTION = """Checks whether a TCP network port is reachable by establishing a connection to
 it, and measures how long that takes. Useful for monitoring service availability and
@@ -214,9 +215,14 @@ def main():
     family = socket.AF_INET if args.TYPE == 'tcp' else socket.AF_INET6
     try:
         # Resolve the name once and up front, so that the name lookup is neither
-        # repeated per connection nor part of the measured time.
-        sockaddr = socket.getaddrinfo(
-            args.HOSTNAME, args.PORT, family, socket.SOCK_STREAM
+        # repeated per connection nor part of the measured time. Within --timeout,
+        # because the resolver of the operating system may take far longer.
+        sockaddr = lib.net.getaddrinfo(
+            args.HOSTNAME,
+            args.PORT,
+            family,
+            socket.SOCK_STREAM,
+            timeout=args.TIMEOUT,
         )[0][4]
     except Exception:
         lib.base.oao(
