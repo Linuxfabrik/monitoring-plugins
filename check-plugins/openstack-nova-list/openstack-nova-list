@@ -11,6 +11,7 @@
 """See the check's README for more details."""
 
 import argparse
+import datetime
 import json
 import sys
 import urllib.parse
@@ -26,7 +27,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026121801'
+__version__ = '2026122201'
 
 DESCRIPTION = """Lists the OpenStack Nova compute instances (virtual servers) of a project and
 reports the status of every one of them. Alerts when an instance sits in a status that needs
@@ -529,6 +530,20 @@ def get_power_mismatch(server, status):
     return POWER_STATES.get(power, f'power state {power}')
 
 
+def get_seconds_since(stamp):
+    """Return how many seconds ago a `get_timestamp()` value lies.
+
+    Nova dates everything in UTC, whatever zone this host is in, so the value is
+    read as UTC instead of as local time. A timestamp ahead of the local clock
+    counts as just now.
+
+    Verified against the Nova source (34.0.0.0rc1): `utils.isotime()` formats
+    `created` and `updated` from a UTC value and marks it with `Z`.
+    """
+    then = lib.time.timestr2epoch(stamp, tzinfo=datetime.timezone.utc)
+    return max(0, lib.time.now() - then)
+
+
 def get_timestamp(server, key):
     """Return an API timestamp as `YYYY-MM-DD hh:mm:ss`, or an empty string.
 
@@ -663,9 +678,7 @@ def main():
             stamp = get_timestamp(server, key)
             item[key] = stamp
             if stamp:
-                ago = lib.human.seconds2human(
-                    lib.time.timestrdiff(lib.time.now(as_type='iso'), stamp),
-                )
+                ago = lib.human.seconds2human(get_seconds_since(stamp))
                 item[key] = f'{stamp} ({ago} ago)'
         if args.BRIEF and server_state == STATE_OK:
             continue
@@ -717,9 +730,7 @@ def main():
             f'on the hypervisor: {detail}.'
         )
     if last_update:
-        ago = lib.human.seconds2human(
-            lib.time.timestrdiff(lib.time.now(as_type='iso'), last_update),
-        )
+        ago = lib.human.seconds2human(get_seconds_since(last_update))
         msg += f' Last status change {last_update} UTC ({ago} ago).'
 
     perfdata += lib.base.get_perfdata('total', checked, uom=None, _min=0)

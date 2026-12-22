@@ -171,6 +171,7 @@ Monitoring Plugins:
 * mysql-table-definition-cache: No longer counts the `information_schema` tables, which never take a slot in the cache.
 * needs-restarting: The first run after a reboot no longer breaks the RPM database on RHEL 8, and a broken RPM database returns UNKNOWN instead of a pending reboot.
 * nextcloud-status: An HTTP 404 names the wrong path in `--url`, and a web server error page is no longer quoted with its CSS.
+* openstack-cinder-list, openstack-nova-list: Ages ("14m ago") and grace periods are no longer off by the UTC offset of the host.
 * postfix-logfile: No longer alerts after a reboot because the queue was asked for while Postfix was stopped.
 * redfish-logservices: Multi-line entries stay on one line.
 * redfish-memory: Slot column filled on HPE iLO ([#1723](https://github.com/Linuxfabrik/monitoring-plugins/issues/1723)).

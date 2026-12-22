@@ -3,10 +3,49 @@ import sys
 
 sys.path.insert(0, '..')
 
+import atexit
+import datetime
+import os
+import re
+import shutil
 import unittest
 
 import lib.lftest
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
+
+# The API dates everything in UTC. Pin a zone that is never UTC, so an age worked
+# out against local time shows up on a CI runner in UTC as well; the plugin
+# inherits it.
+os.environ['TZ'] = 'Europe/Zurich'
+
+# How long ago a timestamp lies is told against today, so the fixture is copied with
+# its timestamps set to 14 minutes ago, in UTC, as the API reports them. The copy
+# lives below unit-test/, the only place `--test` reads from, in a directory of this
+# process, so parallel runs do not delete each other's files.
+SHIFTED = f'shifted-{os.getpid()}'
+
+
+def _shift_fixture(name, pattern, layout):
+    """Write a copy of a fixture whose timestamps are 14 minutes old."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    target = os.path.join(here, SHIFTED)
+    os.makedirs(target, exist_ok=True)
+    atexit.register(shutil.rmtree, target, ignore_errors=True)
+    stamp = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(
+        minutes=14
+    )
+    with open(os.path.join(here, 'stdout', name), encoding='utf-8') as f:
+        content = f.read()
+    content = re.sub(pattern, lambda m: f'{m.group(1)}{stamp:{layout}}"', content)
+    with open(os.path.join(target, name), 'w', encoding='utf-8') as f:
+        f.write(content)
+
+
+_shift_fixture(
+    'three-instances-active',
+    r'("(?:created|updated)": ")[^"]+"',
+    '%Y-%m-%dT%H:%M:%SZ',
+)
 
 TESTS = [
     {
@@ -320,6 +359,16 @@ TESTS = [
         'test': 'stdout/three-instances-active,,0',
         'params': '--match=[unclosed',
         'assert-retc': STATE_UNKNOWN,
+    },
+    {
+        # The age is the distance to now in UTC, whatever zone the host is in. Read
+        # as local time, it would be off by the UTC offset: 1h 14m in winter.
+        'id': 'ok-the-age-does-not-depend-on-the-time-zone',
+        'test': f'{SHIFTED}/three-instances-active,,0',
+        'params': '',
+        'assert-retc': STATE_OK,
+        'assert-regex': r'Last status change [0-9: -]+ UTC \(14m( \d+s)? ago\)\.',
+        'assert-not-in': ['1h 14m', '2h 14m'],
     },
 ]
 
