@@ -11,6 +11,7 @@
 """See the check's README for more details."""
 
 import argparse
+import datetime
 import json
 import re
 import sys
@@ -26,7 +27,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102402'
+__version__ = '2026122201'
 
 DESCRIPTION = """Checks if screens attached to Grassfish digital signage players are on or off via
 the Grassfish API. The player list can be filtered by box state, customer ID, or
@@ -244,6 +245,21 @@ def parse_args():
     return args
 
 
+def get_seconds_since(timestamp):
+    """Return how many seconds ago a timestamp of the Grassfish API lies.
+
+    The API marks its timestamps with a trailing `Z`, the RFC 3339 sign for UTC,
+    whatever zone this host is in, so the value is read as UTC instead of as local
+    time. A timestamp ahead of the local clock counts as just now.
+    """
+    then = lib.time.timestr2epoch(
+        timestamp,
+        pattern='iso8601',
+        tzinfo=datetime.timezone.utc,
+    )
+    return max(0, lib.time.now() - then)
+
+
 def main():
     """The main function. This is where the magic happens."""
 
@@ -412,9 +428,8 @@ def main():
 
             # timestamp handling
             ts = player[scr + '_LastStatusChange'].replace('T', ' ').replace('Z', '')
-            player[scr + '_LastStatusChangeDelta'] = lib.time.timestrdiff(
-                lib.time.now(as_type='iso'),
-                ts,
+            player[scr + '_LastStatusChangeDelta'] = get_seconds_since(
+                player[scr + '_LastStatusChange']
             )
             player[scr + '_LastStatusChange'] = (
                 f'{ts}'
@@ -422,9 +437,8 @@ def main():
                 f' ago)'
             )
             ts = player[scr + '_LastUpdate'].replace('T', ' ').replace('Z', '')
-            player[scr + '_LastUpdateDelta'] = lib.time.timestrdiff(
-                lib.time.now(as_type='iso'),
-                ts,
+            player[scr + '_LastUpdateDelta'] = get_seconds_since(
+                player[scr + '_LastUpdate']
             )
             player[scr + '_LastUpdate'] = (
                 f'{ts}'
