@@ -29,7 +29,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026120101'
+__version__ = '2026122201'
 
 DESCRIPTION = """Scans the Postfix mail log for the events an administrator has to act on,
 on both sides of the server. Outbound: mail that could not be delivered, a relay host that
@@ -57,6 +57,7 @@ journal of the Postfix unit along with it; what both hold is counted once. The m
 rotated file is read along with the live one, so the window does not end where logrotate
 last ran.
 A start Postfix refused counts until the next start or reload that no longer reports it,
+what was logged while Postfix was stopped on purpose no longer counts once it has started again,
 and credentials a relay refused count until that relay accepts a message again.
 Requires root or sudo."""
 
@@ -107,6 +108,17 @@ ROTATED_FILES = 1
 # margin only absorbs the time a syslog daemon and the journal may stamp the same
 # moment apart.
 START_MARGIN = 1  # seconds
+
+# What is logged between a stop of Postfix and the start that follows it is not
+# the mail system failing: it is a command asking a stopped Postfix for something,
+# or a daemon losing a service while the master takes it down. A reboot produces
+# such a line whenever a queue check runs between the stop of Postfix and the
+# stop of everything else: `postqueue` then logs `fatal: Queue report unavailable
+# - mail system is down`. Verified with Postfix 3.5.25 on Rocky 9 and 3.8.5 on
+# Rocky 10; `postqueue.c` and `postkick.c` of Postfix 3.12 hold three more of the
+# kind. Such a line stops counting by its level once the start is in the log, see
+# outside_stops(). Only a stop Postfix announced opens such a stretch, so what a
+# crash leaves behind keeps counting, and so does everything from before the stop.
 
 # The host a delivery went to, as Postfix writes it into every delivery line
 # (`relay=mail.example.com[198.51.100.20]:587`). A local transport writes a bare
@@ -495,7 +507,16 @@ LIFECYCLE = (
         'key': 'shutdowns',
         'label': 'shutdown',
         'perfdata': 'postfix_shutdowns',
-        'regex': re.compile(r'stopping the Postfix mail system|terminating on signal'),
+        # Every way `postfix-script` of Postfix 3.12 takes the mail system down:
+        # `stop`, `quick-stop` and `drain` say "stopping", `abort` says
+        # "aborting", and the master names the signal that ended it. Left out is
+        # `master exit time has arrived`, which only a master run for memory leak
+        # testing logs.
+        'regex': re.compile(
+            r'stopping the Postfix mail system'
+            r'|aborting the Postfix mail system'
+            r'|terminating on signal'
+        ),
         'verb': 'detected',
         'collapse': True,
         'rate': False,
@@ -514,6 +535,56 @@ LIFECYCLE = (
         'rate': True,
     },
 )
+
+
+def outside_stops(lines, stops, starts):
+    """Drop the lines written while Postfix was stopped on purpose.
+
+    A stretch begins where Postfix announced a stop and ends at the first start
+    after it. A stop no start has followed yet opens none: Postfix is down, and
+    a line saying so has to keep counting.
+
+    Parameters
+    ----------
+    lines : list of str
+        The lines to filter.
+    stops : list of str
+        The lines announcing a stop.
+    starts : list of str
+        The lines announcing a start.
+
+    Returns
+    -------
+    list of str
+        The lines outside every such stretch, in their original order. A line
+        within the second of the stop counts as written after it, because the
+        log does not say which came first and a stop is what provokes such a
+        line. One within the second of the start is kept. So is a line without
+        a time, because dropping it would silence something nobody can date.
+    """
+    started = sorted(
+        moment
+        for moment in (lib.logsource.timestamp(line) for line in starts)
+        if moment is not None
+    )
+    stretches = []
+    for line in stops:
+        stopped = lib.logsource.timestamp(line)
+        if stopped is None:
+            continue
+        following = [moment for moment in started if moment >= stopped]
+        if following:
+            stretches.append((stopped, following[0]))
+    if not stretches:
+        return list(lines)
+    kept = []
+    for line in lines:
+        moment = lib.logsource.timestamp(line)
+        if moment is None or not any(
+            stopped <= moment < start for stopped, start in stretches
+        ):
+            kept.append(line)
+    return kept
 
 
 def parse_args():
@@ -1408,6 +1479,10 @@ def main():
                 found['deferred'] + found['bounced'],
                 found['deliveries'],
             )
+    # Neither does what was logged while Postfix was stopped on purpose, once it
+    # is running again.
+    for level, lines in levels.items():
+        levels[level] = outside_stops(lines, found['shutdowns'], found['startups'])
 
     # `--match` narrowed the run down to nothing, so this run looked at no line at
     # all rather than at a quiet log. Only reachable when the operator set a
