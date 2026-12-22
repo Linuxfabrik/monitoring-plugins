@@ -192,9 +192,9 @@ TESTS = [
         # other device is out of scope, so the warning is the worst state left.
         'id': 'warn-match-by-hostname',
         'test': 'stdout/mixed,,0',
-        'params': '--match=^storinator02$',
+        'params': '--match=^nas01$',
         'assert-retc': STATE_WARN,
-        'assert-in': ['There is 1 alert.', 'Checked 1 sensor.', 'storinator02'],
+        'assert-in': ['There is 1 alert.', 'Checked 1 sensor.', 'nas01'],
         'assert-not-in': ['c0401'],
     },
     {
@@ -205,7 +205,7 @@ TESTS = [
         'params': '--match="(?i)^ros c0401$"',
         'assert-retc': STATE_CRIT,
         'assert-in': ['There is 1 alert.', 'Checked 1 sensor.', 'c0401'],
-        'assert-not-in': ['storinator02'],
+        'assert-not-in': ['nas01'],
     },
     {
         # --ignore drops a device by hostname or sysName: the check for everything
@@ -214,7 +214,7 @@ TESTS = [
         'test': 'stdout/mixed,,0',
         'params': '--ignore="^ROS C0401$"',
         'assert-retc': STATE_WARN,
-        'assert-in': ['There is 1 alert.', 'Checked 1 sensor.', 'storinator02'],
+        'assert-in': ['There is 1 alert.', 'Checked 1 sensor.', 'nas01'],
         'assert-not-in': ['c0401'],
     },
     {
@@ -222,10 +222,10 @@ TESTS = [
         # and the one line says what is there and which filter dropped it.
         'id': 'ok-ignore-wins-over-match',
         'test': 'stdout/mixed,,0',
-        'params': '--match=c0401 --ignore=^c0401$ --ignore=^synoRZ04$',
+        'params': '--match=c0401 --ignore=^c0401$ --ignore=^nas-b3-04$',
         'assert-retc': STATE_OK,
         'assert-in': [
-            '2 sensors on 2 devices in LibreNMS (ROS C0401, synoRZ04), filtered out',
+            '2 sensors on 2 devices in LibreNMS (ROS C0401, nas-b3-04), filtered out',
             '`--match` or `--ignore`',
         ],
         'assert-not-in': ['There is', 'Everything is ok', 'Checked'],

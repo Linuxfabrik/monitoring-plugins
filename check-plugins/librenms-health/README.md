@@ -130,11 +130,24 @@ Output:
 ```text
 There are 3 alerts. Checked 4 sensors.
 
-Hostname     ! SysName  ! Sensor                   ! Class    ! Val (warn/crit Range)        ! State
--------------+----------+--------------------------+----------+------------------------------+-----------
-192.0.2.11   ! pdu-a1   ! lgpEnvSupplyAirHumidity  ! humidity ! 71.7 (35.0..65.0/30.0..70.0) ! [CRITICAL]
-192.0.2.11   ! pdu-a1   ! lgpEnvReturnAirHumidity  ! humidity ! 82.0 (-/20.0..70.0)          ! [CRITICAL]
-storinator02 ! synoRZ04 ! Disk 17 MZILT1T9HAJQ/007 ! state    ! NotInitialized               ! [WARNING]
+Hostname   ! SysName        ! Sensor                   ! Class    ! Val (warn/crit Range)        ! State
+-----------+----------------+--------------------------+----------+------------------------------+-----------
+192.0.2.11 ! pdu-a1         ! lgpEnvSupplyAirHumidity  ! humidity ! 71.7 (35.0..65.0/30.0..70.0) ! [CRITICAL]
+192.0.2.11 ! pdu-a1         ! lgpEnvReturnAirHumidity  ! humidity ! 82.0 (-/20.0..70.0)          ! [CRITICAL]
+nas01      ! nas-b3-04      ! Disk 17 MZILT1T9HAJQ/007 ! state    ! NotInitialized               ! [WARNING]
+sw01       ! core-switch-01 ! PSU 1 Voltage            ! voltage  ! 12.0 (11.8..12.6/11.4..13.0) ! [OK]
+```
+
+With `--brief`, only the sensors that need attention:
+
+```text
+There are 3 alerts. Checked 4 sensors.
+
+Hostname   ! SysName   ! Sensor                   ! Class    ! Val (warn/crit Range)        ! State
+-----------+-----------+--------------------------+----------+------------------------------+-----------
+192.0.2.11 ! pdu-a1    ! lgpEnvSupplyAirHumidity  ! humidity ! 71.7 (35.0..65.0/30.0..70.0) ! [CRITICAL]
+192.0.2.11 ! pdu-a1    ! lgpEnvReturnAirHumidity  ! humidity ! 82.0 (-/20.0..70.0)          ! [CRITICAL]
+nas01      ! nas-b3-04 ! Disk 17 MZILT1T9HAJQ/007 ! state    ! NotInitialized               ! [WARNING]
 ```
 
 With `--lengthy`:
@@ -142,12 +155,12 @@ With `--lengthy`:
 ```text
 There are 3 alerts. Checked 4 sensors.
 
-Hostname     ! SysName        ! Type    ! Location    ! Sensor                   ! Class    ! Changed ! Val (warn/crit Range)        ! State
--------------+----------------+---------+-------------+--------------------------+----------+---------+------------------------------+-----------
-192.0.2.11   ! pdu-a1         ! power   ! DC1 Rack A1 ! lgpEnvSupplyAirHumidity  ! humidity ! 3m 22s  ! 71.7 (35.0..65.0/30.0..70.0) ! [CRITICAL]
-192.0.2.11   ! pdu-a1         ! power   ! DC1 Rack A1 ! lgpEnvReturnAirHumidity  ! humidity ! 23m 27s ! 82.0 (-/20.0..70.0)          ! [CRITICAL]
-storinator02 ! synoRZ04       ! storage ! DC1 Rack B3 ! Disk 17 MZILT1T9HAJQ/007 ! state    ! 2h 15m  ! NotInitialized               ! [WARNING]
-sw01         ! core-switch-01 ! network ! DC1 Rack A2 ! PSU 1 Voltage            ! voltage  ! 5m 1s   ! 12.0 (11.8..12.6/11.4..13.0) ! [OK]
+Hostname   ! SysName        ! Type    ! Location    ! Sensor                   ! Class    ! Changed ! Val (warn/crit Range)        ! State
+-----------+----------------+---------+-------------+--------------------------+----------+---------+------------------------------+-----------
+192.0.2.11 ! pdu-a1         ! power   ! DC1 Rack A1 ! lgpEnvSupplyAirHumidity  ! humidity ! 3m 22s  ! 71.7 (35.0..65.0/30.0..70.0) ! [CRITICAL]
+192.0.2.11 ! pdu-a1         ! power   ! DC1 Rack A1 ! lgpEnvReturnAirHumidity  ! humidity ! 23m 27s ! 82.0 (-/20.0..70.0)          ! [CRITICAL]
+nas01      ! nas-b3-04      ! storage ! DC1 Rack B3 ! Disk 17 MZILT1T9HAJQ/007 ! state    ! 2h 15m  ! NotInitialized               ! [WARNING]
+sw01       ! core-switch-01 ! network ! DC1 Rack A2 ! PSU 1 Voltage            ! voltage  ! 5m 1s   ! 12.0 (11.8..12.6/11.4..13.0) ! [OK]
 ```
 
 The value column shows each sensor's current reading followed by its two limit ranges, the warning range first and the critical range second:
@@ -172,7 +185,9 @@ Warning (and critical) limits can be set per sensor in LibreNMS: open the device
 * Numeric sensors (temperature, humidity, voltage, power, etc.) report CRIT when the value is at or beyond its critical low/high limit, and WARN when it is at or beyond its warning low/high limit.
 * Discrete state sensors (fan, power supply, disk state, etc.) report the severity LibreNMS assigned to the current state: WARN, CRIT or UNKNOWN.
 * A sensor without a current reading is UNKNOWN, and so is a state sensor whose value LibreNMS has no translation for.
-* Sensors with alerting disabled in LibreNMS are excluded and do not affect the check state.
+* UNKNOWN for every sensor of a device that LibreNMS marks as down, because its last reading is stale.
+* Sensors with alerting disabled in LibreNMS and the sensors of a disabled device are excluded and do not affect the check state.
+* OK, WARN, CRIT or UNKNOWN as set by `--no-match-severity` (default: OK) if `--match` and `--ignore` leave no device.
 * The table is ordered CRITICAL, WARNING, UNKNOWN, OK. That is deliberately not the order of the return codes, which put UNKNOWN last: an unreadable sensor is a gap in coverage, a critical one is a fire, and the fire belongs at the top.
 * `--always-ok` suppresses all alerts and always returns OK.
 

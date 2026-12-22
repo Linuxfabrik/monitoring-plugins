@@ -142,6 +142,7 @@ Hostname   ! SysName                 ! Hardware ! Type    ! OS    ! Location ! U
 
 * OK if there are no open, unacknowledged alerts. Acknowledged alerts (`alerts.state = 2`) and cleared/recovered alerts (`alerts.state = 0`) are reported as OK.
 * WARN or CRIT (default: CRIT, configurable via `--severity`) for each device with an open alert, i.e. `alerts.state` in `ACTIVE` (1), `WORSE` (3), `BETTER` (4) or `CHANGED` (5).
+* OK, WARN, CRIT or UNKNOWN as set by `--no-match-severity` (default: OK) if `--match` and `--ignore` leave no device.
 * `--always-ok` suppresses all alerts and always returns OK.
 
 

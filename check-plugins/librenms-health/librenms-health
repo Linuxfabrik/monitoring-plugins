@@ -44,7 +44,7 @@ DEFAULT_TIMEOUT = 3
 # The values LibreNMS stores in `state_generic_value`, which happen to be the Nagios
 # numbering (`LibreNMS\Enum\SensorState`: 0 ok, 1 warning, 2 error, 3 unknown). Kept as a
 # set rather than assumed, because a device can put anything in there and the check may
-# only ever exit 0, 1, 2 or 3.
+# only ever exit 0, 1, 2 or 3. Verified against the LibreNMS source, 26.12.0.
 STATE_BY_GENERIC_VALUE = (STATE_OK, STATE_WARN, STATE_CRIT, STATE_UNKNOWN)
 
 # How the table is ordered: worst first, so the row an admin has to act on is the one at
@@ -568,6 +568,7 @@ def main():
         _min=0,
     )
 
+    # build table output
     if sensors:
         if not args.LENGTHY:
             msg += lib.base.get_table(
