@@ -22,7 +22,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026083001'
+__version__ = '2026122301'
 
 DESCRIPTION = """Checks the memory-access rate for the MySQL/MariaDB binary log cache. A low rate
 (below 90%) means many transactions had to spill from the in-memory binlog cache to a
@@ -179,7 +179,7 @@ def main():
     binlog_disk_use = int(mystat['Binlog_cache_disk_use'])
     rates = lib.db_sqlite.per_second_deltas(
         SQLITE_DB,
-        'mysql-binlog-cache',
+        f'{args.DEFAULTS_FILE}:{args.DEFAULTS_GROUP}',
         {'binlog_cache_use': binlog_use, 'binlog_cache_disk_use': binlog_disk_use},
     )
     use_per_s = int(rates['binlog_cache_use']) if rates is not None else None
