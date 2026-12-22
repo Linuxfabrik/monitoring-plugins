@@ -5,8 +5,8 @@
                 "--always-ok": {
                     "set_if": "$network_port_tcp_always_ok$"
                 },
-                "--count": {
-                    "value": "$network_port_tcp_count$"
+                "--connections": {
+                    "value": "$network_port_tcp_connections$"
                 },
                 "--critical": {
                     "value": "$network_port_tcp_critical$"
@@ -118,8 +118,8 @@
                 "--always-ok": {
                     "set_if": "$network_port_tcp_windows_always_ok$"
                 },
-                "--count": {
-                    "value": "$network_port_tcp_windows_count$"
+                "--connections": {
+                    "value": "$network_port_tcp_windows_connections$"
                 },
                 "--critical": {
                     "value": "$network_port_tcp_windows_critical$"
@@ -257,7 +257,7 @@
                 "tpl-service-generic"
             ],
             "max_check_attempts": 5,
-            "notes": "Checks whether a TCP network port is reachable by establishing a connection to it, and measures how long that takes. Useful for monitoring service availability and latency from the network perspective. With --count, it opens that many connections in a row, each from another source port, and counts the ones taking longer than --slow-after. This uncovers a network that delays only some of its connections, which a single connection misses most of the time. Alerts if the port is unreachable, and optionally if the number of slow connections exceeds --warning or --critical.",
+            "notes": "Checks whether a TCP network port is reachable by establishing a connection to it, and measures how long that takes. Useful for monitoring service availability and latency from the network perspective. With --connections, it opens that many connections in a row, each from another source port, and counts the ones taking longer than --slow-after. This uncovers a network that delays only some of its connections, which a single connection misses most of the time. Alerts if the port is unreachable, and optionally if the number of slow connections exceeds --warning or --critical.",
             "notes_url": "https://linuxfabrik.github.io/monitoring-plugins/check-plugins/network-port-tcp/",
             "object_name": "tpl-service-network-port-tcp",
             "object_type": "template",
@@ -269,7 +269,7 @@
             "vars": {
                 "criticality": "A",
                 "network_port_tcp_always_ok": false,
-                "network_port_tcp_count": 1,
+                "network_port_tcp_connections": 1,
                 "network_port_tcp_hostname": "localhost",
                 "network_port_tcp_no_perfdata": false,
                 "network_port_tcp_port": 22,
@@ -354,7 +354,7 @@
                 "tpl-service-generic"
             ],
             "max_check_attempts": 5,
-            "notes": "Checks whether a TCP network port is reachable by establishing a connection to it, and measures how long that takes. Useful for monitoring service availability and latency from the network perspective. With --count, it opens that many connections in a row, each from another source port, and counts the ones taking longer than --slow-after. This uncovers a network that delays only some of its connections, which a single connection misses most of the time. Alerts if the port is unreachable, and optionally if the number of slow connections exceeds --warning or --critical.",
+            "notes": "Checks whether a TCP network port is reachable by establishing a connection to it, and measures how long that takes. Useful for monitoring service availability and latency from the network perspective. With --connections, it opens that many connections in a row, each from another source port, and counts the ones taking longer than --slow-after. This uncovers a network that delays only some of its connections, which a single connection misses most of the time. Alerts if the port is unreachable, and optionally if the number of slow connections exceeds --warning or --critical.",
             "notes_url": "https://linuxfabrik.github.io/monitoring-plugins/check-plugins/network-port-tcp/",
             "object_name": "tpl-service-network-port-tcp-windows",
             "object_type": "template",
@@ -366,7 +366,7 @@
             "vars": {
                 "criticality": "A",
                 "network_port_tcp_windows_always_ok": false,
-                "network_port_tcp_windows_count": 1,
+                "network_port_tcp_windows_connections": 1,
                 "network_port_tcp_windows_hostname": "localhost",
                 "network_port_tcp_windows_no_perfdata": false,
                 "network_port_tcp_windows_port": 22,
@@ -469,15 +469,15 @@
             "uuid": "8272cdb0-6f9e-4bcd-acce-6f7d34d45268"
         },
         "2": {
-            "varname": "network_port_tcp_count",
-            "caption": "Network Port TCP: Count",
-            "description": "Number of connections to open in a row, each from another source port. Example: `--count=100`.",
+            "varname": "network_port_tcp_connections",
+            "caption": "Network Port TCP: Connections",
+            "description": "Number of connections to open in a row, each from another source port. Example: `--connections=100`.",
             "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
             "format": null,
             "settings": {
                 "visibility": "visible"
             },
-            "uuid": "88939a9a-8994-4502-8294-893fe2f3ddb6"
+            "uuid": "838f5de1-479a-4056-bec0-63cc99ea865b"
         },
         "3": {
             "varname": "network_port_tcp_critical",
@@ -559,7 +559,7 @@
         "10": {
             "varname": "network_port_tcp_timeout",
             "caption": "Network Port TCP: Timeout",
-            "description": "Network timeout in seconds, per connection. With `--count`, no further connection is opened once the run as a whole has taken this long.",
+            "description": "Network timeout in seconds. Applies to each connection. With `--connections`, no further connection is opened once the run as a whole has taken this long.",
             "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
             "format": null,
             "settings": {
@@ -583,7 +583,7 @@
         "12": {
             "varname": "network_port_tcp_warning",
             "caption": "Network Port TCP: Warning",
-            "description": "WARN threshold for the number of slow connections. Supports Nagios ranges. Example: `--warning=1` Disabled by default.",
+            "description": "WARN threshold for the number of slow connections. Supports Nagios ranges. Example: `--warning=1`. Disabled by default.",
             "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
             "format": null,
             "settings": {
@@ -601,15 +601,15 @@
             "uuid": "b599df19-a1ab-4a99-8009-c2d42a7a3da4"
         },
         "14": {
-            "varname": "network_port_tcp_windows_count",
-            "caption": "Network Port TCP: Count",
-            "description": "Number of connections to open in a row, each from another source port. Example: `--count=100`.",
+            "varname": "network_port_tcp_windows_connections",
+            "caption": "Network Port TCP: Connections",
+            "description": "Number of connections to open in a row, each from another source port. Example: `--connections=100`.",
             "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
             "format": null,
             "settings": {
                 "visibility": "visible"
             },
-            "uuid": "89863560-17fb-44cc-855e-82a5d379e637"
+            "uuid": "8d581492-3ab1-4e93-9c57-1e7ead40473f"
         },
         "15": {
             "varname": "network_port_tcp_windows_critical",
@@ -691,7 +691,7 @@
         "22": {
             "varname": "network_port_tcp_windows_timeout",
             "caption": "Network Port TCP: Timeout",
-            "description": "Network timeout in seconds, per connection. With `--count`, no further connection is opened once the run as a whole has taken this long.",
+            "description": "Network timeout in seconds. Applies to each connection. With `--connections`, no further connection is opened once the run as a whole has taken this long.",
             "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
             "format": null,
             "settings": {
@@ -715,7 +715,7 @@
         "24": {
             "varname": "network_port_tcp_windows_warning",
             "caption": "Network Port TCP: Warning",
-            "description": "WARN threshold for the number of slow connections. Supports Nagios ranges. Example: `--warning=1` Disabled by default.",
+            "description": "WARN threshold for the number of slow connections. Supports Nagios ranges. Example: `--warning=1`. Disabled by default.",
             "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
             "format": null,
             "settings": {

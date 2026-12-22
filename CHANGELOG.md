@@ -78,7 +78,7 @@ Monitoring Plugins:
 * mysql-temp-tables: No longer alerts by default, and no longer advises raising `tmp_table_size`.
 * mysql-tls: A server on loopback only no longer alerts about `require_secure_transport` and the certificate.
 * mysql-user-security: A legacy authentication plugin no longer alerts on MariaDB.
-* network-port-tcp: Reports how long the connection took and why a port is unreachable, and `--count` uncovers a network that delays only some connections.
+* network-port-tcp: Reports how long the connection took and why a port is unreachable.
 * nextcloud-stats: The output says "enabled apps", since disabled apps are not part of the count.
 * nfs-exports: Warns when an export sits on a filesystem that is not mounted.
 * nfs-mounts: Warns when a server left requests unanswered within the last 10 minutes, also when it answers again by the time the check runs.

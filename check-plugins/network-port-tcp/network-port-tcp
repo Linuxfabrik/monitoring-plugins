@@ -24,18 +24,18 @@ import lib.net
 from lib.globals import STATE_CRIT, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122201'
+__version__ = '2026122202'
 
 DESCRIPTION = """Checks whether a TCP network port is reachable by establishing a connection to
 it, and measures how long that takes. Useful for monitoring service availability and
-latency from the network perspective. With --count, it opens that many connections in a
-row, each from another source port, and counts the ones taking longer than --slow-after.
-This uncovers a network that delays only some of its connections, which a single
-connection misses most of the time.
+latency from the network perspective. With --connections, it opens that many
+connections in a row, each from another source port, and counts the ones taking longer
+than --slow-after. This uncovers a network that delays only some of its connections,
+which a single connection misses most of the time.
 Alerts if the port is unreachable, and optionally if the number of slow connections
 exceeds --warning or --critical."""
 
-DEFAULT_COUNT = 1
+DEFAULT_CONNECTIONS = 1
 DEFAULT_HOSTNAME = 'localhost'
 DEFAULT_PORT = 22
 DEFAULT_SEVERITY = 'warn'
@@ -72,13 +72,13 @@ def parse_args():
     )
 
     parser.add_argument(
-        '--count',
+        '--connections',
         help='Number of connections to open in a row, each from another source port. '
-        'Example: `--count=100`. '
+        'Example: `--connections=100`. '
         'Default: %(default)s',
-        dest='COUNT',
+        dest='CONNECTIONS',
         type=int,
-        default=DEFAULT_COUNT,
+        default=DEFAULT_CONNECTIONS,
     )
 
     parser.add_argument(
@@ -143,8 +143,9 @@ def parse_args():
     parser.add_argument(
         '-t',
         '--timeout',
-        help='Network timeout in seconds, per connection. '
-        'With `--count`, no further connection is opened once the run as a whole '
+        help=lib.args.help('--timeout') + ' '
+        'Applies to each connection. '
+        'With `--connections`, no further connection is opened once the run as a whole '
         'has taken this long. '
         'Default: %(default)s',
         dest='TIMEOUT',
@@ -165,7 +166,7 @@ def parse_args():
         '--warning',
         help='WARN threshold for the number of slow connections. '
         'Supports Nagios ranges. '
-        'Example: `--warning=1` '
+        'Example: `--warning=1`. '
         'Disabled by default.',
         dest='WARN',
         default=None,
@@ -204,8 +205,8 @@ def main():
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
 
-    if args.COUNT < 1:
-        lib.base.cu('--count has to be 1 or more.')
+    if args.CONNECTIONS < 1:
+        lib.base.cu('--connections has to be 1 or more.')
     if not 1 <= args.PORT <= 65535:
         lib.base.cu('--port has to be between 1 and 65535.')
     if args.SLOW_AFTER < 0:
@@ -240,7 +241,7 @@ def main():
     # One connection after the other: in parallel they would compete with each other
     # and measure the load of the check itself. Every socket gets its own source port
     # from the kernel, which is what makes each connection a flow of its own.
-    for _ in range(args.COUNT):
+    for _ in range(args.CONNECTIONS):
         if durations and time.perf_counter() - started > args.TIMEOUT:
             break
         try:
@@ -278,9 +279,9 @@ def main():
     elif error:
         msg = (
             f'{target} is unreachable ({error}) after'
-            f' {len(durations)} of {args.COUNT} connections.'
+            f' {len(durations)} of {args.CONNECTIONS} connections.'
         )
-    elif args.COUNT == 1:
+    elif args.CONNECTIONS == 1:
         msg = (
             f'{target} is reachable, connected in {durations[0]:.2f}ms'
             f'{lib.base.state2str(slow_state, prefix=" ")}.'
@@ -293,9 +294,9 @@ def main():
             f' median {statistics.median(durations):.2f}ms,'
             f' max {max(durations):.2f}ms.'
         )
-        if len(durations) < args.COUNT:
+        if len(durations) < args.CONNECTIONS:
             msg += (
-                f' Stopped after {len(durations)} of {args.COUNT} connections,'
+                f' Stopped after {len(durations)} of {args.CONNECTIONS} connections,'
                 f' as they took longer than {args.TIMEOUT:g}s together.'
             )
 
@@ -305,7 +306,7 @@ def main():
             'connections',
             len(durations),
             _min=0,
-            _max=args.COUNT,
+            _max=args.CONNECTIONS,
         )
         perfdata += lib.base.get_perfdata(
             'slow_connections',
@@ -313,7 +314,7 @@ def main():
             warn=args.WARN,
             crit=args.CRIT,
             _min=0,
-            _max=args.COUNT,
+            _max=args.CONNECTIONS,
         )
         perfdata += lib.base.get_perfdata(
             'time_max',

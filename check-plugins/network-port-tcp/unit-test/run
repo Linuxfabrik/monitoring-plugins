@@ -28,7 +28,7 @@ from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 def open_listener():
     """Listen on a free loopback port and accept in the background.
 
-    The backlog is larger than any `--count` used below: with a full backlog the kernel
+    The backlog is larger than any `--connections` used below: with a full backlog the kernel
     drops the SYN, and the connection completes a second later on its retransmit.
     """
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -95,7 +95,7 @@ class TestCheck(unittest.TestCase):
         stdout, stderr, retc = self.run_check(
             '--hostname=127.0.0.1',
             f'--port={self.port}',
-            '--count=50',
+            '--connections=50',
             '--slow-after=1000',
             '--warning=1',
             '--critical=5',
@@ -110,7 +110,7 @@ class TestCheck(unittest.TestCase):
         stdout, stderr, retc = self.run_check(
             '--hostname=127.0.0.1',
             f'--port={self.port}',
-            '--count=10',
+            '--connections=10',
             '--slow-after=0',
         )
         self.assertIn('10 of 10 connections took longer than 0ms,', stdout)
@@ -121,7 +121,7 @@ class TestCheck(unittest.TestCase):
         stdout, stderr, retc = self.run_check(
             '--hostname=127.0.0.1',
             f'--port={self.port}',
-            '--count=10',
+            '--connections=10',
             '--slow-after=0',
             '--warning=1',
             '--critical=10',
@@ -134,7 +134,7 @@ class TestCheck(unittest.TestCase):
         stdout, stderr, retc = self.run_check(
             '--hostname=127.0.0.1',
             f'--port={self.port}',
-            '--count=10',
+            '--connections=10',
             '--slow-after=0',
             '--warning=1',
             '--critical=5',
@@ -158,7 +158,7 @@ class TestCheck(unittest.TestCase):
         stdout, stderr, retc = self.run_check(
             '--hostname=127.0.0.1',
             f'--port={self.port}',
-            '--count=10',
+            '--connections=10',
             '--slow-after=0',
             '--critical=5',
             '--always-ok',
@@ -178,7 +178,7 @@ class TestCheck(unittest.TestCase):
     def test_warn_unreachable(self):
         port = closed_port()
         stdout, stderr, retc = self.run_check(
-            '--hostname=127.0.0.1', f'--port={port}', '--count=5'
+            '--hostname=127.0.0.1', f'--port={port}', '--connections=5'
         )
         self.assertRegex(stdout, rf'^127\.0\.0\.1:{port}/tcp is unreachable \(.+\)\.$')
         self.assertEqual(stderr, '')
@@ -209,9 +209,9 @@ class TestCheck(unittest.TestCase):
         self.assertEqual(stderr, '')
         self.assertEqual(retc, STATE_UNKNOWN)
 
-    def test_unknown_count_zero(self):
-        stdout, _, retc = self.run_check(f'--port={self.port}', '--count=0')
-        self.assertIn('--count has to be 1 or more.', stdout)
+    def test_unknown_connections_zero(self):
+        stdout, _, retc = self.run_check(f'--port={self.port}', '--connections=0')
+        self.assertIn('--connections has to be 1 or more.', stdout)
         self.assertEqual(retc, STATE_UNKNOWN)
 
     def test_unknown_negative_slow_after(self):
