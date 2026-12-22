@@ -203,6 +203,20 @@ TESTS = [
         'assert-retc': STATE_OK,
         'assert-in': ['Disconnected: 1 (0 idle for 5D or longer)'],
     },
+    # 23 hours and 15 minutes, and 1 day and 15 minutes: the two sides of the default,
+    # captured on Windows Server 2025 and identical on Windows 11.
+    {
+        'id': 'ok-windows-disconnected-for-23-hours',
+        'test': 'stdout/windows-de-disconnected-23-hours,,0',
+        'assert-retc': STATE_OK,
+        'assert-in': ['Disconnected: 1 (0 idle for 24h or longer)'],
+    },
+    {
+        'id': 'warn-windows-disconnected-for-one-day',
+        'test': 'stdout/windows-de-disconnected-one-day,,0',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['Disconnected: 1 (1 idle for 24h or longer) [WARNING]'],
+    },
     # idle for 2 minutes: the grace period is over once it is reached
     {
         'id': 'warn-windows-disconnected-at-the-end-of-the-grace-period',
