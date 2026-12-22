@@ -37,6 +37,7 @@ Checks the age of the last complete duplicity backup of every backup found in a 
 | Runs on                               | Cross-platform |
 | Compiled for Windows                  | No (runs with Python interpreter) |
 | Requirements                          | For `swift://`: an rc file with OpenStack credentials, readable by the user running the check |
+| Uses State File                       | `$TEMP/linuxfabrik-monitoring-plugins-cache.db` (for `swift://`) |
 
 
 ## Help
@@ -173,6 +174,17 @@ The backups below a local directory, without the one of a host that is gone:
 
 ```bash
 ./duplicity-collection-status --url=file:///backup --ignore=/old-host/
+```
+
+Output:
+
+```text
+Everything is ok. 2 backups, the oldest is from 8h ago (thresholds 36h/84h).
+
+Backup                            ! Last Complete       ! Age ! Type ! Last Full           ! Size
+----------------------------------+---------------------+-----+------+---------------------+---------
+/backup/web01.example.com/etc     ! 2026-12-20 02:03:51 ! 8h  ! full ! 2026-12-20 02:03:51 ! 12.7MiB
+/backup/web01.example.com/var-www ! 2026-12-20 02:04:10 ! 8h  ! full ! 2026-12-20 02:04:10 ! 4.4GiB
 ```
 
 
