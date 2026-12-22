@@ -27,7 +27,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122201'
+__version__ = '2026122202'
 
 DESCRIPTION = """Scans the logs of the Laravel applications on this host for the lines
 written at a level that says something is wrong: the exceptions nobody caught, which Laravel logs as
@@ -68,10 +68,11 @@ DEFAULT_PATHS = (
 )
 ARTISAN = 'artisan'
 # This check runs as root and is told where to look, so it reads below these
-# directories only: where web applications are installed, and where an account
-# without privileges cannot create a directory of its own. Without that, anybody
+# directories only, where web applications are installed. Without that, anybody
 # allowed to run the check could have it read a log named like Laravel's anywhere
-# on the host.
+# on the host. The list only narrows where the check looks and is no proof of who
+# owns a directory in there: every file is opened by `lib.logsource`, which refuses
+# anything but a regular file inside the log directory.
 READ_ROOTS = ('/opt', '/srv', '/var/www')
 WILDCARDS = '*?['
 DEFAULT_TIMEOUT = 8
@@ -473,9 +474,9 @@ def get_applications(paths, roots):
     Return the directories of the applications `paths` name, each once.
 
     A path with a wildcard is a place to look: what it expands to counts if it
-    lies below one of `roots` and holds an `artisan`, in that order, so nothing is
-    looked at outside them. A path without one is taken at its word, so a mistake
-    in it is reported instead of read past.
+    lies below one of `roots` and holds an `artisan`, in that order, so nothing
+    outside them is asked for an `artisan`, read or reported. A path without one
+    is taken at its word, so a mistake in it is reported instead of read past.
     """
     found = []
     for path in paths:
@@ -617,15 +618,36 @@ def main():
     roots = [root + item for item in READ_ROOTS]
 
     # set default values for append parameters that were not specified
+    if args.EXTEND_PATH is None:
+        args.EXTEND_PATH = []
     if args.IGNORE is None:
         args.IGNORE = []
     if args.MATCH is None:
         args.MATCH = []
-    if args.EXTEND_PATH is None:
-        args.EXTEND_PATH = []
     if args.PATH is None:
         args.PATH = [root + item for item in DEFAULT_PATHS]
     args.PATH = args.PATH + args.EXTEND_PATH
+
+    # fetch data
+    paths = get_applications(args.PATH, roots)
+    if not paths:
+        lib.base.oao(
+            f'No Laravel application found in {", ".join(args.PATH)}: nothing there'
+            f' holds an `{ARTISAN}`, or it is not below {", ".join(READ_ROOTS)},'
+            f' where this check reads. Name the directory of the application with'
+            f' `--path`'
+            + ('.' if os.geteuid() == 0 else ', and run the check with sudo.'),
+            STATE_UNKNOWN,
+        )
+    found = []
+    directories = []
+    for path in paths:
+        directory, log_files = lib.base.coe(get_log_files(path, roots))
+        if directory in directories:
+            # two paths to the same logs, for example two links to one release
+            continue
+        directories.append(directory)
+        found.append((path, directory, log_files))
 
     # init some vars
     state = STATE_OK
@@ -640,30 +662,12 @@ def main():
         [lib.base.coe(item) for item in lib.txt.compile_regex(args.MATCH, '--match')],
     )
 
-    # fetch data
-    paths = get_applications(args.PATH, roots)
-    if not paths:
-        lib.base.oao(
-            f'No Laravel application found in {", ".join(args.PATH)}: nothing there'
-            f' holds an `{ARTISAN}`, or it is not below {", ".join(READ_ROOTS)},'
-            f' where this check reads. Name the directory of the application with'
-            f' `--path`'
-            + ('.' if os.geteuid() == 0 else ', and run the check with sudo.'),
-            STATE_UNKNOWN,
-        )
-    applications = []
-    directories = []
-    for path in paths:
-        directory, log_files = lib.base.coe(get_log_files(path, roots))
-        if directory in directories:
-            # two paths to the same logs, for example two links to one release
-            continue
-        directories.append(directory)
-        applications.append(
-            lib.base.coe(
-                read_application(path, directory, log_files, args, filters, since)
-            )
-        )
+    # The lines are read with the filters and the window at hand, so they are
+    # sorted by level as they come instead of being held a second time.
+    applications = [
+        lib.base.coe(read_application(path, directory, log_files, args, filters, since))
+        for path, directory, log_files in found
+    ]
     application_cnt = len(applications)
     several = application_cnt > 1
 
