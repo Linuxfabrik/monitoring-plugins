@@ -11,7 +11,6 @@
 """See the check's README for more details."""
 
 import argparse
-import datetime
 import json
 import re
 import sys
@@ -26,7 +25,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122201'
+__version__ = '2026122202'
 
 DESCRIPTION = """Monitors Grassfish digital signage players via the Grassfish API. Lists players whose
 data transfer is overdue, whose last access exceeds the configured threshold, or who
@@ -236,21 +235,6 @@ def parse_args():
     return args
 
 
-def get_seconds_since(timestamp):
-    """Return how many seconds ago a timestamp of the Grassfish API lies.
-
-    The API marks its timestamps with a trailing `Z`, the RFC 3339 sign for UTC,
-    whatever zone this host is in, so the value is read as UTC instead of as local
-    time. A timestamp ahead of the local clock counts as just now.
-    """
-    then = lib.time.timestr2epoch(
-        timestamp,
-        pattern='iso8601',
-        tzinfo=datetime.timezone.utc,
-    )
-    return max(0, lib.time.now() - then)
-
-
 def main():
     """The main function. This is where the magic happens."""
 
@@ -358,8 +342,12 @@ def main():
         cnt['players'] += 1
 
         # timestamp handling
+        # The API marks its timestamps with a trailing `Z`, the RFC 3339 sign for
+        # UTC, whatever zone this host is in.
         ts = player['LastAccess'].replace('T', ' ').replace('Z', '')
-        player['LastAccessDelta'] = get_seconds_since(player['LastAccess'])
+        player['LastAccessDelta'] = lib.time.timestrdiff(
+            lib.time.now(as_type='iso-utc'), ts
+        )
         player['LastAccess'] = (
             f'{ts} ({lib.human.seconds2human(player["LastAccessDelta"])} ago)'
         )

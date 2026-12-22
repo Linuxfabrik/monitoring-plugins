@@ -11,7 +11,6 @@
 """See the check's README for more details."""
 
 import argparse
-import datetime
 import sys
 import urllib.parse
 
@@ -26,7 +25,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122201'
+__version__ = '2026122202'
 
 DESCRIPTION = """Lists the OpenStack Cinder block storage volumes of a project and reports the
 status of every one of them. Alerts when a volume sits in a status that needs attention, for
@@ -490,28 +489,16 @@ def get_age(volume):
     stamp = get_timestamp(volume, 'updated_at') or get_timestamp(volume, 'created_at')
     if not stamp:
         return None
-    return get_seconds_since(stamp)
-
-
-def get_seconds_since(stamp):
-    """Return how many seconds ago a `get_timestamp()` value lies.
-
-    Cinder dates everything in UTC, whatever zone this host is in, so the value is
-    read as UTC instead of as local time. A timestamp ahead of the local clock
-    counts as just now.
-
-    Verified against the Cinder source (29.0.0.0rc1): `created_at` and `updated_at`
-    are set by `timeutils.utcnow()` and leave the API without a zone suffix.
-    """
-    then = lib.time.timestr2epoch(stamp, tzinfo=datetime.timezone.utc)
-    return max(0, lib.time.now() - then)
+    return lib.time.timestrdiff(lib.time.now(as_type='iso-utc'), stamp)
 
 
 def get_timestamp(volume, key):
     """Return an API timestamp as `YYYY-MM-DD hh:mm:ss`, or an empty string.
 
     Cinder answers with microseconds and without a zone suffix, Nova the other way round, so
-    both are trimmed to the second.
+    both are trimmed to the second. The value is in UTC, whatever zone this host is in:
+    `created_at` and `updated_at` are set by `timeutils.utcnow()` (verified against the
+    Cinder source, 29.0.0.0rc1).
     """
     value = volume.get(key) or ''
     return value.replace('T', ' ').replace('Z', '').split('.')[0]
@@ -634,7 +621,9 @@ def main():
             stamp = get_timestamp(volume, key)
             item[key] = stamp
             if stamp:
-                ago = lib.human.seconds2human(get_seconds_since(stamp))
+                ago = lib.human.seconds2human(
+                    lib.time.timestrdiff(lib.time.now(as_type='iso-utc'), stamp),
+                )
                 item[key] = f'{stamp} ({ago} ago)'
         if args.BRIEF and volume_state == STATE_OK:
             continue
@@ -676,7 +665,9 @@ def main():
     if total_size:
         msg += f' {lib.human.bytes2human(total_size * 1024**3)} in total.'
     if last_update:
-        ago = lib.human.seconds2human(get_seconds_since(last_update))
+        ago = lib.human.seconds2human(
+            lib.time.timestrdiff(lib.time.now(as_type='iso-utc'), last_update),
+        )
         msg += f' Last status change {last_update} UTC ({ago} ago).'
 
     perfdata += lib.base.get_perfdata('total', checked, uom=None, _min=0)
