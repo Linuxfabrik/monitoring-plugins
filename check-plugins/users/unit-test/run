@@ -98,6 +98,7 @@ TESTS = [
     {
         'id': 'warn-windows-rdp-disconnected',
         'test': 'stdout/windows-rdp-disconnected,,0',
+        'params': '--grace-disconnected=0D',
         'assert-retc': STATE_WARN,
         'assert-in': [
             'TTY: 0, PTS: 1, Disconnected: 1 [WARNING]',
@@ -107,7 +108,7 @@ TESTS = [
     {
         'id': 'ok-windows-rdp-disconnected-above-threshold',
         'test': 'stdout/windows-rdp-disconnected,,0',
-        'params': '--warning=1,20,2',
+        'params': '--grace-disconnected=0D --warning=1,20,2',
         'assert-retc': STATE_OK,
         'assert-in': ['TTY: 0, PTS: 1, Disconnected: 1'],
     },
@@ -116,7 +117,7 @@ TESTS = [
     {
         'id': 'warn-windows-two-value-threshold',
         'test': 'stdout/windows-rdp-disconnected,,0',
-        'params': '--warning=1,20',
+        'params': '--grace-disconnected=0D --warning=1,20',
         'assert-retc': STATE_WARN,
         'assert-in': ['Disconnected: 1 [WARNING]'],
     },
@@ -154,21 +155,76 @@ TESTS = [
         # The same session after `tsdiscon console`: "Getr." and no session name.
         'id': 'warn-windows-de-console-disconnected',
         'test': 'stdout/windows-de-console-disconnected,,0',
+        'params': '--grace-disconnected=0D',
         'assert-retc': STATE_WARN,
         'assert-in': ['TTY: 0, PTS: 0, Disconnected: 1 [WARNING]', "'disc'=1;"],
     },
     {
         'id': 'warn-windows-console-and-disconnected',
         'test': 'stdout/windows-console-and-disconnected,,0',
+        'params': '--grace-disconnected=0D',
         'assert-retc': STATE_WARN,
         'assert-in': ['TTY: 1 [WARNING], PTS: 0, Disconnected: 1 [WARNING]'],
     },
     {
         'id': 'ok-windows-console-and-disconnected-above-threshold',
         'test': 'stdout/windows-console-and-disconnected,,0',
-        'params': '--warning=2,20,2',
+        'params': '--grace-disconnected=0D --warning=2,20,2',
         'assert-retc': STATE_OK,
         'assert-in': ['TTY: 1, PTS: 0, Disconnected: 1'],
+    },
+    # A session that was just disconnected is somebody coming back, so by default it
+    # counts towards the thresholds only after 24 hours of idle time. The number and
+    # the graph still show it.
+    {
+        'id': 'ok-windows-disconnected-within-the-grace-period',
+        'test': 'stdout/windows-rdp-disconnected,,0',
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            'TTY: 0, PTS: 1, Disconnected: 1 (0 idle for 24h or longer)',
+            "'disc'=1;1;;0",
+        ],
+        'assert-not-in': ['[WARNING]'],
+    },
+    # Idle for 4 days, 2 hours and 36 minutes, as `query user` writes it on a
+    # Windows Server with a German display language.
+    {
+        'id': 'warn-windows-disconnected-for-four-days',
+        'test': 'stdout/windows-de-disconnected-four-days,,0',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            'TTY: 0, PTS: 0, Disconnected: 1 (1 idle for 24h or longer) [WARNING]'
+        ],
+    },
+    {
+        'id': 'ok-windows-disconnected-for-four-days-with-a-longer-grace-period',
+        'test': 'stdout/windows-de-disconnected-four-days,,0',
+        'params': '--grace-disconnected=5D',
+        'assert-retc': STATE_OK,
+        'assert-in': ['Disconnected: 1 (0 idle for 5D or longer)'],
+    },
+    # idle for 2 minutes: the grace period is over once it is reached
+    {
+        'id': 'warn-windows-disconnected-at-the-end-of-the-grace-period',
+        'test': 'stdout/windows-de-console-disconnected,,0',
+        'params': '--grace-disconnected=2m',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['Disconnected: 1 (1 idle for 2m or longer) [WARNING]'],
+    },
+    {
+        'id': 'ok-windows-disconnected-a-minute-before-the-end-of-the-grace-period',
+        'test': 'stdout/windows-de-console-disconnected,,0',
+        'params': '--grace-disconnected=3m',
+        'assert-retc': STATE_OK,
+        'assert-in': ['Disconnected: 1 (0 idle for 3m or longer)'],
+    },
+    # Synthetic: an idle time that is no time. A column the check cannot read must
+    # not silence it, so the session counts.
+    {
+        'id': 'warn-windows-disconnected-with-an-unreadable-idle-time',
+        'test': 'stdout/windows-de-disconnected-idle-unknown,,0',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['Disconnected: 1 (1 idle for 24h or longer) [WARNING]'],
     },
     # A user name outside ASCII (monitoring-plugins#681).
     {

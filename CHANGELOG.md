@@ -98,6 +98,7 @@ Monitoring Plugins:
 * scanrootkit: Reports indicators instead of rootkits, generic paths and files any user can create only warn, detects 3 more implants.
 * systemd-unit: Says why a failed unit failed, and shows its last log lines. `--unit` takes a pattern such as `tomcat@*.service` and checks every loaded unit it matches.
 * systemd-units-failed: Says why each unit failed, and shows its last log lines when the check may read the journal.
+* users: On Windows, a disconnected session warns after 24 hours of idle time instead of at once.
 
 Icinga Director:
 

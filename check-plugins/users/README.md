@@ -3,11 +3,12 @@
 
 ## Overview
 
-Counts the sessions that `w` (Linux) or `query user` (Windows) lists, by type: tty (console) and pts (SSH on Linux, RDP on Windows). On Windows, also counts disconnected sessions (closed connections without logging out). Alerts when the number of sessions of a type reaches its threshold; by default, every console session warns.
+Counts the sessions that `w` (Linux) or `query user` (Windows) lists, by type: tty (console) and pts (SSH on Linux, RDP on Windows). On Windows, also counts disconnected sessions (closed connections without logging out); those idle for `--grace-disconnected` or longer count towards the thresholds. Alerts when the number of sessions of a type reaches its threshold; by default, every console session warns.
 
 **Important Notes:**
 
-* The defaults are `--warning=1,20,1` and no `--critical`: any console session (tty) warns, 20 or more pts sessions warn, and on Windows any disconnected session warns
+* The defaults are `--warning=1,20,1` and no `--critical`: any console session (tty) warns, 20 or more pts sessions warn, and on Windows any disconnected session that has been idle for 24 hours or longer warns
+* A disconnected session keeps the credentials of its user in memory until that user logs off. `--grace-disconnected` (default: `24h`) leaves room for a lost connection or a break; the Group Policy setting "Set time limit for disconnected sessions" logs such sessions off on the server itself
 * The plugin counts sessions, not users: a user logged in twice counts twice. On RHEL 10, `w` also lists the per-user service manager (`systemd --user`) as a session without a terminal; the plugin leaves that line out of the count
 * `--warning` and `--critical` need both values, `tty,pts`. `None` leaves a threshold out (`--critical=None,50`), an empty value is not accepted
 * If running on physical hardware, consider using `--critical 1,20` (Linux) or `--critical 1,50,3` (Windows) as a starting point
@@ -35,35 +36,46 @@ Counts the sessions that `w` (Linux) or `query user` (Windows) lists, by type: t
 ## Help
 
 ```text
-usage: users [-h] [-V] [--always-ok] [-c CRIT] [--no-perfdata] [-w WARN]
+usage: users [-h] [-V] [--always-ok] [-c CRIT]
+             [--grace-disconnected GRACE_DISCONNECTED] [--no-perfdata]
+             [-w WARN]
 
 Counts the sessions that `w` (Linux) or `query user` (Windows) lists, by type:
 tty (console) and pts (SSH on Linux, RDP on Windows). On Windows, also counts
-disconnected sessions (closed connections without logging out). Alerts when
-the number of sessions of a type reaches its threshold; by default, every
-console session warns.
+disconnected sessions (closed connections without logging out); those idle for
+--grace-disconnected or longer count towards the thresholds. Alerts when the
+number of sessions of a type reaches its threshold; by default, every console
+session warns.
 
 options:
-  -h, --help           show this help message and exit
-  -V, --version        show program's version number and exit
-  --always-ok          Always returns OK.
-  -c, --critical CRIT  Threshold for the number of tty and pts sessions, in
-                       the format "tty,pts". Both values are required, `None`
-                       leaves a threshold out. On Windows, you can
-                       additionally specify a threshold for disconnected
-                       sessions in the format "tty,pts,disc". Alerts when the
-                       number reaches the threshold. Example:
-                       `--critical=3,10`. Default: [None, None, None]
-  --no-perfdata        Suppress the performance data section from the output.
-                       The status message and the exit code are unaffected, so
-                       alerting keeps working while trending data is dropped.
-  -w, --warning WARN   Threshold for the number of tty and pts sessions, in
-                       the format "tty,pts". Both values are required, `None`
-                       leaves a threshold out. On Windows, you can
-                       additionally specify a threshold for disconnected
-                       sessions in the format "tty,pts,disc". Alerts when the
-                       number reaches the threshold. Example: `--warning=1,5`.
-                       Default: [1, 20, 1]
+  -h, --help            show this help message and exit
+  -V, --version         show program's version number and exit
+  --always-ok           Always returns OK.
+  -c, --critical CRIT   Threshold for the number of tty and pts sessions, in
+                        the format "tty,pts". Both values are required, `None`
+                        leaves a threshold out. On Windows, you can
+                        additionally specify a threshold for disconnected
+                        sessions in the format "tty,pts,disc". Alerts when the
+                        number reaches the threshold. Example:
+                        `--critical=3,10`. Default: [None, None, None]
+  --grace-disconnected GRACE_DISCONNECTED
+                        Windows only: how long a disconnected session may sit
+                        idle before it counts towards the thresholds. A
+                        session that was just disconnected is somebody coming
+                        back, one left behind for days is not. A duration such
+                        as `12h`, `8D` or `2W`; `0D` disables the grace
+                        period. Default: 24h
+  --no-perfdata         Suppress the performance data section from the output.
+                        The status message and the exit code are unaffected,
+                        so alerting keeps working while trending data is
+                        dropped.
+  -w, --warning WARN    Threshold for the number of tty and pts sessions, in
+                        the format "tty,pts". Both values are required, `None`
+                        leaves a threshold out. On Windows, you can
+                        additionally specify a threshold for disconnected
+                        sessions in the format "tty,pts,disc". Alerts when the
+                        number reaches the threshold. Example:
+                        `--warning=1,5`. Default: [1, 20, 1]
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/users/
@@ -118,11 +130,28 @@ administrator         rdp-tcp#11          1  Active          .  24.08.2022 17:42
 ```
 
 
+On Windows with a German display language, if a session was disconnected and left behind:
+
+```bash
+./users
+```
+
+Output:
+
+```text
+TTY: 0, PTS: 0, Disconnected: 1 (1 idle for 24h or longer) [WARNING]
+
+BENUTZERNAME          SITZUNGSNAME       ID  STATUS  LEERLAUF   ANMELDEZEIT
+sysadmin                                  4  Getr.     4+02:36  14.12.2026 08:59
+```
+
+
 ## States
 
 * OK if the number of sessions of each type is below its warning threshold.
 * WARN if the number of tty, pts, or disconnected sessions is >= `--warning` (default: `1,20,1`, so any console session warns).
 * CRIT if the number of tty, pts, or disconnected sessions is >= `--critical` (default: none).
+* A disconnected session counts towards the thresholds once it has been idle for `--grace-disconnected` (default: `24h`) or longer, or if its idle time cannot be read. `--grace-disconnected=0D` counts every disconnected session at once. The `disc` perfdata always holds all of them.
 * UNKNOWN if `--warning` or `--critical` does not have the format `tty,pts` (Windows: `tty,pts,disc`), or `w` fails.
 * `--always-ok` suppresses all alerts and always returns OK.
 

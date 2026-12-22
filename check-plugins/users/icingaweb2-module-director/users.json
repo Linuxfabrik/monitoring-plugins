@@ -8,6 +8,9 @@
                 "--critical": {
                     "value": "$users_critical$"
                 },
+                "--grace-disconnected": {
+                    "value": "$users_grace_disconnected$"
+                },
                 "--no-perfdata": {
                     "set_if": "$users_no_perfdata$"
                 },
@@ -37,6 +40,11 @@
                     "datafield_id": 4,
                     "is_required": "n",
                     "var_filter": null
+                },
+                {
+                    "datafield_id": 5,
+                    "is_required": "n",
+                    "var_filter": null
                 }
             ],
             "imports": [],
@@ -57,6 +65,9 @@
                 "--critical": {
                     "value": "$users_windows_critical$"
                 },
+                "--grace-disconnected": {
+                    "value": "$users_windows_grace_disconnected$"
+                },
                 "--no-perfdata": {
                     "set_if": "$users_windows_no_perfdata$"
                 },
@@ -67,11 +78,6 @@
             "command": "C:\\Program Files\\icinga2\\sbin\\linuxfabrik\\users.exe",
             "disabled": false,
             "fields": [
-                {
-                    "datafield_id": 5,
-                    "is_required": "n",
-                    "var_filter": null
-                },
                 {
                     "datafield_id": 6,
                     "is_required": "n",
@@ -84,6 +90,16 @@
                 },
                 {
                     "datafield_id": 8,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 9,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 10,
                     "is_required": "n",
                     "var_filter": null
                 }
@@ -129,7 +145,7 @@
                 "tpl-service-generic"
             ],
             "max_check_attempts": 5,
-            "notes": "Counts the sessions that `w` (Linux) or `query user` (Windows) lists, by type: tty (console) and pts (SSH on Linux, RDP on Windows). On Windows, also counts disconnected sessions (closed connections without logging out). Alerts when the number of sessions of a type reaches its threshold; by default, every console session warns.",
+            "notes": "Counts the sessions that `w` (Linux) or `query user` (Windows) lists, by type: tty (console) and pts (SSH on Linux, RDP on Windows). On Windows, also counts disconnected sessions (closed connections without logging out); those idle for --grace-disconnected or longer count towards the thresholds. Alerts when the number of sessions of a type reaches its threshold; by default, every console session warns.",
             "notes_url": "https://linuxfabrik.github.io/monitoring-plugins/check-plugins/users/",
             "object_name": "tpl-service-users",
             "object_type": "template",
@@ -142,6 +158,7 @@
                 "criticality": "C",
                 "users_always_ok": false,
                 "users_critical": "None, None, None",
+                "users_grace_disconnected": "24h",
                 "users_no_perfdata": false,
                 "users_warning": "1, 20, 1"
             },
@@ -178,7 +195,7 @@
                 "tpl-service-generic"
             ],
             "max_check_attempts": 5,
-            "notes": "Counts the sessions that `w` (Linux) or `query user` (Windows) lists, by type: tty (console) and pts (SSH on Linux, RDP on Windows). On Windows, also counts disconnected sessions (closed connections without logging out). Alerts when the number of sessions of a type reaches its threshold; by default, every console session warns.",
+            "notes": "Counts the sessions that `w` (Linux) or `query user` (Windows) lists, by type: tty (console) and pts (SSH on Linux, RDP on Windows). On Windows, also counts disconnected sessions (closed connections without logging out); those idle for --grace-disconnected or longer count towards the thresholds. Alerts when the number of sessions of a type reaches its threshold; by default, every console session warns.",
             "notes_url": "https://linuxfabrik.github.io/monitoring-plugins/check-plugins/users/",
             "object_name": "tpl-service-users-windows",
             "object_type": "template",
@@ -191,6 +208,7 @@
                 "criticality": "C",
                 "users_windows_always_ok": false,
                 "users_windows_critical": "None, None, None",
+                "users_windows_grace_disconnected": "24h",
                 "users_windows_no_perfdata": false,
                 "users_windows_warning": "1, 20, 1"
             },
@@ -221,6 +239,17 @@
             "uuid": "80d593b3-e40e-46ac-a82a-35a0b2ddf300"
         },
         "3": {
+            "varname": "users_grace_disconnected",
+            "caption": "Users: Grace Disconnected",
+            "description": "Windows only: how long a disconnected session may sit idle before it counts towards the thresholds. A session that was just disconnected is somebody coming back, one left behind for days is not. A duration such as `12h`, `8D` or `2W`; `0D` disables the grace period.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "c321d85f-30c0-4b7a-b765-68040a1e0d1c"
+        },
+        "4": {
             "varname": "users_no_perfdata",
             "caption": "Users: No Perfdata?",
             "description": "Suppress the performance data section from the output. The status message and the exit code are unaffected, so alerting keeps working while trending data is dropped.",
@@ -229,7 +258,7 @@
             "settings": {},
             "uuid": "23793d46-5117-4b9e-88d4-c8a653cec454"
         },
-        "4": {
+        "5": {
             "varname": "users_warning",
             "caption": "Users: Warning",
             "description": "Threshold for the number of tty and pts sessions, in the format \"tty,pts\". Both values are required, `None` leaves a threshold out. On Windows, you can additionally specify a threshold for disconnected sessions in the format \"tty,pts,disc\". Alerts when the number reaches the threshold. Example: `--warning=1,5`.",
@@ -240,7 +269,7 @@
             },
             "uuid": "aab00f82-f7f2-4cec-87a4-bb0593497959"
         },
-        "5": {
+        "6": {
             "varname": "users_windows_always_ok",
             "caption": "Users: Always OK?",
             "description": "Always returns OK.",
@@ -249,7 +278,7 @@
             "settings": {},
             "uuid": "74f9a2da-d83a-4660-91ea-38f573733357"
         },
-        "6": {
+        "7": {
             "varname": "users_windows_critical",
             "caption": "Users: Critical",
             "description": "Threshold for the number of tty and pts sessions, in the format \"tty,pts\". Both values are required, `None` leaves a threshold out. On Windows, you can additionally specify a threshold for disconnected sessions in the format \"tty,pts,disc\". Alerts when the number reaches the threshold. Example: `--critical=3,10`.",
@@ -260,7 +289,18 @@
             },
             "uuid": "4da14e03-68e0-49d8-9855-af0dadaf23a3"
         },
-        "7": {
+        "8": {
+            "varname": "users_windows_grace_disconnected",
+            "caption": "Users: Grace Disconnected",
+            "description": "Windows only: how long a disconnected session may sit idle before it counts towards the thresholds. A session that was just disconnected is somebody coming back, one left behind for days is not. A duration such as `12h`, `8D` or `2W`; `0D` disables the grace period.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "2252cd9b-1e23-4f0c-9890-c6e67f133557"
+        },
+        "9": {
             "varname": "users_windows_no_perfdata",
             "caption": "Users: No Perfdata?",
             "description": "Suppress the performance data section from the output. The status message and the exit code are unaffected, so alerting keeps working while trending data is dropped.",
@@ -269,7 +309,7 @@
             "settings": {},
             "uuid": "6f417810-7039-4a63-befe-425b5d58916d"
         },
-        "8": {
+        "10": {
             "varname": "users_windows_warning",
             "caption": "Users: Warning",
             "description": "Threshold for the number of tty and pts sessions, in the format \"tty,pts\". Both values are required, `None` leaves a threshold out. On Windows, you can additionally specify a threshold for disconnected sessions in the format \"tty,pts,disc\". Alerts when the number reaches the threshold. Example: `--warning=1,5`.",

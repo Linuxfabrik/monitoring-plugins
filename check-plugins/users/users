@@ -21,19 +21,26 @@ import lib.shell
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102701'
+__version__ = '2026122201'
 
 DESCRIPTION = """Counts the sessions that `w` (Linux) or `query user` (Windows) lists,
 by type: tty (console) and pts (SSH on Linux, RDP on Windows). On Windows, also counts
-disconnected sessions (closed connections without logging out). Alerts when the number
-of sessions of a type reaches its threshold; by default, every console session warns."""
+disconnected sessions (closed connections without logging out); those idle for
+--grace-disconnected or longer count towards the thresholds. Alerts when the number of
+sessions of a type reaches its threshold; by default, every console session warns."""
 
-DEFAULT_WARN_PTS = 20
-DEFAULT_WARN_DISC = 1
-DEFAULT_WARN_TTY = 1
-DEFAULT_CRIT_PTS = None
 DEFAULT_CRIT_DISC = None
+DEFAULT_CRIT_PTS = None
 DEFAULT_CRIT_TTY = None
+DEFAULT_GRACE_DISCONNECTED = '24h'
+DEFAULT_WARN_DISC = 1
+DEFAULT_WARN_PTS = 20
+DEFAULT_WARN_TTY = 1
+
+# The IDLE TIME column of `query user`: minutes, `hours:minutes` or
+# `days+hours:minutes`. A session without idle time shows `.`, and one Windows knows
+# no idle time for a translated word (`none`, `Kein`).
+IDLE_TIME = re.compile(r'^(?:(?:(\d+)\+)?(\d+):)?(\d+)$')
 
 # the WHAT column of the `manager` session, e.g. `/usr/lib/systemd/systemd --user`
 SYSTEMD_USER_MANAGER = re.compile(r'(?:^|[\s/])systemd --user$')
@@ -76,6 +83,19 @@ def parse_args():
         'Example: `--critical=3,10`. '
         'Default: %(default)s',
         type=lib.args.csv,
+    )
+
+    parser.add_argument(
+        '--grace-disconnected',
+        help='Windows only: how long a disconnected session may sit idle before it '
+        'counts towards the thresholds. '
+        'A session that was just disconnected is somebody coming back, one left '
+        'behind for days is not. '
+        'A duration such as `12h`, `8D` or `2W`; `0D` disables the grace period. '
+        'Default: %(default)s',
+        dest='GRACE_DISCONNECTED',
+        type=lib.args.duration,
+        default=DEFAULT_GRACE_DISCONNECTED,
     )
 
     parser.add_argument(
@@ -165,8 +185,32 @@ def parse_linux_output(s):
     return s, count_tty, count_pts
 
 
-def parse_windows_output(s):
+def get_idle_seconds(value):
+    """Return the idle time `query user` prints for a session in seconds, or None.
+
+    None stands for a value that is not a time, which is what Windows prints for a
+    session it knows no idle time for. Microsoft documents the column as minutes
+    only. `.`, plain minutes and `Kein` were captured on Windows Server 2025,
+    `4+02:36` (days+hours:minutes) on a Windows Server with a German display
+    language. `3:11` (hours:minutes) and `none` are known from output others
+    published, not from a capture of our own.
+    """
+    if value == '.':
+        return 0
+    match = IDLE_TIME.match(value)
+    if not match:
+        return None
+    days, hours, minutes = (int(item or 0) for item in match.groups())
+    return days * 86400 + hours * 3600 + minutes * 60
+
+
+def parse_windows_output(s, grace=0):
     """Parse the output of `query user` on Windows.
+
+    Returns the lines and the number of console, RDP and disconnected sessions,
+    and how many of the disconnected ones have been idle for `grace` seconds or
+    longer. A disconnected session whose idle time cannot be read counts as one of
+    those: a column this check cannot read must not silence it.
 
     Cuts the session name at the columns the header gives it, the way
     `parse_linux_output()` reads the TTY column. A disconnected session has no
@@ -180,14 +224,14 @@ def parse_windows_output(s):
     # would shift every header position by one.
     s = [line for line in s.rstrip().splitlines() if line.strip()]
     if not s:
-        return s, 0, 0, 0
+        return s, 0, 0, 0, 0
 
     columns = [m.start() for m in re.finditer(r'\S+', s[0])]
     if len(columns) < 3:
-        return s, 0, 0, 0
+        return s, 0, 0, 0, 0
     name_start, name_end = columns[1], columns[2]
 
-    count_tty, count_pts, count_disc = 0, 0, 0
+    count_tty, count_pts, count_disc, count_due = 0, 0, 0, 0
     for line in s[1:]:
         value = line[name_start:name_end].strip()
         if value == 'console':
@@ -196,8 +240,13 @@ def parse_windows_output(s):
             count_pts += 1
         elif value == '':
             count_disc += 1
+            # what follows the session name: ID, STATE, IDLE TIME, LOGON TIME
+            fields = line[name_end:].split()
+            idle = get_idle_seconds(fields[2]) if len(fields) > 2 else None
+            if idle is None or idle >= grace:
+                count_due += 1
 
-    return s, count_tty, count_pts, count_disc
+    return s, count_tty, count_pts, count_disc, count_due
 
 
 def main():
@@ -245,7 +294,9 @@ def main():
             stdout, _, _ = lib.base.coe(lib.shell.shell_exec(cmd))
             # Could not find any documentation in the return codes of 'query user'
             # (%ERRORLEVEL% is always 1).
-            lines, count_tty, count_pts, count_disc = parse_windows_output(stdout)
+            lines, count_tty, count_pts, count_disc, count_due = parse_windows_output(
+                stdout, args.GRACE_DISCONNECTED
+            )
         else:
             cmd = ['/usr/bin/w']
             # Without a terminal, `w` cuts the WHAT column to `COLUMNS` if that is
@@ -260,7 +311,9 @@ def main():
         # do not call the command, put in test data
         stdout, _, _ = lib.lftest.test(args.TEST)
         if windows:
-            lines, count_tty, count_pts, count_disc = parse_windows_output(stdout)
+            lines, count_tty, count_pts, count_disc, count_due = parse_windows_output(
+                stdout, args.GRACE_DISCONNECTED
+            )
         else:
             lines, count_tty, count_pts = parse_linux_output(stdout)
 
@@ -285,11 +338,15 @@ def main():
         msg += f', PTS: {count_pts}' + lib.base.state2str(pts_state, prefix=' ')
 
         if windows:
-            disc_state = lib.base.get_state(count_disc, WARN_DISC, CRIT_DISC)
+            # only the sessions left behind for longer than the grace period count
+            # towards the thresholds; the number and the graph show all of them
+            disc_state = lib.base.get_state(count_due, WARN_DISC, CRIT_DISC)
             state = lib.base.get_worst(state, disc_state)
-            msg += f', Disconnected: {count_disc}' + lib.base.state2str(
-                disc_state, prefix=' '
-            )
+            msg += f', Disconnected: {count_disc}'
+            if count_disc and args.GRACE_DISCONNECTED:
+                # the duration renders as the operator wrote it
+                msg += f' ({count_due} idle for {args.GRACE_DISCONNECTED} or longer)'
+            msg += lib.base.state2str(disc_state, prefix=' ')
 
         msg += '\n\n' + '\n'.join(lines)
 
