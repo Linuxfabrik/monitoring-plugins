@@ -8,11 +8,9 @@
 
 # https://github.com/Linuxfabrik/monitoring-plugins/blob/main/CONTRIBUTING.md
 
-import atexit
 import datetime
 import os
 import re
-import shutil
 import sys
 import unittest
 
@@ -25,34 +23,24 @@ from lib.globals import STATE_OK, STATE_WARN
 # against local time shows up on a CI runner in UTC as well; the plugin inherits it.
 os.environ['TZ'] = 'Europe/Zurich'
 
+
 # How long ago a timestamp lies is told against today, so a fixture is copied with
 # its timestamps set to 7.5 hours ago, in UTC. The copy lives below unit-test/, the
 # only place `--test` reads from, in a directory of this process, so parallel runs do
 # not delete each other's files.
-SHIFTED = f'shifted-{os.getpid()}'
-
-
-def _shift_fixture(name, pattern):
-    """Write a copy of a fixture whose timestamps are 7.5 hours old."""
-    here = os.path.dirname(os.path.abspath(__file__))
-    target = os.path.join(here, SHIFTED)
-    os.makedirs(target, exist_ok=True)
-    atexit.register(shutil.rmtree, target, ignore_errors=True)
+def _age(pattern):
+    """Return a change that sets the timestamps `pattern` finds to 450 minutes ago."""
     stamp = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(
         minutes=450
     )
-    with open(os.path.join(here, 'stdout', name), encoding='utf-8') as f:
-        content = f.read()
-    content = re.sub(
-        pattern,
-        lambda m: f'{m.group(1)}{stamp:%Y-%m-%dT%H:%M:%SZ}"',
-        content,
+    return lambda text: re.sub(
+        pattern, lambda m: f'{m.group(1)}{stamp:%Y-%m-%dT%H:%M:%SZ}"', text
     )
-    with open(os.path.join(target, name), 'w', encoding='utf-8') as f:
-        f.write(content)
 
 
-_shift_fixture('player-licensed-transfer-complete', r'("LastAccess": ")[^"]+"')
+PLAYER = lib.lftest.shift_fixture(
+    'player-licensed-transfer-complete', _age(r'("LastAccess": ")[^"]+"')
+)
 
 TESTS = [
     {
@@ -172,7 +160,7 @@ TESTS = [
         # Seen 7.5 hours ago, which is within the 8 hours allowed. Read as local time,
         # the UTC timestamp would be an hour or two older and alert.
         'id': 'ok-the-age-does-not-depend-on-the-time-zone',
-        'test': f'{SHIFTED}/player-licensed-transfer-complete,,0',
+        'test': f'{PLAYER},,0',
         'params': '--hostname=example.com --token=linuxfabrik',
         'assert-retc': STATE_OK,
         'assert-in': ['Everything is ok.'],

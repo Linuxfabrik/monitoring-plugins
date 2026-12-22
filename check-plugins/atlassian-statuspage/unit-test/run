@@ -8,11 +8,9 @@
 
 # https://github.com/Linuxfabrik/monitoring-plugins/blob/main/CONTRIBUTING.md
 
-import atexit
 import datetime
 import json
 import os
-import shutil
 import sys
 import unittest
 
@@ -26,32 +24,26 @@ from lib.globals import STATE_CRIT, STATE_OK, STATE_WARN
 # inherits it.
 os.environ['TZ'] = 'America/New_York'
 
+
 # Whether a maintenance has started is told against today, so the fixture is copied
 # with its maintenance in progress started 30 minutes ago. The copy lives below
 # unit-test/, the only place `--test` reads from, in a directory of this process, so
 # parallel runs do not delete each other's files.
-SHIFTED = f'shifted-{os.getpid()}'
-
-
-def _shift_fixture(name):
-    """Write a copy of a fixture whose maintenance in progress started 30 minutes ago."""
-    here = os.path.dirname(os.path.abspath(__file__))
-    target = os.path.join(here, SHIFTED)
-    os.makedirs(target, exist_ok=True)
-    atexit.register(shutil.rmtree, target, ignore_errors=True)
+def _start_maintenance(text):
+    """Let the maintenance in progress have started 30 minutes ago."""
     started = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(
         minutes=30
     )
-    with open(os.path.join(here, 'stdout', name), encoding='utf-8') as f:
-        content = json.load(f)
+    content = json.loads(text)
     for maint in content['scheduled_maintenances']:
         if maint['status'] == 'in_progress':
             maint['scheduled_for'] = f'{started:%Y-%m-%dT%H:%M:%S}.000Z'
-    with open(os.path.join(target, name), 'w', encoding='utf-8') as f:
-        json.dump(content, f)
+    return json.dumps(content)
 
 
-_shift_fixture('minor-cloudflare-with-maintenances')
+MAINTENANCE = lib.lftest.shift_fixture(
+    'minor-cloudflare-with-maintenances', _start_maintenance
+)
 
 # Fixtures were captured from the `/api/v2/summary.json` endpoint of real
 # Atlassian-Statuspage-powered pages (or are synthetic where noted):
@@ -192,7 +184,7 @@ TESTS = [
         # A maintenance that started 30 minutes ago is ongoing, whatever zone the host
         # is in. Its start taken for local time would still be 4.5 hours away.
         'id': 'warn-a-started-maintenance-is-ongoing-in-any-time-zone',
-        'test': f'{SHIFTED}/minor-cloudflare-with-maintenances,,0',
+        'test': f'{MAINTENANCE},,0',
         'assert-retc': STATE_WARN,
         'assert-in': ['Ongoing maintenance since '],
     },
