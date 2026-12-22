@@ -157,6 +157,7 @@ Monitoring Plugins:
 * aide-logfile: The difference graphs no longer break off for hours after an accepted AIDE database update.
 * apache-httpd-logfile, mysql-logfile, php-fpm-logfile, postfix-logfile, sshd-logfile: An empty log right after a rotation no longer hides what the rotated log holds.
 * apache-httpd-security: A lock file in `/tmp` or a core dump directory in the document root gets the advice to move it, instead of a `chmod` that would break `/tmp`.
+* atlassian-statuspage: A maintenance that just started is reported as ongoing, whatever time zone the monitoring host is in.
 * dmesg: Ignores `SMBus base address uninitialized` on Intel hosts too.
 * grassfish-players, grassfish-screens: The age of the last access or update is no longer off by the UTC offset of the host.
 * graylog-version: No longer times out right after a reboot on RHEL 8.

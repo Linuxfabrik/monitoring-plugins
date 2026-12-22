@@ -24,7 +24,7 @@ import lib.url
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026083001'
+__version__ = '2026122201'
 
 DESCRIPTION = """Monitors a public Atlassian Statuspage for incidents, degraded services, and scheduled
 maintenance windows. Reports the overall status indicator, the name and latest update of
@@ -289,6 +289,7 @@ def main():
         # as "Type" for consistency with the statuspal plugin, where that
         # column shows values like "scheduled" or "emergency-maintenance".
         row = {
+            'scheduled_for': maint.get('scheduled_for') or '',
             'title': maint.get('name') or '',
             'type': maint.get('status') or '',
             'starts_at': fmt_ts(maint.get('scheduled_for')),
@@ -380,8 +381,18 @@ def main():
     # fact before any other detail
     if active_maint_rows:
         first_maint = active_maint_rows[0]
-        now_iso = lib.time.now(as_type='iso')
-        if first_maint['starts_at'] and first_maint['starts_at'] <= now_iso:
+        # Statuspage dates in the time zone of the page and says so with a UTC
+        # offset, which is not necessarily the zone of this host, so the moments are
+        # compared and not the wall clock times.
+        try:
+            started = lib.time.timestr2epoch(
+                first_maint['scheduled_for'],
+                pattern='iso8601',
+                tzinfo=lib.time.get_timezone(page_tz),
+            )
+        except ValueError:
+            started = None
+        if started is not None and started <= lib.time.now():
             msg = (
                 f'Ongoing maintenance since {first_maint["starts_at"]}: '
                 f'{first_maint["title"]}\n{msg}'
