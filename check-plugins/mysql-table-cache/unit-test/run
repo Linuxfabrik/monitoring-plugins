@@ -40,6 +40,7 @@ Requirements:
 import os
 import subprocess  # nosec B404 - the test runs commands from argv lists, never through a shell
 import sys
+import time
 import unittest
 
 sys.path.insert(0, '..')
@@ -90,6 +91,29 @@ def _check_image(test, containerfile):
         test.assertEqual(result.returncode, STATE_OK)
         test.assertRegex(combined, r'[Tt]able cache hit rate')
         test.assertIn('warming up', combined)
+
+        # The option group `other` stands for a second server. Its first run must
+        # not compute rates from the counters saved for the first server.
+        with open(defaults_file, encoding='utf-8') as f:
+            options = f.read()
+        with open(defaults_file, 'a', encoding='utf-8') as f:
+            f.write(options.replace('[client]', '[other]'))
+        # Rates need two runs at least one second apart.
+        time.sleep(2)
+        for group, has_rates in (
+            ('other', False),
+            ('client', True),
+        ):
+            result = subprocess.run(  # nosec B603 - argv list, no shell
+                [*cmd, f'--defaults-group={group}'],
+                cwd=os.path.dirname(os.path.abspath(__file__)),
+                capture_output=True,
+                text=True,
+            )
+            combined = result.stdout + result.stderr
+            print(f'Script output (group {group}):\n{combined.strip()}', flush=True)
+            test.assertIn("|'mysql_", combined)
+            test.assertEqual('_per_second' in combined, has_rates, combined)
 
 
 lib.lftest.attach_each(TestCheck, CONTAINERFILES, _check_image)

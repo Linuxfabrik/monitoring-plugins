@@ -21,7 +21,7 @@ import lib.human
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026071201'
+__version__ = '2026122301'
 
 DESCRIPTION = """Checks the rate of slow queries in MySQL/MariaDB (`Slow_queries` /
 `Questions`). A high ratio means many queries are exceeding `long_query_time` and
@@ -263,7 +263,7 @@ def main():
     # the cache table if an upgrade from a previous schema is detected.
     rates = lib.db_sqlite.per_second_deltas(
         SQLITE_DB,
-        'mysql-slow-queries',
+        f'{args.DEFAULTS_FILE}:{args.DEFAULTS_GROUP}',
         {'slow_queries': slow_queries},
     )
     slow_queries_per_s = round(rates['slow_queries'], 2) if rates is not None else None

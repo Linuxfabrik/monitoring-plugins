@@ -154,6 +154,7 @@ Monitoring Plugins:
 
 * No traceback on `null` lists, no `None` or padding in tables (all redfish-\* checks).
 * A `--lookback` below one second ends in UNKNOWN instead of a window that counts nothing (icinga-topflap-services and the `*-logfile` checks for Apache, MySQL, PHP-FPM, Postfix and sshd).
+* Rates per second are right when one host checks several database servers, instead of being computed from another server's counters (all mysql-\* checks that report rates, [#1671](https://github.com/Linuxfabrik/monitoring-plugins/issues/1671)).
 * about-me: Rocket.Chat running as a rootless Podman container under `/opt/rocketchat` gets its tag again, hosts with the LFOps system update are detected without `notify-and-schedule`, a `wiki` directory without MediaWiki no longer gets the `mediawiki` tag, services that run as instances of a template unit (such as `tomcat@author` or `openvpn-server@server`) are found, a host with only the MariaDB or MySQL client is no longer tagged as a database server, a Tomcat without a unit of its own (as on a FreeIPA server) no longer gets the `apache-tomcat` tag, and PostgreSQL from the PGDG repository (`postgresql-18.service`) gets its tag.
 * aide-logfile: The difference graphs no longer break off for hours after an accepted AIDE database update.
 * apache-httpd-logfile, mysql-logfile, php-fpm-logfile, postfix-logfile, sshd-logfile: An empty log right after a rotation no longer hides what the rotated log holds.
