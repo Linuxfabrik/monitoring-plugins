@@ -8,7 +8,6 @@
 
 # https://github.com/Linuxfabrik/monitoring-plugins/blob/main/CONTRIBUTING.md
 
-import atexit
 import datetime
 import os
 import re
@@ -54,31 +53,24 @@ from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 CAPTURED = '20261220T100000Z'
 PATTERN = '%Y%m%dT%H%M%SZ'
 RE_TIMESTAMP = re.compile(r'[0-9]{8}T[0-9]{6}Z')
-SHIFTED = f'shifted-{os.getpid()}'
 
 
-def _shift_fixtures():
-    """Write a copy of every fixture, moved to the moment of this run."""
-    here = os.path.dirname(os.path.abspath(__file__))
-    target = os.path.join(here, SHIFTED)
-    os.makedirs(target, exist_ok=True)
-    atexit.register(shutil.rmtree, target, ignore_errors=True)
+def _move(text):
+    """Move every timestamp by the time since CAPTURED."""
     now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
     delta = now - datetime.datetime.strptime(CAPTURED, PATTERN)
-    for name in os.listdir(os.path.join(here, 'stdout')):
-        with open(os.path.join(here, 'stdout', name)) as f:
-            content = f.read()
-        content = RE_TIMESTAMP.sub(
-            lambda m: (
-                datetime.datetime.strptime(m.group(0), PATTERN) + delta
-            ).strftime(PATTERN),
-            content,
-        )
-        with open(os.path.join(target, name), 'w') as f:
-            f.write(content)
+    return RE_TIMESTAMP.sub(
+        lambda m: (datetime.datetime.strptime(m.group(0), PATTERN) + delta).strftime(
+            PATTERN
+        ),
+        text,
+    )
 
 
-_shift_fixtures()
+# every fixture is copied, moved to the moment of this run
+HERE = os.path.dirname(os.path.abspath(__file__))
+for _name in os.listdir(os.path.join(HERE, 'stdout')):
+    SHIFTED = os.path.dirname(lib.lftest.shift_fixture(_name, _move))
 
 ABORTED = f'{SHIFTED}/container-aborted-full,,0'
 MIXED = f'{SHIFTED}/account-mixed,,0'
@@ -232,6 +224,31 @@ TESTS = [
             '(404 Not Found).',
             'backup99.example.com ! not readable',
         ],
+    },
+    {
+        # "Everything is ok" would be a lie about a container nobody looked into.
+        'id': 'warn-one-container-not-listed-in-time',
+        'test': f'{SHIFTED}/account-one-container-not-listed,,0',
+        'params': '',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            '1 backup is ok, the oldest is from',
+            'Not everything was read within 50s [WARNING], raise `--timeout`',
+        ],
+        'assert-not-in': ['Everything is ok', 'could not be read'],
+    },
+    {
+        'id': 'warn-one-container-unreadable-next-to-a-good-backup',
+        'test': f'{SHIFTED}/account-one-container-unreadable,,0',
+        'params': '',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            '1 backup is ok, the oldest is from',
+            '1 container could not be read [WARNING]: backup02.example.com '
+            '(503 Service Unavailable).',
+            'not readable',
+        ],
+        'assert-not-in': ['Everything is ok', 'Not everything was read'],
     },
     {
         'id': 'unknown-container-missing-ignored',

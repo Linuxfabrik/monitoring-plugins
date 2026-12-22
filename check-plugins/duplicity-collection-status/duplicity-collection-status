@@ -28,7 +28,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122202'
+__version__ = '2026122203'
 
 DESCRIPTION = """Checks the age of the last complete duplicity backup of every backup found in a
 storage location, by reading the names of the files duplicity left there. Works without
@@ -461,15 +461,25 @@ def get_test_data(args, container, prefix):
     """Read a storage location from a fixture.
 
     The fixture maps each container to its object listing, as Swift answers it. The
-    container and the path of `--url` select from it as they do from the store.
+    container and the path of `--url` select from it as they do from the store. A
+    container mapped to a string instead was not readable for that reason, and one
+    mapped to `null` was not listed because the time ran out.
     """
     backups = {}
+    truncated = False
+    unreadable = {}
     document = lib.lftest.test_json(args.TEST)
     if container and container not in document:
         # the store answers a listing of a container it does not have with a 404
         return (backups, False, {container: '404 Not Found'})
     for name, listing in document.items():
         if container and name != container:
+            continue
+        if listing is None:
+            truncated = True
+            continue
+        if isinstance(listing, str):
+            unreadable[name] = listing
             continue
         for item in listing:
             if not item['name'].startswith(prefix):
@@ -481,7 +491,7 @@ def get_test_data(args, container, prefix):
                 filename,
                 int(item.get('bytes') or 0),
             )
-    return (backups, False, {})
+    return (backups, truncated, unreadable)
 
 
 def get_last_backup(sets):
