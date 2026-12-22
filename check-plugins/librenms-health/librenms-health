@@ -24,7 +24,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122201'
+__version__ = '2026122202'
 
 DESCRIPTION = """Retrieves hardware sensor information (temperature, humidity, voltage, power, etc.)
 and wireless sensor information (clients, utilization, signal, etc.) for each device
@@ -368,7 +368,7 @@ def main():
                 s.sensor_limit_warn,
                 s.sensor_limit_low,
                 s.sensor_limit_low_warn,
-                s.lastupdate,
+                UNIX_TIMESTAMP(s.lastupdate) AS lastupdate,
                 s.sensor_class,
                 s.sensor_type,
                 st.state_descr,
@@ -416,7 +416,7 @@ def main():
                 s.sensor_limit_warn,
                 s.sensor_limit_low,
                 s.sensor_limit_low_warn,
-                s.lastupdate,
+                UNIX_TIMESTAMP(s.lastupdate) AS lastupdate,
                 s.sensor_class,
                 s.sensor_type,
                 NULL AS state_descr,
@@ -529,8 +529,13 @@ def main():
         if sensor_range:
             sensor['sensor_current'] = f'{sensor["sensor_current"]} ({sensor_range})'
         if sensor['lastupdate']:
-            delta = lib.time.now(as_type='datetime') - sensor['lastupdate']
-            sensor['lastupdate'] = lib.human.seconds2human(delta.total_seconds())
+            # `lastupdate` is a TIMESTAMP, which the database hands out in the time
+            # zone of the session, so the query asks for its UNIX time instead: that
+            # is the same moment whatever zone the database, LibreNMS and this host
+            # are in. Verified against MariaDB 11.4: the column read 12:50, 17:50
+            # and 04:50 under three session zones, UNIX_TIMESTAMP() stayed the same.
+            age = max(0, lib.time.now() - int(sensor['lastupdate']))
+            sensor['lastupdate'] = lib.human.seconds2human(age)
 
     # --brief hides the sensors that are ok; they still count and still drive the state
     if args.BRIEF:

@@ -28,7 +28,12 @@ The humidity fixtures share one limit set (low crit 30, low warn 35, high
 warn 65, high crit 70) and only vary the current reading.
 """
 
+import atexit
+import json
+import os
+import shutil
 import sys
+import time
 
 sys.path.insert(0, '..')
 
@@ -37,7 +42,40 @@ import unittest
 import lib.lftest
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
+# How long ago a sensor changed is told against today, so the fixture is copied with
+# every sensor last updated 2 hours and 15 minutes ago. The copy lives below
+# unit-test/, the only place `--test` reads from, in a directory of this process, so
+# parallel runs do not delete each other's files.
+SHIFTED = f'shifted-{os.getpid()}'
+
+
+def _shift_fixture(name):
+    """Write a copy of a fixture whose sensors were last updated 2h 15m ago."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    target = os.path.join(here, SHIFTED)
+    os.makedirs(target, exist_ok=True)
+    atexit.register(shutil.rmtree, target, ignore_errors=True)
+    with open(os.path.join(here, 'stdout', name), encoding='utf-8') as f:
+        content = json.load(f)
+    for row in content:
+        # the UNIX time the query asks the database for
+        row['lastupdate'] = int(time.time()) - 8100
+    with open(os.path.join(target, name), 'w', encoding='utf-8') as f:
+        json.dump(content, f)
+
+
+_shift_fixture('all-ok')
+
 TESTS = [
+    {
+        # The age of a reading is the distance between two moments, so it does not
+        # depend on the time zone of the database, of LibreNMS or of this host.
+        'id': 'ok-lengthy-shows-when-a-sensor-last-changed',
+        'test': f'{SHIFTED}/all-ok,,0',
+        'params': '--lengthy',
+        'assert-retc': STATE_OK,
+        'assert-regex': r'lgpEnvSupplyAirHumidity.*! 2h 15m ',
+    },
     {
         # Numeric sensor above its high critical limit (71.7 >= 70). No
         # state_translations row exists for numeric sensors, so the plugin
