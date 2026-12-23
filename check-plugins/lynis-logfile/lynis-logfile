@@ -26,8 +26,15 @@ import lib.time
 import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
+try:
+    import psutil
+
+    HAVE_PSUTIL = True
+except ImportError:
+    HAVE_PSUTIL = False
+
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026110201'
+__version__ = '2026122301'
 
 DESCRIPTION = """Evaluates the report of the lynis security audit that runs on the host once a
 day, for example through lynis.timer, and reports the hardening index, the findings (the
@@ -56,6 +63,11 @@ MIN_FULL_AUDIT_TESTS = 100
 # size. Everything else on the host stays out of reach, a planted symlink included.
 PROFILE_ROOTS = ['/etc/lynis', '/usr/local/etc/lynis', '/usr/local/lynis']
 PROFILE_MAX_BYTES = 1024 * 1024
+# The test that reports a pending reboot, as a warning "Reboot of system is most
+# likely needed" (include/tests_kernel, lynis 3.1.7). It is the one finding a host
+# settles without a new audit: where the daily update reboots the host after the
+# daily audit, the report keeps asking for that reboot until the next audit.
+REBOOT_TEST = 'KRNL-5830'
 # the online documentation of this check
 DOCS_URL = f'{lib.args.DOCS_BASE_URL}/check-plugins/lynis-logfile/'
 
@@ -249,6 +261,7 @@ def main():
         # a value in the report carries what the host's configuration holds
         text = lib.txt.to_text(raw, errors='strict_or_latin1')
         running = audit_running()
+        boot_time = psutil.boot_time() if HAVE_PSUTIL else None
         success, raw_profile = lib.disk.read_file(
             args.CONFIG_FILE,
             binary=True,
@@ -278,6 +291,11 @@ def main():
         profile = lib.lftest.test_text(
             args.TEST, path=f'{args.TEST[0]}-profile', missing_ok=True
         )
+        # the moment the host booted, in the form the report writes its own times
+        booted = lib.lftest.test_text(
+            args.TEST, path=f'{args.TEST[0]}-boot', missing_ok=True
+        )
+        boot_time = lib.time.timestr2epoch(booted.strip()) if booted else None
 
     # init some vars
     msg = ''
@@ -353,13 +371,20 @@ def main():
 
     # lynis writes the end of the audit in the host's local time, and this check
     # runs on the same host
-    age = max(0, lib.time.now() - lib.time.timestr2epoch(report['report_datetime_end']))
+    audit_end = lib.time.timestr2epoch(report['report_datetime_end'])
+    age = max(0, lib.time.now() - audit_end)
     age_state = STATE_OK
     if args.MAX_AGE and age > args.MAX_AGE * 3600:
         age_state = STATE_WARN
     index = report['hardening_index']
     index_state = lib.base.get_state(index, args.WARN, args.CRIT, _operator='range')
     findings = lib.lynis.parse_findings(report['warnings'])
+    # A reboot the audit asked for has happened if the host booted after it. Whether
+    # the host came up on the latest kernel is for the next audit to say.
+    rebooted = []
+    if boot_time is not None and boot_time > audit_end:
+        rebooted = [row for row in findings if row['test'] == REBOOT_TEST]
+        findings = [row for row in findings if row['test'] != REBOOT_TEST]
     suggestions = lib.lynis.parse_findings(report['suggestions'])
     # Every lynis warning counts: a warning is a concrete finding, not noise. To
     # accept one, suppress it in the host's lynis profile (skip-test=...), not in
@@ -377,6 +402,11 @@ def main():
         f'audited {lib.human.seconds2human(age)} ago'
         f'{lib.base.state2str(age_state, prefix=" ")}'
     )
+    if rebooted:
+        msg += (
+            f'\n\nLeft out: {REBOOT_TEST} "{rebooted[0]["finding"]}", because the '
+            'host has booted since the audit.'
+        )
     if age_state != STATE_OK:
         msg += (
             f'\n\nThe last audit finished at {report["report_datetime_end"]}, which is '
