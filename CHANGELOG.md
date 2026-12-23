@@ -174,11 +174,12 @@ Monitoring Plugins:
 * mysql-logfile: A MariaDB restart counts as one shutdown, and denied logins no longer come with "No errors or warnings found".
 * mysql-memory: No more false alarms from a large `max_allowed_packet` or `join_buffer_size` on MariaDB 11, and the Performance Schema memory is counted.
 * mysql-perf-metrics: No longer takes a VMware virtual disk for an HDD, and says when it cannot tell the disk type.
+* mysql-storage-engines: No longer warns about an unused InnoDB on a server without any table.
 * mysql-table-definition-cache: No longer counts the `information_schema` tables, which never take a slot in the cache.
 * needs-restarting: The first run after a reboot no longer breaks the RPM database on RHEL 8, and a broken RPM database returns UNKNOWN instead of a pending reboot.
 * network-port-tcp: A slow name lookup ends after `--timeout` instead of running into the timeout of the monitoring server.
-* nfs-mounts: A server that denies access to the monitoring user no longer makes its mounts "not usable".
 * nextcloud-status: An HTTP 404 names the wrong path in `--url`, and a web server error page is no longer quoted with its CSS.
+* nfs-mounts: A server that denies access to the monitoring user no longer makes its mounts "not usable".
 * openstack-cinder-list, openstack-nova-list: Ages ("14m ago") and grace periods are no longer off by the UTC offset of the host.
 * openstack-swift-stat: Containers left unread because the time ran out are no longer reported as unreadable.
 * postfix-logfile: No longer alerts after a reboot because the queue was asked for while Postfix was stopped.

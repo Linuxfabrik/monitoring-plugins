@@ -62,10 +62,10 @@ with more than 10% `DATA_FREE` count. The `AUTO_INCREMENT` check goes beyond
 mysqltuner by comparing each column to its own type ceiling (`TINYINT` to
 `BIGINT`, signed/unsigned), so tables using `INT UNSIGNED` are caught long
 before they hit the duplicate-key error. `--match` and `--ignore` narrow every
-check down to a single schema or table. Alerts when InnoDB is enabled without
-a single InnoDB table, when too many tables are fragmented, and when an
-`AUTO_INCREMENT` value approaches its column-type ceiling. Supports extended
-reporting via --lengthy.
+check down to a single schema or table. Alerts when InnoDB is enabled while
+every table uses another engine, when too many tables are fragmented, and when
+an `AUTO_INCREMENT` value approaches its column-type ceiling. Supports
+extended reporting via --lengthy.
 
 options:
   -h, --help            show this help message and exit
@@ -170,10 +170,10 @@ Recommendations:
 
 ## States
 
-* WARN if `InnoDB` is enabled but no `InnoDB` tables exist.
+* WARN if `InnoDB` is enabled but every table uses another engine. A server without any table is OK.
 * WARN if the number of fragmented tables crosses `--warning-fragmented-tables` (default: 1). CRIT at `--critical-fragmented-tables` (default: 5).
 * WARN if any table's `AUTO_INCREMENT` value is at `--warning-autoincrement-pct` (default: 75%) or more of the column-type maximum. CRIT at `--critical-autoincrement-pct` (default: 90%).
-* Tables dropped by `--match` / `--ignore` contribute to no aggregate and to no check. Filtering away every `InnoDB` table therefore reports "InnoDB is enabled but no InnoDB tables exist".
+* Tables dropped by `--match` / `--ignore` contribute to no aggregate and to no check. Filtering away every `InnoDB` table while tables of another engine remain therefore reports "InnoDB is enabled but no InnoDB tables exist".
 * `--always-ok` suppresses all alerts and always returns OK.
 
 
