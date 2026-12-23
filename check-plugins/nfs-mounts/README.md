@@ -37,6 +37,7 @@ Checks that every mounted NFS filesystem still answers, by asking each one for i
 | Can be called without parameters      | Yes |
 | Runs on                               | Linux |
 | Compiled for Windows                  | No |
+| Requirements                          | User with higher permissions (root or sudo) for mount points below a directory closed to the monitoring user |
 | Uses State File                       | `$TEMP/linuxfabrik-monitoring-plugins-nfs-mounts.db` |
 
 
