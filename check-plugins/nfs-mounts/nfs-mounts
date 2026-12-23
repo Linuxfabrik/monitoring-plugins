@@ -29,7 +29,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122202'
+__version__ = '2026122203'
 
 DESCRIPTION = """Checks that every mounted NFS filesystem still answers, by asking each one for its
 filesystem statistics and giving it a deadline.
@@ -363,7 +363,7 @@ def get_status(result, args):
         # The server answered, so the mount is neither hung nor stale. Whether the
         # user this check runs as may enter the export says nothing about the
         # application, which the server knows under another user.
-        return STATE_OK, 'responds, denies access to the monitoring user'
+        return STATE_OK, 'responds, denies access to the user of this check'
     if result['outcome'] == 'hung':
         return (
             lib.base.str2state(args.HUNG_SEVERITY),
@@ -440,9 +440,9 @@ def probe(mount_point):
     user may not pass is a local refusal, and the server was never asked. With the way
     to the mount point open, the refusal is the answer of the server to the request the
     NFS client sends for every statfs call (`nfs_statfs()` in fs/nfs/super.c of Linux
-    6.12, which caches nothing), so the server is reachable and the mount works. A
-    server that grants access per user (seen with a Synology NAS and `sec=sys`) answers
-    like that to anybody it does not know.
+    6.12, which caches nothing), so the server is reachable and the mount works. That
+    is how a server that grants access per user answers anybody it does not know, and
+    root where the export squashes it.
 
     Reports instead of raising, and measures itself. It runs in a process of its own, and
     what crosses that boundary is text: an exception would arrive as its message, and the
