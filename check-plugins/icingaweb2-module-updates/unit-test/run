@@ -12,7 +12,12 @@ import sys
 
 sys.path.insert(0, '..')
 
+import importlib.machinery
+import importlib.util
+import os
+import tempfile
 import unittest
+from unittest import mock
 
 import lib.lftest
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
@@ -254,6 +259,43 @@ class TestCheck(unittest.TestCase):
 
 
 lib.lftest.attach_tests(TestCheck, TESTS)
+
+
+def _load_plugin_module():
+    """Import the hyphen-named plugin as a Python module."""
+    path = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), '..', 'icingaweb2-module-updates'
+    )
+    loader = importlib.machinery.SourceFileLoader('icingaweb2_module_updates', path)
+    spec = importlib.util.spec_from_loader('icingaweb2_module_updates', loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+class TestTokenFile(unittest.TestCase):
+    """`--test` skips the token, so this stops the check where it builds the header."""
+
+    def test_the_whole_token_is_sent(self):
+        plugin = _load_plugin_module()
+        with tempfile.TemporaryDirectory(prefix='lftest-token-file-') as work:
+            token_file = os.path.join(work, 'github')
+            with open(token_file, 'w', encoding='utf-8') as handle:
+                handle.write('linuxfabrik\n')
+            argv = [
+                'icingaweb2-module-updates',
+                '--path=icingaweb2/bundled-only',
+                f'--token-file={token_file}',
+            ]
+            with (
+                mock.patch.object(sys, 'argv', argv),
+                mock.patch.object(
+                    plugin.lib.url, 'github_token_header', side_effect=SystemExit
+                ) as header,
+                self.assertRaises(SystemExit),
+            ):
+                plugin.main()
+        header.assert_called_once_with('linuxfabrik')
 
 
 if __name__ == '__main__':
