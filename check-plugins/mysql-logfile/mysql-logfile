@@ -31,7 +31,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122201'
+__version__ = '2026122301'
 
 DESCRIPTION = """Scans the MySQL/MariaDB error log for errors, warnings, startups and
 shutdowns. On MySQL 8.0.22+ the plugin prefers the `performance_schema.error_log` table
@@ -103,6 +103,21 @@ ACCESS_DENIED_REGEX = re.compile(
 ABORTED_CONNECTION_REGEX = re.compile(
     r"Aborted connection \d+ to db: '(?P<db>[^']*)' user: '(?P<user>[^']*)'"
     r" host: '(?P<source>[^']*)'"
+)
+
+# A thread that waited a second for a free page of the buffer pool, or a page
+# cleaner that found nothing to evict or to write (`buf_pool_t::LRU_warn()` in
+# storage/innobase/buf/buf0flu.cc, called from buf0lru.cc and buf0flu.cc). The
+# server latches the line: it is written once and not again until the page cleaner
+# has been idle, so one line stands for a short stall during a nightly dump as
+# well as for a pool that is too small all day, and its count tells the two
+# apart no better than its level does. Left as a `[Warning]` it kept the check
+# yellow from one dump to the next. It is therefore reported without a state;
+# whether the pool is large enough is what mysql-innodb-buffer-pool-size checks.
+# Verified against the MariaDB sources, where the line exists since 10.6.17,
+# 10.11.7 and 11.4.1.
+BUFFER_POOL_STALL_REGEX = re.compile(
+    r'InnoDB: Could not free any blocks in the buffer pool'
 )
 
 # What differs between two lines saying the same thing, for grouping them in a
@@ -871,6 +886,7 @@ def main():
     last_errs, last_warns, last_shutdowns, last_starts = [], [], [], []
     last_denied = []
     last_aborted = []
+    last_stalls = []
     aborted_state = STATE_OK
     rate_since = datetime.datetime.now() - datetime.timedelta(seconds=args.LOOKBACK)
     considered_cnt = 0
@@ -940,6 +956,12 @@ def main():
         if ABORTED_CONNECTION_REGEX.search(log_line):
             last_aborted.append(log_line)
             continue
+        # A buffer pool that had no free page for a moment is a fact about the
+        # load, not something to act on from this line, so it is kept out of the
+        # level counts as well.
+        if BUFFER_POOL_STALL_REGEX.search(log_line):
+            last_stalls.append(log_line)
+            continue
         # MySQL/MariaDB tag the severity in brackets like `[ERROR]` / `[Warning]`.
         # Match the bracketed form so words like "errors" inside table names or
         # paths do not falsely trip the count (mysqltuner uses the same regex).
@@ -962,6 +984,7 @@ def main():
     last_aborted = lib.logsource.sort_by_time(last_aborted)
     last_starts = lib.logsource.sort_by_time(last_starts)
     last_shutdowns = lib.logsource.sort_by_time(last_shutdowns)
+    last_stalls = lib.logsource.sort_by_time(last_stalls)
 
     log_lines = logfile.splitlines()
 
@@ -1169,7 +1192,11 @@ def main():
     n_shut = len(last_shutdowns)
     # The moment of the last one rather than its line: the line is in the log,
     # the summary only has to say when to look.
-    for label, lines in (('startup', last_starts), ('shutdown', last_shutdowns)):
+    for label, lines in (
+        ('startup', last_starts),
+        ('shutdown', last_shutdowns),
+        ('buffer pool stall', last_stalls),
+    ):
         if not lines:
             continue
         fact = f'{len(lines)} {lib.txt.pluralize(label, len(lines))} detected'

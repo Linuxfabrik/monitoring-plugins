@@ -172,7 +172,7 @@ Monitoring Plugins:
 * memory-paging: Workers coming and going no longer show as swap gained, and swap they share counts once with sudo.
 * mysql-health: The fix hints name the buffer pool hit rate that gives full points, and point to `mysql-tls` for TLS findings.
 * mysql-index-health: Never suggests dropping a primary key as a redundant index.
-* mysql-logfile: A MariaDB restart counts as one shutdown, and denied logins no longer come with "No errors or warnings found".
+* mysql-logfile: A MariaDB restart counts as one shutdown, denied logins no longer come with "No errors or warnings found", and "Could not free any blocks in the buffer pool" no longer warns.
 * mysql-memory: No more false alarms from a large `max_allowed_packet` or `join_buffer_size` on MariaDB 11, and the Performance Schema memory is counted.
 * mysql-perf-metrics: No longer takes a VMware virtual disk for an HDD, and says when it cannot tell the disk type.
 * mysql-storage-engines: No longer warns about an unused InnoDB on a server without any table.
