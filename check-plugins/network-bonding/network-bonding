@@ -22,7 +22,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026083001'
+__version__ = '2026122401'
 
 DESCRIPTION = """Reports the state of network bonding (channel bonding) interfaces. Checks that all
 slave interfaces are active and that the bonding mode and link status are healthy.
@@ -113,6 +113,7 @@ def main():
         submsg = ''
         substate = STATE_OK
         # now, check the media-independent interface status (MII)
+        bond_mii_status = 'up'
         bonding_mode = ''
         in_interface_section = False
         link_failure_count = '0'
@@ -150,6 +151,9 @@ def main():
                 link_failure_count = value
             if key == 'MII Status':
                 mii_status = value
+                if not slave_interface:
+                    # the lines above the first slave describe the bond itself
+                    bond_mii_status = value
             if key == 'Slave Interface':
                 slave_interface = value
                 in_interface_section = True
@@ -182,6 +186,14 @@ def main():
                     f'.\n'
                 )
                 substate = state = STATE_WARN
+
+        # the bond has no carrier without a slave, or with fewer than `min_links`
+        if bond_mii_status != 'up':
+            submsg += f'    * {bonding_interface} is {bond_mii_status}'
+            if not slave_interface:
+                submsg += ' and has no slave interface'
+            submsg += '.\n'
+            substate = state = STATE_WARN
 
         # build the message
         msg += (
