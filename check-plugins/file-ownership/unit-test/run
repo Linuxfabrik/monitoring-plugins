@@ -45,6 +45,28 @@ class TestCheck(unittest.TestCase):
         self.assertEqual(result.stderr, '')
         return result.stdout, result.returncode
 
+    def test_filename_replaces_defaults(self):
+        stdout, retc = self._run('--filename=root:root,/path/that/does/not/exist')
+        self.assertEqual(retc, STATE_OK)
+        self.assertIn('No files checked.', stdout)
+
+    def test_extend_overrides_an_existing_path(self):
+        stdout, retc = self._run('--extend-filename=nosuchuser:nosuchgroup,/etc/passwd')
+        self.assertEqual(retc, STATE_WARN)
+        self.assertIn('nosuchuser:nosuchgroup', stdout)
+        self.assertIn('/etc/group ', stdout)
+        self.assertEqual(
+            sum(row.startswith('/etc/passwd ') for row in stdout.splitlines()), 1
+        )
+
+    def test_extension_follows_replacement(self):
+        stdout, retc = self._run(
+            '--filename=root:root,/etc/passwd',
+            '--extend-filename=nosuchuser:nosuchgroup,/etc/passwd',
+        )
+        self.assertEqual(retc, STATE_WARN)
+        self.assertNotIn('/etc/group ', stdout)
+
     def test_ok_matching_owner_and_group(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             path = os.path.join(tmpdir, 'file')

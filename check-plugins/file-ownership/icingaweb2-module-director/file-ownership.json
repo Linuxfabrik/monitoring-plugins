@@ -5,12 +5,13 @@
                 "--always-ok": {
                     "set_if": "$file_ownership_always_ok$"
                 },
+                "--extend-filename": {
+                    "value": "$file_ownership_extend_filename$",
+                    "repeat_key": true
+                },
                 "--filename": {
                     "value": "$file_ownership_filename$",
                     "repeat_key": true
-                },
-                "--no-default-files": {
-                    "set_if": "$file_ownership_no_default_files$"
                 }
             },
             "command": "/usr/lib64/nagios/plugins/file-ownership",
@@ -85,8 +86,8 @@
             "vars": {
                 "criticality": "C",
                 "file_ownership_always_ok": false,
-                "file_ownership_filename": [],
-                "file_ownership_no_default_files": false
+                "file_ownership_extend_filename": [],
+                "file_ownership_filename": []
             },
             "volatile": null,
             "zone": null,
@@ -104,24 +105,26 @@
             "uuid": "00578005-23c2-4941-adeb-1129a1eb8a64"
         },
         "2": {
+            "varname": "file_ownership_extend_filename",
+            "caption": "File Ownership: Extend Filename",
+            "description": "File to check in `owner:group,path` format. Append to the default list or the list given with `--filename`. Can be specified multiple times.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeArray",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "e7d0bc3f-dd09-4b53-b122-846ad0f7ca50"
+        },
+        "3": {
             "varname": "file_ownership_filename",
             "caption": "File Ownership: Filename",
-            "description": "File to be checked. Format: `owner:group,path`. Can be specified multiple times. User-supplied entries are merged with the default file list. If the same path appears in both, the user-supplied entry wins. Example: `--filename root:root,/etc/passwd`.",
+            "description": "File to check in `owner:group,path` format. Replaces the default list, use `--extend-filename` to append to it. Can be specified multiple times. For duplicate paths, the last entry wins.",
             "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeArray",
             "format": null,
             "settings": {
                 "visibility": "visible"
             },
             "uuid": "2a0ff480-14e2-4a3f-8ee7-2ac5af6a9c7a"
-        },
-        "3": {
-            "varname": "file_ownership_no_default_files",
-            "caption": "File Ownership: No Default Files?",
-            "description": "Only check files specified via `--filename`, skip the built-in default file list.",
-            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
-            "format": null,
-            "settings": {},
-            "uuid": "1b0281c6-336c-40ee-857a-1b1da70ab768"
         }
     }
 }

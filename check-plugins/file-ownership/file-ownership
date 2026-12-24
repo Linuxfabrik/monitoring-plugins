@@ -22,7 +22,7 @@ import lib.disk
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102401'
+__version__ = '2026122401'
 
 DESCRIPTION = """Verifies that critical system files have the expected owner and group. Ships with a
 built-in list of important files (GRUB, SSH, sudoers, PAM, cron, etc.) and supports
@@ -116,21 +116,27 @@ def parse_args():
     )
 
     parser.add_argument(
-        '--filename',
-        help='File to be checked. '
-        'Format: `owner:group,path`. '
-        'Can be specified multiple times. '
-        'User-supplied entries are merged with the default file list. '
-        'If the same path appears in both, the user-supplied entry wins. '
-        'Example: `--filename root:root,/etc/passwd`.',
+        '--extend-filename',
+        help='File to check in `owner:group,path` format. '
+        'Append to the default list or the list given with `--filename`. '
+        'Can be specified multiple times.',
+        dest='EXTEND_FILES',
         action='append',
+    )
+
+    parser.add_argument(
+        '--filename',
+        help='File to check in `owner:group,path` format. '
+        'Replaces the default list, use `--extend-filename` to append to it. '
+        'Can be specified multiple times. '
+        'For duplicate paths, the last entry wins.',
         dest='FILES',
-        default=None,
+        action='append',
     )
 
     parser.add_argument(
         '--no-default-files',
-        help='Only check files specified via `--filename`, skip the built-in default file list.',
+        help=argparse.SUPPRESS,
         dest='NO_DEFAULT_FILES',
         action='store_true',
         default=False,
@@ -209,24 +215,21 @@ def main():
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
 
-    # set default values for append parameters that were not specified
-    # the file list: defaults merged with user-supplied entries (last wins by path)
-    if args.NO_DEFAULT_FILES:
-        file_list = [(entry, False) for entry in args.FILES or []]
-    else:
-        files_by_path = {}
+    # Only entries from the built-in list skip symlinks. An explicit
+    # entry for the same path always wins, including its symlink policy.
+    files_by_path = {}
+    if args.FILES is None and not args.NO_DEFAULT_FILES:
         for entry in DEFAULT_FILES:
             _, _, path = split_file_spec(entry)
             files_by_path[path] = (entry, True)
-        for entry in args.FILES or []:
-            _, _, path = split_file_spec(entry)
-            files_by_path[path] = (entry, False)
-        file_list = list(files_by_path.values())
+    for entry in (args.FILES or []) + (args.EXTEND_FILES or []):
+        _, _, path = split_file_spec(entry)
+        files_by_path[path] = (entry, False)
 
     # fetch data
     results = [
         check_file(file_spec, skip_symlink=is_default)
-        for file_spec, is_default in file_list
+        for file_spec, is_default in files_by_path.values()
     ]
 
     # init some vars

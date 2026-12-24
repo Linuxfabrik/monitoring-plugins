@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8; py-indent-offset: 4 -*-
+#
+# Author:  Linuxfabrik GmbH, Zurich, Switzerland
+# Contact: info (at) linuxfabrik (dot) ch
+#          https://www.linuxfabrik.ch/
+# License: The Unlicense, see LICENSE file.
+
+# https://github.com/Linuxfabrik/monitoring-plugins/blob/main/CONTRIBUTING.md
+
+import io
+import runpy
+import sys
+import unittest
+from contextlib import redirect_stdout
+from unittest.mock import patch
+
+sys.path.insert(0, '..')
+
+import psutil
+
+import lib.db_sqlite
+from lib.globals import STATE_OK
+
+
+class TestCheck(unittest.TestCase):
+    def selected(self, *args):
+        with (
+            patch.object(sys, 'argv', ['../network-io', *args]),
+            patch.object(
+                psutil,
+                'net_io_counters',
+                return_value={'lo': object(), 'tun0': object(), 'eth0': object()},
+            ),
+            patch.object(
+                lib.db_sqlite,
+                'connect',
+                return_value=lib.db_sqlite.connect(in_memory=True),
+            ),
+            patch.object(lib.db_sqlite, 'insert', wraps=lib.db_sqlite.insert) as insert,
+            redirect_stdout(io.StringIO()),
+            self.assertRaises(SystemExit) as result,
+        ):
+            runpy.run_path('../network-io', run_name='__main__')
+        self.assertEqual(result.exception.code, STATE_OK)
+        return [call.args[1]['name'] for call in insert.call_args_list]
+
+    def test_ignore_replaces_loopback(self):
+        self.assertEqual(self.selected('--ignore=tun'), ['lo', 'eth0'])
+
+    def test_extend_preserves_loopback_exclusion(self):
+        self.assertEqual(self.selected('--extend-ignore=tun'), ['eth0'])
+
+    def test_extend_follows_replacement(self):
+        self.assertEqual(self.selected('--ignore=tun', '--extend-ignore=eth'), ['lo'])
+
+
+if __name__ == '__main__':
+    unittest.main()

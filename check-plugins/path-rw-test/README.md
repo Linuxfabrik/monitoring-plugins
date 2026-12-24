@@ -3,19 +3,19 @@
 
 ## Overview
 
-Tests if a path is writable and readable by creating, writing, reading, and deleting a temporary file. Especially useful for mounted filesystems such as NFS or SMB where the mount may silently become read-only or unresponsive. The local temporary directory is always tested as a baseline. A path on a network filesystem whose server has stopped answering does not fail, it blocks, and it blocks in a way no timeout inside a process reaches. Each path is therefore tested in a process of its own, all of them at the same time and under one shared deadline, so the check stays within `--timeout` however many paths are unreachable, and a path that misses the deadline is reported like one that cannot be written to. Alerts if the path is not writable, not readable, or does not answer at all.
+Tests if a path is writable and readable by creating, writing, reading, and deleting a temporary file. Especially useful for mounted filesystems such as NFS or SMB where the mount may silently become read-only or unresponsive. The local temporary directory is tested by default. A path on a network filesystem whose server has stopped answering does not fail, it blocks, and it blocks in a way no timeout inside a process reaches. Each path is therefore tested in a process of its own, all of them at the same time and under one shared deadline, so the check stays within `--timeout` however many paths are unreachable, and a path that misses the deadline is reported like one that cannot be written to. Alerts if the path is not writable, not readable, or does not answer at all.
 
 **Important Notes:**
 
 * A path whose server is gone is reported as `no answer within Ns` and graded by `--severity`, like every other failure. The paths that did answer are still reported, so one unreachable mount does not cost the check everything else it knows.
-* A path named twice, which is what naming the temporary directory explicitly does next to the default, is tested and reported once.
+* Use `--path` to replace the temporary directory or `--extend-path` to add paths. Each path is tested once.
 
 **Data Collection:**
 
 * May require root or sudo depending on the paths being tested
 * By design this check creates, writes, reads and deletes a probe file in whatever directory it is pointed at, with root privileges when run via sudo. That is inherent to its purpose, so the path cannot be confined to a fixed directory: anyone who can invoke the check through sudo can test write access anywhere on the system. Securing that capability is the operator's responsibility. Restrict the permitted arguments in your sudoers entry if your threat model requires it.
 
-* Creates a temporary file in each specified path (and always in the system's temp directory)
+* Creates a temporary file in each specified path
 * Writes a test string, reads it back, then deletes the temporary file
 * Gives every path `--timeout` seconds to answer, all of them at the same time, and gives up on the ones that do not
 * Reports which paths failed and which were tested
@@ -36,17 +36,17 @@ Tests if a path is writable and readable by creating, writing, reading, and dele
 ## Help
 
 ```text
-usage: path-rw-test [-h] [-V] [--always-ok] [--path PATH]
-                    [--severity {warn,crit}] [--timeout TIMEOUT]
+usage: path-rw-test [-h] [-V] [--always-ok] [--extend-path EXTEND_PATH]
+                    [--path PATH] [--severity {warn,crit}] [--timeout TIMEOUT]
 
 Tests if a path is writable and readable by creating, writing, reading, and
 deleting a temporary file. Especially useful for mounted filesystems such as
 NFS or SMB where the mount may silently become read-only or unresponsive. The
-local temporary directory is always tested as a baseline. A path on a network
-filesystem whose server has stopped answering does not fail, it blocks, and it
-blocks in a way no timeout inside a process reaches. Each path is therefore
-tested in a process of its own, all of them at the same time and under one
-shared deadline, so the check stays within --timeout however many paths are
+local temporary directory is tested by default. A path on a network filesystem
+whose server has stopped answering does not fail, it blocks, and it blocks in
+a way no timeout inside a process reaches. Each path is therefore tested in a
+process of its own, all of them at the same time and under one shared
+deadline, so the check stays within --timeout however many paths are
 unreachable, and a path that misses the deadline is reported like one that
 cannot be written to. Alerts if the path is not writable, not readable, or
 does not answer at all. Requires root or sudo.
@@ -55,9 +55,14 @@ options:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
-  --path PATH           Path to test for read/write access by creating and
-                        deleting a temporary file. Can be specified multiple
-                        times. Default: ['/tmp']
+  --extend-path EXTEND_PATH
+                        Directory to test for read/write access. Append to the
+                        default list or the list given with `--path`. Can be
+                        specified multiple times.
+  --path PATH           Directory to test for read/write access. Replaces the
+                        default list, use `--extend-path` to append to it. Can
+                        be specified multiple times. The default is the system
+                        temporary directory.
   --severity {warn,crit}
                         Severity for alerting. Default: warn
   --timeout TIMEOUT     How long a path gets to answer before it is reported
@@ -80,7 +85,7 @@ https://linuxfabrik.github.io/monitoring-plugins/check-plugins/path-rw-test/
 Output:
 
 ```text
-Error creating/writing/reading/deleting file in `/usr` ([Errno 13] Permission denied: '/usr/tmptbt8daho'). Tested: /tmp, /mnt/nfs, /mnt/smb, /usr
+Error creating/writing/reading/deleting file in `/usr` ([Errno 13] Permission denied: '/usr/tmptbt8daho'). Tested: /mnt/nfs, /mnt/smb, /usr
 ```
 
 

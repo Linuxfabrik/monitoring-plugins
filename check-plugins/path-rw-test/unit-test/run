@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8; py-indent-offset: 4 -*-
+#
+# Author:  Linuxfabrik GmbH, Zurich, Switzerland
+# Contact: info (at) linuxfabrik (dot) ch
+#          https://www.linuxfabrik.ch/
+# License: The Unlicense, see LICENSE file.
+
+# https://github.com/Linuxfabrik/monitoring-plugins/blob/main/CONTRIBUTING.md
+
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, '..')
+
+import lib.lftest
+from lib.globals import STATE_OK
+
+
+class TestCheck(unittest.TestCase):
+    check = '../path-rw-test'
+
+
+TESTS = [
+    {
+        'id': 'ok-replace-temporary-directory',
+        'test': '',
+        'params': '--path=.',
+        'assert-retc': STATE_OK,
+        'assert-regex': r'Tested: \.$',
+    },
+    {
+        'id': 'ok-extend-temporary-directory',
+        'test': '',
+        'params': '--extend-path=.',
+        'assert-retc': STATE_OK,
+        'assert-in': [f'Tested: {tempfile.gettempdir()}, .'],
+    },
+    {
+        'id': 'ok-deduplicate-extended-paths',
+        'test': '',
+        'params': '--path=. --extend-path=. --extend-path=..',
+        'assert-retc': STATE_OK,
+        'assert-regex': r'Tested: \., \.\.$',
+    },
+]
+lib.lftest.attach_tests(TestCheck, TESTS)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -14,7 +14,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 Monitoring Plugins:
 
 * file-age: returns UNKNOWN instead of OK if no file matches; set `--critical-count=0:0` where an empty directory is fine
+* file-ownership: `--filename` replaces the system files. Use `--extend-filename` to keep them and re-import the 12 affected Service Sets ([#1567](https://github.com/Linuxfabrik/monitoring-plugins/issues/1567)).
 * kvm-storage-pool, kvm-volume: `--warning` and `--critical` take the disk-usage form (`80`, `100GFREE`), replace Nagios ranges such as `@0:1`
+* network-io: `--ignore` replaces the default list. Use `--extend-ignore` to keep ignoring interfaces starting with `lo`.
+* path-rw-test: `--path` replaces the temporary directory. Use `--extend-path` to test it as well.
 
 
 ### Added
