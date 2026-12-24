@@ -48,7 +48,7 @@ sys.path.insert(0, '..')
 import lib.base
 import lib.db_sqlite
 import lib.lftest
-from lib.globals import STATE_CRIT, STATE_OK, STATE_WARN
+from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LIB_DIR = os.path.realpath(os.path.join(HERE, '..', 'lib'))
@@ -105,9 +105,9 @@ runpy.run_path('./cpu-usage', run_name='__main__')
 
 
 class TestCheck(unittest.TestCase):
-    def _run_busy_cpu(self, linux, *options):
+    def _run_sample(self, linux, *options, user=95.0, idle=5.0):
         main = runpy.run_path(PLUGIN)['main']
-        sample = SimpleNamespace(user=95.0, system=0.0, idle=5.0)
+        sample = SimpleNamespace(user=user, system=0.0, idle=idle)
         conn = lib.db_sqlite.connect(in_memory=True)
         output = io.StringIO()
         with (
@@ -123,13 +123,61 @@ class TestCheck(unittest.TestCase):
             main()
         return result.exception.code, output.getvalue()
 
+    def test_linux_sample_states(self):
+        for user, code, label in (
+            (5, STATE_OK, 'OK'),
+            (85, STATE_WARN, 'WARNING'),
+            (95, STATE_CRIT, 'CRITICAL'),
+        ):
+            retc, output = self._run_sample(
+                True, '--no-perfdata', user=user, idle=100 - user
+            )
+            self.assertEqual(retc, code)
+            self.assertEqual(
+                output.splitlines()[0],
+                f'[{label}] CPU Utilization: {user:.1f}% over 60s',
+            )
+            self.assertIn(r' \_ CPU Usage: User ', output)
+            self.assertIn(r' \_ Guest: Guest ', output)
+
+    def test_linux_missing_sample(self):
+        code, output = self._run_sample(True, user=0, idle=0)
+        self.assertEqual(code, STATE_OK)
+        self.assertTrue(
+            output.startswith(
+                '[OK] CPU Utilization: unavailable\n \\_ Waiting for more data'
+            )
+        )
+        self.assertNotIn('%', output)
+
+    def test_linux_database_error(self):
+        main = runpy.run_path(PLUGIN)['main']
+        output = io.StringIO()
+        with (
+            patch.object(lib.base, 'LINUX', True),
+            patch.object(
+                lib.db_sqlite,
+                'connect',
+                return_value=(False, 'unable to open database file'),
+            ),
+            patch.object(sys, 'argv', [PLUGIN]),
+            redirect_stdout(output),
+            self.assertRaises(SystemExit) as result,
+        ):
+            main()
+        self.assertEqual(result.exception.code, STATE_UNKNOWN)
+        self.assertEqual(
+            output.getvalue(),
+            '[UNKNOWN] CPU Utilization: unavailable\n \\_ Reason: unable to open database file\n',
+        )
+
     def test_linux_always_ok_preserves_perfdata(self):
-        code, critical = self._run_busy_cpu(True)
+        code, critical = self._run_sample(True)
         self.assertEqual(code, STATE_CRIT)
         self.assertTrue(
             critical.startswith('[CRITICAL] CPU Utilization: 95.0% over 60s')
         )
-        code, forced = self._run_busy_cpu(True, '--always-ok')
+        code, forced = self._run_sample(True, '--always-ok')
         self.assertEqual(code, STATE_OK)
         self.assertTrue(
             forced.startswith('[OK] CPU Utilization: 95.0% over 60s (always ok)')
@@ -138,7 +186,7 @@ class TestCheck(unittest.TestCase):
         self.assertEqual(critical.split('|', 1)[1], forced.split('|', 1)[1])
 
     def test_compact_output_on_other_platforms(self):
-        code, output = self._run_busy_cpu(False, '--no-perfdata')
+        code, output = self._run_sample(False, '--no-perfdata')
         self.assertEqual(code, STATE_CRIT)
         self.assertTrue(output.startswith('95.0% over 60s - user: 95.0%'))
         self.assertNotIn('|', output)

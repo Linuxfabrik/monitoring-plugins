@@ -185,7 +185,15 @@ Output:
 
 ## States
 
+On Linux, a failed check reports the reason in place of CPU readings. For example, if the state database cannot be opened, the output can look like this:
+
+```text
+[UNKNOWN] CPU Utilization: unavailable
+ \_ Reason: unable to open database file
+```
+
 * OK if `user`, `system`, and the busy share without `nice` are all below the thresholds within the last `--count` checks (default: 5). `iowait` is reported and graphed but is not part of the thresholds.
+* UNKNOWN if arguments are invalid, the state database cannot be accessed or CPU sampling fails.
 * OK with "Waiting for more data (got an all-zero CPU sample, skipping)." if an all-zero sample is detected.
 * WARN if any of the checked fields exceeds `--warning` (default: 80) for `--count` consecutive runs.
 * CRIT if any of the checked fields exceeds `--critical` (default: 90) for `--count` consecutive runs.

@@ -22,15 +22,25 @@ import lib.time
 import lib.version
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
+
+def print_unknown_header():
+    """Introduce the diagnostic printed by the library when no sample is available."""
+    if lib.base.LINUX:
+        print(
+            r'[UNKNOWN] CPU Utilization: unavailable' + '\n' + r' \_ Reason: ', end=''
+        )
+
+
 try:
     import psutil
 except ImportError:
+    print_unknown_header()
     print('Python module "psutil" is not installed.')
     sys.exit(STATE_UNKNOWN)
 
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122401'
+__version__ = '2026122402'
 
 DESCRIPTION = """Reports CPU utilization percentages for all available time categories
 (user, system, idle, nice, iowait, irq, softirq, steal, guest, guest_nice) plus the overall
@@ -74,6 +84,13 @@ DEFAULT_CRIT_STEAL = None  # %
 DEFAULT_PER_CPU = False
 DEFAULT_WARN = 80  # %
 DEFAULT_WARN_STEAL = '10'  # %
+
+
+def checked(result):
+    """Keep the library's error sanitization and exit code for database failures."""
+    if not result[0]:
+        print_unknown_header()
+    return lib.base.coe(result)
 
 
 def parse_args():
@@ -261,12 +278,10 @@ def cpu_times_percent_nonblocking(conn):
     Returns a tuple of the percentages and the number of seconds the sample covers.
     """
     # create one-row table for the last raw snapshot, if not exists
-    lib.base.coe(
-        lib.db_sqlite.create_table(conn, RAW_SNAPSHOT_DEFINITION, table='raw_last')
-    )
+    checked(lib.db_sqlite.create_table(conn, RAW_SNAPSHOT_DEFINITION, table='raw_last'))
 
     # read last row (if any)
-    last = lib.base.coe(
+    last = checked(
         lib.db_sqlite.select(
             conn,
             'SELECT * FROM raw_last LIMIT 1',
@@ -283,9 +298,9 @@ def cpu_times_percent_nonblocking(conn):
         total = _cpu_tot_time(deltas)
 
         # update snapshot for next run
-        lib.base.coe(lib.db_sqlite.delete(conn, 'DELETE FROM raw_last WHERE 1=1'))
-        lib.base.coe(lib.db_sqlite.insert(conn, {'ts': now, **now_d}, table='raw_last'))
-        lib.base.coe(lib.db_sqlite.commit(conn))
+        checked(lib.db_sqlite.delete(conn, 'DELETE FROM raw_last WHERE 1=1'))
+        checked(lib.db_sqlite.insert(conn, {'ts': now, **now_d}, table='raw_last'))
+        checked(lib.db_sqlite.commit(conn))
 
         # if total is ~0 (very short time elapsed), fall back to tiny blocking sample
         if total <= 0.0:
@@ -301,8 +316,8 @@ def cpu_times_percent_nonblocking(conn):
         return (pct, now - float(last['ts']))
 
     # first run: store snapshot and do a short, blocking read to produce sane output
-    lib.base.coe(lib.db_sqlite.insert(conn, {'ts': now, **now_d}, table='raw_last'))
-    lib.base.coe(lib.db_sqlite.commit(conn))
+    checked(lib.db_sqlite.insert(conn, {'ts': now, **now_d}, table='raw_last'))
+    checked(lib.db_sqlite.commit(conn))
     return (
         psutil.cpu_times_percent(interval=FALLBACK_INTERVAL, percpu=False),
         FALLBACK_INTERVAL,
@@ -325,25 +340,25 @@ def cpu_usage_percpu(conn, window):
     percentages printed next to them.
     """
     definition = f'cpu INTEGER NOT NULL, {RAW_SNAPSHOT_DEFINITION}'
-    lib.base.coe(lib.db_sqlite.create_table(conn, definition, table='raw_last_percpu'))
+    checked(lib.db_sqlite.create_table(conn, definition, table='raw_last_percpu'))
 
-    rows = lib.base.coe(lib.db_sqlite.select(conn, 'SELECT * FROM raw_last_percpu'))
+    rows = checked(lib.db_sqlite.select(conn, 'SELECT * FROM raw_last_percpu'))
     last = {row['cpu']: row for row in rows}
 
     now_cts = psutil.cpu_times(percpu=True)
     now = lib.time.now('float')
 
     # replace the snapshot for the next run, whatever we end up reporting
-    lib.base.coe(lib.db_sqlite.delete(conn, 'DELETE FROM raw_last_percpu WHERE 1=1'))
+    checked(lib.db_sqlite.delete(conn, 'DELETE FROM raw_last_percpu WHERE 1=1'))
     for index, now_ct in enumerate(now_cts):
-        lib.base.coe(
+        checked(
             lib.db_sqlite.insert(
                 conn,
                 {'cpu': index, 'ts': now, **_cpu_times_to_dict(now_ct)},
                 table='raw_last_percpu',
             )
         )
-    lib.base.coe(lib.db_sqlite.commit(conn))
+    checked(lib.db_sqlite.commit(conn))
 
     usage = []
     for index, now_ct in enumerate(now_cts):
@@ -383,17 +398,17 @@ def cpu_stats_rates(conn, now_stats):
         soft_interrupts REAL NOT NULL,
         timestamp REAL NOT NULL
     """
-    lib.base.coe(lib.db_sqlite.create_table(conn, definition, table='extstats'))
+    checked(lib.db_sqlite.create_table(conn, definition, table='extstats'))
 
     # store the current sample and keep only the two most recent
     now = lib.time.now('float')
-    lib.base.coe(
+    checked(
         lib.db_sqlite.insert(conn, {**now_stats, 'timestamp': now}, table='extstats')
     )
-    lib.base.coe(lib.db_sqlite.cut(conn, table='extstats', _max=2))
-    lib.base.coe(lib.db_sqlite.commit(conn))
+    checked(lib.db_sqlite.cut(conn, table='extstats', _max=2))
+    checked(lib.db_sqlite.commit(conn))
 
-    rows = lib.base.coe(
+    rows = checked(
         lib.db_sqlite.select(conn, 'SELECT * FROM extstats ORDER BY timestamp DESC')
     )
     if len(rows) < 2:
@@ -435,7 +450,7 @@ def get_from_db(conn, threshold):
     # is blocked in io_schedule) and, per the kernel, unreliable on SMP, so it is
     # not a saturation signal you can page on. It is still reported and graphed as
     # a CPU-time category, but never drives the check state.
-    result = lib.base.coe(
+    result = checked(
         lib.db_sqlite.select(
             conn,
             """
@@ -469,7 +484,7 @@ def get_steal_state(conn, count, warn, crit):
     threshold is a neighbour's build job, COUNT of them in a row is a placement
     problem.
     """
-    rows = lib.base.coe(lib.db_sqlite.select(conn, 'SELECT steal FROM perfdata'))
+    rows = checked(lib.db_sqlite.select(conn, 'SELECT steal FROM perfdata'))
     samples = [row['steal'] for row in rows if row['steal'] is not None]
     if len(samples) < count:
         # Still warming up: too few samples to tell a burst from a trend. A row
@@ -555,7 +570,10 @@ def main():
     # parse the command line
     try:
         args = parse_args()
-    except SystemExit:
+    except SystemExit as exc:
+        if exc.code and lib.base.LINUX:
+            print_unknown_header()
+            print('Invalid arguments. See --help.')
         sys.exit(STATE_UNKNOWN)
 
     # fetch data
@@ -573,12 +591,12 @@ def main():
         user REAL DEFAULT NULL,
         cpu_usage REAL NOT NULL
     """
-    conn = lib.base.coe(
+    conn = checked(
         lib.db_sqlite.connect(
             filename='linuxfabrik-monitoring-plugins-cpu-usage.db',
         )
     )
-    lib.base.coe(lib.db_sqlite.create_table(conn, definition))
+    checked(lib.db_sqlite.create_table(conn, definition))
 
     # Best-effort: reduce IO stalls and file locking on Windows without changing outputs
     # (Ignore errors if the underlying sqlite wrapper/driver doesn't expose execute)
@@ -601,6 +619,7 @@ def main():
             percpu_usage = cpu_usage_percpu(conn, window)
     except ValueError:
         lib.db_sqlite.close(conn)
+        print_unknown_header()
         lib.base.cu('psutil raised an error')
 
     stats = {}
@@ -631,8 +650,11 @@ def main():
     # bogus data is stored or alerted on.
     if stats['idle'] == 0 and stats['user'] == 0 and stats['system'] == 0:
         lib.db_sqlite.close(conn)
+        message = 'Waiting for more data (got an all-zero CPU sample, skipping).'
+        if lib.base.LINUX:
+            message = '[OK] CPU Utilization: unavailable\n \\_ ' + message
         lib.base.oao(
-            'Waiting for more data (got an all-zero CPU sample, skipping).',
+            message,
             STATE_OK,
             always_ok=args.ALWAYS_OK,
         )
@@ -657,9 +679,9 @@ def main():
     )
 
     # save trend data to local sqlite database, limited to "count" rows max.
-    lib.base.coe(lib.db_sqlite.insert(conn, stats))
-    lib.base.coe(lib.db_sqlite.cut(conn, _max=args.COUNT))
-    lib.base.coe(lib.db_sqlite.commit(conn))
+    checked(lib.db_sqlite.insert(conn, stats))
+    checked(lib.db_sqlite.cut(conn, _max=args.COUNT))
+    checked(lib.db_sqlite.commit(conn))
 
     # Additional CPU stats (number of events not as %; psutil>=4.1.0)
     # ctx_switches: number of context switches (voluntary + involuntary) since boot
@@ -782,4 +804,5 @@ if __name__ == '__main__':
     try:
         main()
     except Exception:
+        print_unknown_header()
         lib.base.cu()
