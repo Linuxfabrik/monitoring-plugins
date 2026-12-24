@@ -215,7 +215,7 @@ def main():
         }
         if 'containerStatuses' in item['status']:
             data['ready'] = f'{ready}/{len(item["status"]["containerStatuses"])}'
-            # like `kubectl get pods`, which adds up the restarts of all containers
+            # add up the restarts of all containers, init containers are not counted
             data['restarts'] = sum(
                 i.get('restartCount', 0) for i in item['status']['containerStatuses']
             )
