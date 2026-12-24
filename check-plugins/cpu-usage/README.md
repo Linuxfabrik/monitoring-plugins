@@ -121,44 +121,65 @@ https://linuxfabrik.github.io/monitoring-plugins/check-plugins/cpu-usage/
 
 ## Usage Examples
 
+On Linux, the first line shows the exit status, total utilization and sampling window. The examples use `--no-perfdata` to show only the message. Extended statistics need two samples, and the hottest core needs two runs with `--per-cpu`. Other platforms use the compact output.
+
 ```bash
-./cpu-usage --count=15 --warning=50 --critical=70
+./cpu-usage --no-perfdata --count=15 --warning=50 --critical=70
 ```
 
 Output:
 
 ```text
-2.6% over 60s - user: 1.6%, system: 0.7%, irq: 0.2%, softirq: 0.1%
-guest: 0.0%, iowait: 0.0%, guest_nice: 0.0%, steal: 0.0%, nice: 0.0%
-ctx_switches: 26.8K/s, interrupts: 9.8K/s, soft_interrupts: 2.6K/s
+[OK] CPU Utilization: 2.6% over 60s
+ \_ CPU Usage: User 1.6%, System 0.7%, Nice 0.0%
+ \_ CPU Wait: I/O Wait 0.0%, Steal 0.0%
+ \_ Interrupts: IRQ 0.2%, Soft IRQ 0.1%
+ \_ Guest: Guest 0.0%, Guest Nice 0.0%
+ \_ Extended Statistics:
+     \_ Context Switches: 26.8K/s
+     \_ Interrupts: 9.8K/s
+     \_ Soft Interrupts: 2.6K/s
 ```
 
-With `--per-cpu`, on a machine where one core carries a single-threaded job:
+With `--per-cpu`, after a previous per-core sample:
 
 ```bash
-./cpu-usage --per-cpu
+./cpu-usage --no-perfdata --per-cpu
 ```
 
 Output:
 
 ```text
-19.8% over 60s, hottest core cpu2 at 65.5% - user: 15.8%, system: 3.3%, irq: 0.4%
-guest: 0.0%, guest_nice: 0.0%, iowait: 0.0%, nice: 0.0%, softirq: 0.0%, steal: 0.0%
-ctx_switches: 8.1K/s, interrupts: 6.6K/s, soft_interrupts: 2.6K/s
+[OK] CPU Utilization: 0.6% over 180s
+ \_ Hottest Core: cpu4 (1.7%)
+ \_ CPU Usage: User 0.1%, System 0.2%, Nice 0.2%
+ \_ CPU Wait: I/O Wait 0.0%, Steal 0.0%
+ \_ Interrupts: IRQ 0.0%, Soft IRQ 0.0%
+ \_ Guest: Guest 0.0%, Guest Nice 0.0%
+ \_ Extended Statistics:
+     \_ Context Switches: 1.2K/s
+     \_ Interrupts: 978.1/s
+     \_ Soft Interrupts: 265.7/s
 ```
 
 On a virtual machine whose hypervisor is oversubscribed:
 
 ```bash
-./cpu-usage
+./cpu-usage --no-perfdata
 ```
 
 Output:
 
 ```text
-74.1% over 60s - steal: 73.7% [WARNING], user: 0.3%, system: 0.1%
-guest: 0.0%, guest_nice: 0.0%, iowait: 0.0%, irq: 0.0%, nice: 0.0%, softirq: 0.0%
-ctx_switches: 5.3K/s, interrupts: 8.2K/s, soft_interrupts: 3.8K/s
+[WARNING] CPU Utilization: 74.1% over 60s
+ \_ CPU Usage: User 0.3%, System 0.1%, Nice 0.0%
+ \_ CPU Wait: I/O Wait 0.0%, Steal 73.7% [WARNING]
+ \_ Interrupts: IRQ 0.0%, Soft IRQ 0.0%
+ \_ Guest: Guest 0.0%, Guest Nice 0.0%
+ \_ Extended Statistics:
+     \_ Context Switches: 5.3K/s
+     \_ Interrupts: 8.2K/s
+     \_ Soft Interrupts: 3.8K/s
 ```
 
 

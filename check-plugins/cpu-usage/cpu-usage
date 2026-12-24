@@ -30,7 +30,7 @@ except ImportError:
 
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102401'
+__version__ = '2026122401'
 
 DESCRIPTION = """Reports CPU utilization percentages for all available time categories
 (user, system, idle, nice, iowait, irq, softirq, steal, guest, guest_nice) plus the overall
@@ -486,6 +486,69 @@ def get_steal_state(conn, count, warn, crit):
     return STATE_OK
 
 
+def format_linux(stats, cpu_usage, window_txt, percpu_usage, rates, state, steal_state):
+    """Group Linux CPU times by activity and show only available sample rates."""
+    status = lib.base.state2str(state, empty_ok=False)
+    lines = [f'{status} CPU Utilization: {cpu_usage:.1f}% over {window_txt}']
+    if percpu_usage:
+        hottest = max(percpu_usage)
+        lines.append(
+            f' \\_ Hottest Core: cpu{percpu_usage.index(hottest)} ({hottest:.1f}%)'
+        )
+    lines.extend(
+        [
+            f' \\_ CPU Usage: User {stats["user"]:.1f}%, System {stats["system"]:.1f}%, Nice {stats["nice"]:.1f}%',
+            f' \\_ CPU Wait: I/O Wait {stats["iowait"]:.1f}%, Steal {stats["steal"]:.1f}%'
+            + lib.base.state2str(steal_state, prefix=' '),
+            f' \\_ Interrupts: IRQ {stats["irq"]:.1f}%, Soft IRQ {stats["softirq"]:.1f}%',
+            f' \\_ Guest: Guest {stats["guest"]:.1f}%, Guest Nice {stats["guest_nice"]:.1f}%',
+        ]
+    )
+    if rates:
+        lines.append(r' \_ Extended Statistics:')
+        for key, label in (
+            ('ctx_switches', 'Context Switches'),
+            ('interrupts', 'Interrupts'),
+            ('soft_interrupts', 'Soft Interrupts'),
+        ):
+            lines.append(f'     \\_ {label}: {lib.human.number2human(rates[key])}/s')
+    return '\n'.join(lines)
+
+
+def format_other(
+    stats, cpu_usage, window_txt, percpu_usage, extstats_rates, steal_state
+):
+    """Keep the compact, value-sorted output on other platforms."""
+    msg_header = []  # for values > 0%
+    msg_body = []  # for values == 0%
+    for key, val in stats:
+        if key == 'idle':
+            continue
+        part = f'{key}: {val:.1f}%'
+        if key == 'steal':
+            part += lib.base.state2str(steal_state, prefix=' ')
+        if val != 0 or (key == 'steal' and steal_state != STATE_OK):
+            msg_header.append(part)
+        else:
+            msg_body.append(part)
+    msg = f'{cpu_usage:.1f}% over {window_txt}'
+    if percpu_usage:
+        hottest = max(percpu_usage)
+        msg += f', hottest core cpu{percpu_usage.index(hottest)} at {hottest:.1f}%'
+    if msg_header:
+        msg += ' - ' + ', '.join(msg_header)
+    if msg_body:
+        msg += '\n' + ', '.join(msg_body)
+
+    if extstats_rates:
+        ext_parts = []
+        for key, val in extstats_rates.items():
+            ext_parts.append(f'{key}: {lib.human.number2human(val)}/s')
+        msg += '\n' + ', '.join(ext_parts)
+
+    return msg
+
+
 def main():
     """The main function. This is where the magic happens."""
 
@@ -575,7 +638,6 @@ def main():
         )
 
     # init some vars
-    msg = ''
     perfdata = ''
     state = STATE_OK
     extstats = {}
@@ -622,9 +684,9 @@ def main():
     # decimals is neither readable nor useful to a graph.
     cpu_usage = round(stats['cpu_usage'] + getattr(cpu_times_percent, 'nice', 0), 1)
 
-    # for the msg, sort by highest value, but without the cpu_usage sum
+    # Keep the existing perfdata order, excluding the separately reported total.
     del stats['cpu_usage']
-    stats = lib.base.sort(stats, reverse=True)
+    sorted_stats = lib.base.sort(stats, reverse=True)
 
     # now, calculate the WARN or CRIT.
     # overall state is not ok, if ...
@@ -651,18 +713,33 @@ def main():
         _max=100,
     )
 
-    msg_header = []  # for values > 0%
-    msg_body = []  # for values == 0%
-    for key, val in stats:
+    # Name the window the percentages were measured over. They cover the time since
+    # the previous run, so a check that was delayed or skipped reports a longer one,
+    # and the very first run reports its short blocking sample.
+    window_txt = f'{window:.0f}s' if window >= 1 else f'{window:.2f}s'
+    if lib.base.LINUX:
+        msg = format_linux(
+            stats,
+            cpu_usage,
+            window_txt,
+            percpu_usage,
+            extstats_rates,
+            STATE_OK if args.ALWAYS_OK else state,
+            steal_state,
+        )
+    else:
+        msg = format_other(
+            sorted_stats,
+            cpu_usage,
+            window_txt,
+            percpu_usage,
+            extstats_rates,
+            steal_state,
+        )
+
+    for key, val in sorted_stats:
         if key == 'idle':
             continue
-        part = f'{key}: {val:.1f}%'
-        if key == 'steal':
-            part += lib.base.state2str(steal_state, prefix=' ')
-        if val != 0 or (key == 'steal' and steal_state != STATE_OK):
-            msg_header.append(part)
-        else:
-            msg_body.append(part)
         perfdata += lib.base.get_perfdata(
             key,
             val,
@@ -673,19 +750,6 @@ def main():
             _min=0,
             _max=100,
         )
-
-    # Name the window the percentages were measured over. They cover the time since
-    # the previous run, so a check that was delayed or skipped reports a longer one,
-    # and the very first run reports its short blocking sample.
-    window_txt = f'{window:.0f}s' if window >= 1 else f'{window:.2f}s'
-    msg = f'{cpu_usage:.1f}% over {window_txt}'
-    if percpu_usage:
-        hottest = max(percpu_usage)
-        msg += f', hottest core cpu{percpu_usage.index(hottest)} at {hottest:.1f}%'
-    if msg_header:
-        msg += ' - ' + ', '.join(msg_header)
-    if msg_body:
-        msg += '\n' + ', '.join(msg_body)
 
     if percpu_usage:
         for index, val in enumerate(percpu_usage):
@@ -700,16 +764,13 @@ def main():
             )
 
     if extstats_rates:
-        ext_parts = []
         for key, val in extstats_rates.items():
-            ext_parts.append(f'{key}: {lib.human.number2human(val)}/s')
             perfdata += lib.base.get_perfdata(
                 f'{key}_per_second',
                 val,
                 uom=None,
                 _min=0,
             )
-        msg += '\n' + ', '.join(ext_parts)
 
     # over and out
     lib.base.oao(
