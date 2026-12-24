@@ -137,6 +137,39 @@ TESTS = [
             'linuxfabrik-ns2 ! lf-c9058a64 ! 1/1 ! 0     ! ',
         ],
     },
+    {
+        # like `kubectl get pods`, the restarts of all containers in a pod are added up
+        'id': 'ok-restarts-of-all-containers',
+        'test': 'stdout/pods-restarts,,0',
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            'linuxfabrik-ns1 ! lf-one-container ! 1/1 ! 1     ! ',
+            'linuxfabrik-ns1 ! lf-sidecar       ! 1/2 ! 7     ! ',
+        ],
+    },
+    {
+        'id': 'ok-query-restarts',
+        'test': 'stdout/pods-restarts,,0',
+        'params': '--query="restarts > 5"',
+        'assert-retc': STATE_OK,
+        'assert-in': ['lf-sidecar ! 1/2 ! 7     ! '],
+        'assert-not-in': ['lf-one-container'],
+    },
+    {
+        # the pods are from 2021, more than a day and less than 1000 years old
+        'id': 'ok-query-age-older-than',
+        'test': 'stdout/pods-restarts,,0',
+        'params': '--query="age > 86400"',
+        'assert-retc': STATE_OK,
+        'assert-in': ['lf-one-container', 'lf-sidecar'],
+    },
+    {
+        'id': 'ok-query-age-nothing-that-old',
+        'test': 'stdout/pods-restarts,,0',
+        'params': '--query="age > 31536000000"',
+        'assert-retc': STATE_OK,
+        'assert-not-in': ['lf-one-container', 'lf-sidecar'],
+    },
 ]
 
 

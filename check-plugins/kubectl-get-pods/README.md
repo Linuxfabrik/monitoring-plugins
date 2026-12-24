@@ -8,7 +8,7 @@ Checks the health and status of Kubernetes pods by running `kubectl get pods` an
 **Important Notes:**
 
 * OIDC-based login to Kubernetes is not yet supported.
-* For the `--query` parameter, the following columns can be used: `namespace` (TEXT), `name` (TEXT), `ready` (TEXT), `status` (TEXT), `restarts` (INT), `age` (INT), `ip` (TEXT).
+* For the `--query` parameter, the following columns can be used: `namespace` (TEXT), `name` (TEXT), `ready` (TEXT), `status` (TEXT), `restarts` (INT, sum of all containers), `age` (INT, in seconds), `ip` (TEXT).
 
 **Data Collection:**
 
