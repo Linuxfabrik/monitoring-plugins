@@ -29,7 +29,7 @@ import lib.user
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026112502'
+__version__ = '2026122401'
 
 DESCRIPTION = """Checks the local security posture of an NGINX installation: which dynamic
 modules it loads, which account its worker processes run under, whether that account can be
@@ -236,6 +236,14 @@ def parse_args():
         dest='MATCH',
         action='append',
         default=None,
+    )
+
+    parser.add_argument(
+        '--nginx-account',
+        help='Check this worker account instead of the NGINX user directive '
+        'or compiled default. It must match a running NGINX process. '
+        'Example: `--nginx-account=www-data`',
+        dest='NGINX_ACCOUNT',
     )
 
     parser.add_argument(
@@ -929,7 +937,7 @@ def get_sudo_rules(user, timeout):
     sudo = lib.shell.which('sudo')
     if not sudo:
         return None
-    # The name comes out of the server configuration. As its own argv element it
+    # The name can also come from --nginx-account. As its own argv element it
     # cannot reach a shell, but sudo would still read a leading "-" as an option
     # of its own, so it is refused rather than passed on
     # (docs/developer-guide/security.md).
@@ -957,7 +965,6 @@ def collect_data(args):
         dump = lib.base.coe(run_binary(binary, ['-T'], args.TIMEOUT))
         stat_fixture = None
         account_fixture = None
-        sudo_output = get_sudo_rules(parse_dump(dump)['user'], args.TIMEOUT)
     else:
         base = args.TEST[0]
         configure = lib.lftest.test_text(
@@ -974,13 +981,29 @@ def collect_data(args):
         account_fixture = parse_account_fixture(raw_account or '')
         sudo_output = lib.lftest.test_text(args.TEST, f'{base}-sudo', missing_ok=True)
 
+    configure = parse_configure_args(configure)
+    settings = parse_dump(dump)
+    worker_accounts = get_worker_accounts(account_fixture)
+    user = args.NGINX_ACCOUNT or settings['user'] or configure.get('user')
+    # This check runs through sudo. Do not let a caller query shadow or sudo
+    # rules for an arbitrary account that does not run NGINX.
+    if args.NGINX_ACCOUNT is not None and user not in worker_accounts:
+        lib.base.cu(
+            'Cannot verify --nginx-account: no matching NGINX process is visible '
+            'in the same mount namespace.'
+        )
+    if args.TEST is None:
+        sudo_output = get_sudo_rules(user, args.TIMEOUT)
+
     return {
         'account_fixture': account_fixture,
-        'configure': parse_configure_args(configure),
-        'dump': parse_dump(dump),
+        'configure': configure,
+        'dump': settings,
         'statements': parse_statements(dump),
         'stat_fixture': stat_fixture,
         'sudo_output': sudo_output,
+        'user': user,
+        'worker_accounts': worker_accounts,
     }
 
 
@@ -1183,9 +1206,7 @@ def build_checks(data, severity_state):
     stat_fixture = data['stat_fixture']
     account_fixture = data['account_fixture']
 
-    # Everything the configuration leaves out falls back to what the binary was
-    # built with, which is the value actually in force.
-    user = dump['user'] or configure.get('user')
+    user = data['user']
     pid_path = dump['pid'] or configure.get('pid-path')
     conf_path = configure.get('conf-path') or (
         dump['files'][0] if dump['files'] else None
@@ -1197,7 +1218,7 @@ def build_checks(data, severity_state):
         if account_fixture is not None
         else lib.user.get_uid_min()
     )
-    worker_accounts = get_worker_accounts(account_fixture)
+    worker_accounts = data['worker_accounts']
     account = read_account(user, account_fixture) if user else None
     interactive_shells = (
         set() if account_fixture is not None else (lib.user.get_interactive_shells())
@@ -1277,6 +1298,11 @@ def main():
         args.IGNORE = []
     if args.MATCH is None:
         args.MATCH = []
+
+    if args.NGINX_ACCOUNT is not None:
+        lib.base.coe(lib.shell.safe_cli_value(args.NGINX_ACCOUNT, '--nginx-account'))
+        if not args.NGINX_ACCOUNT.strip():
+            lib.base.cu('--nginx-account requires a non-empty account name.')
 
     # fetch data
     data = collect_data(args)

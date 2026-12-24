@@ -50,6 +50,7 @@ Symbolic links are followed, the way the benchmark's own audit does. A configura
 ```text
 usage: nginx-security [-h] [-V] [--always-ok] [--brief] [--command COMMAND]
                       [--ignore IGNORE] [--match MATCH]
+                      [--nginx-account NGINX_ACCOUNT]
                       [--no-match-severity {ok,warn,crit,unknown}]
                       [--no-perfdata] [--severity {warn,crit}]
                       [--timeout TIMEOUT]
@@ -105,6 +106,10 @@ options:
                         `(?i)example` to match "example" regardless of case.
                         `^(?!.*example).*$` to match any string except
                         "example" (negative lookahead).
+  --nginx-account NGINX_ACCOUNT
+                        Check this worker account instead of the NGINX user
+                        directive or compiled default. It must match a running
+                        NGINX process. Example: `--nginx-account=www-data`
   --no-match-severity {ok,warn,crit,unknown}
                         State to report when no item matches the filters and
                         nothing is checked. Default: ok
@@ -123,6 +128,12 @@ https://linuxfabrik.github.io/monitoring-plugins/check-plugins/nginx-security/
 
 
 ## Usage Examples
+
+When systemd starts NGINX with `User=www-data`, the configuration may have no `user` directive. Use the service account for the worker, shell, password lock and sudo checks. This overrides both the directive and the compiled account without changing NGINX.
+
+```bash
+sudo ./nginx-security --nginx-account=www-data
+```
 
 A stock installation. The account side is clean out of the box, the configuration tree carries the distribution defaults, and neither the request body limit nor the client timeouts are written out:
 
@@ -204,7 +215,7 @@ Error log             ! /dev/null crit    ! /dev/null discards every message; `c
 * Returns OK if every check that could be carried out passed.
 * Returns WARN (or CRIT with `--severity=crit`) if at least one check failed:
     * a dynamic module is loaded, which the operator has to confirm is needed,
-    * there is no `user` directive, or the worker account runs as root, is an account shared with other daemons (`daemon`, `nfsnobody`, `nobody`, `nogroup`), has a uid at or above `UID_MIN`, is a member of a privileged group (`adm`, `root`, `sudo`, `wheel`), or a running process uses an account other than the configured one,
+    * no worker account is specified or detected, or the worker account runs as root, is an account shared with other daemons (`daemon`, `nfsnobody`, `nobody`, `nogroup`), has a uid at or above `UID_MIN`, is a member of a privileged group (`adm`, `root`, `sudo`, `wheel`), or a running process uses an account other than the configured one,
     * the worker account has a shell the system lists in `/etc/shells`,
     * the worker account carries a password that can be used, or none at all,
     * something below the configuration directory is not owned by `root:root`, or is readable or writable by other,
@@ -212,6 +223,7 @@ Error log             ! /dev/null crit    ! /dev/null discards every message; `c
     * `client_max_body_size` is not configured anywhere, or is set to `0`, which removes the limit,
     * `keepalive_timeout` or `send_timeout` is above 10 seconds or 0, or `client_header_timeout` or `client_body_timeout` is above 20 seconds,
     * `autoindex on` is set anywhere, `access_log off` is set outside a `location`, or the error log goes to `/dev/null`, is limited to `crit` or above, or is at `debug` on a debug build.
+* Returns UNKNOWN if `--nginx-account` is empty, starts with `-` or does not match a visible NGINX process in the same mount namespace as the check. This prevents using the privileged check to inspect unrelated accounts.
 * Returns UNKNOWN if `nginx` is not found, if the binary given via `--command` does not exist, resolves outside a standard binary directory (`/bin`, `/opt`, `/sbin`, `/usr`) or could be changed by anybody but root, or if the configuration does not parse, in which case `nginx -T` produces no dump at all.
 * A check that cannot be carried out is reported as not evaluated and neither counts nor drives the state. That covers an account served by a directory service rather than by local files, a shadow database the check may not read, and a process ID file that does not exist because the server is not running.
 * A check `--ignore` excludes is reported as `overridden [OK]` and counted in the summary. It drives neither the state nor the recommendations.
@@ -252,6 +264,10 @@ Expected. Every distribution ships `0644` for files and `0755` for directories, 
 Expected, and the reason is worth knowing before the value is changed: a request body above `client_max_body_size` is answered with `413 Request Entity Too Large` by NGINX itself, so the request never reaches the application behind it, and the application's own upload settings (`upload_max_filesize` and `post_max_size` in PHP, for example) never come into play. An unconfigured directive caps every request at 1 MiB.
 
 Set `client_max_body_size` in the `http` block to the largest request the site has to accept, raise it in the `location` blocks that take uploads, and reload.
+
+### `Cannot verify --nginx-account`
+
+Check that NGINX is running under the specified account and that the plugin can read the process's `/proc/<pid>/ns/mnt` link. A service running in a private mount namespace can be invisible to the check even on the same host.
 
 ### `Account locked` is not evaluated
 
