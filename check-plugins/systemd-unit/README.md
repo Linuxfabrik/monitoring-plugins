@@ -36,7 +36,7 @@ Checks the state of a specific systemd unit (service, socket, device, mount, tim
 ## Help
 
 ```text
-usage: systemd-unit [-h] [-V]
+UNKNOWN - usage: systemd-unit [-h] [-V]
                     [--activestate {None,activating,active,deactivating,failed,inactive}]
                     [--always-ok]
                     [--loadstate {None,activating,active,deactivating,failed,inactive,loaded,maintenance,masked,not-found,reloading}]
@@ -146,7 +146,7 @@ Are all instances of this template unit running and enabled, whatever their name
 Output (pattern):
 
 ```text
-2 units matching `tomcat@*.service` in the expected state:
+OK - 2 units matching `tomcat@*.service` in the expected state:
 * tomcat@public.service is loaded, active, running
 * tomcat@author.service is loaded, active, running
 ```
@@ -190,13 +190,13 @@ Use the `--machine` parameter:
 Output (mismatch):
 
 ```text
-firewalld.service - LoadState is "loaded", but should be set to "not-found"
+WARNING - firewalld.service - LoadState is "loaded", but should be set to "not-found"
 ```
 
 Output (the unit failed):
 
 ```text
-httpd (exited with status 1) - ActiveState is "failed", but supposed to be "['active']"
+WARNING - httpd (exited with status 1) - ActiveState is "failed", but supposed to be "['active']"
 
 Last log lines of httpd.service:
 httpd.service: Referenced but unset environment variable evaluates to an empty string: OPTIONS
@@ -208,6 +208,8 @@ Show the log with `sudo journalctl --boot=0 --unit=httpd.service`
 
 
 ## States
+
+The first line starts with `OK - `, `WARNING - `, `CRITICAL - ` or `UNKNOWN - ` to match the exit code. With `--always-ok`, a state mismatch returns `OK` and keeps the original finding. Argument and command errors still return `UNKNOWN`.
 
 * OK if all checked states match the expected values.
 * WARN (default) if any checked state does not match the expected value, or if a pattern in `--unit` matches no loaded unit.

@@ -114,6 +114,13 @@ TESTS = [
         'params': '--unit=lftest.service --activestate=active --severity=crit',
         'assert-retc': STATE_CRIT,
     },
+    {
+        'id': 'ok-always-ok-overrides-critical',
+        'test': 'stdout/loaded-failed-disabled,,0',
+        'params': '--unit=lftest.service --activestate=active --severity=crit --always-ok',
+        'assert-retc': STATE_OK,
+        'assert-in': ['ActiveState is "failed"', '(always ok)'],
+    },
     # A missing unit file gets its own hint instead of a state mismatch.
     {
         'id': 'warn-unit-not-found',
@@ -230,6 +237,17 @@ TESTS = [
         'assert-not-in': ['No loaded unit matches'],
     },
 ]
+
+
+# Check the first line of every result, including early exits and patterns.
+PREFIXES = {
+    STATE_OK: 'OK',
+    STATE_WARN: 'WARNING',
+    STATE_CRIT: 'CRITICAL',
+    STATE_UNKNOWN: 'UNKNOWN',
+}
+for case in TESTS:
+    case['assert-regex'] = f'^{PREFIXES[case["assert-retc"]]} - '
 
 
 class TestCheck(unittest.TestCase):
