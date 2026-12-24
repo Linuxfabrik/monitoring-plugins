@@ -29,6 +29,7 @@ Monitoring Plugins:
 * duplicity-collection-status: Warns when the last complete duplicity backup in a Swift account or a local directory is too old, without access to the backed up hosts.
 * fail2ban-logfile: Warns when fail2ban bans without effect: failed ban actions, lost firewall rules, banned clients that get through, and jails that stopped reading their log.
 * freeipa-logfile: Warns when the daily ipa-healthcheck run finds a problem on a FreeIPA server, or no longer runs.
+* http-last-modified: Checks the age of an HTTP document using its Last-Modified header ([#1101](https://github.com/Linuxfabrik/monitoring-plugins/issues/1101)).
 * icinga-director-basket-drift: Warns when Linuxfabrik objects in the Icinga Director differ from the basket of the installed plugins.
 * icinga-director-overrides: Lists the service variables overridden per host in the Icinga Director, and overrides without effect.
 * icinga-director-template-overrides: Lists where your own templates in the Icinga Director override the Linuxfabrik templates.

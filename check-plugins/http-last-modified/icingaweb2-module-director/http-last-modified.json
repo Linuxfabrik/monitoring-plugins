@@ -1,0 +1,284 @@
+{
+    "Command": {
+        "cmd-check-http-last-modified": {
+            "arguments": {
+                "--always-ok": {
+                    "set_if": "$http_last_modified_always_ok$"
+                },
+                "--critical": {
+                    "value": "$http_last_modified_critical$"
+                },
+                "--header": {
+                    "value": "$http_last_modified_header$",
+                    "repeat_key": true
+                },
+                "--insecure": {
+                    "set_if": "$http_last_modified_insecure$"
+                },
+                "--method": {
+                    "value": "$http_last_modified_method$"
+                },
+                "--no-proxy": {
+                    "set_if": "$http_last_modified_no_proxy$"
+                },
+                "--timeout": {
+                    "value": "$http_last_modified_timeout$"
+                },
+                "--url": {
+                    "value": "$http_last_modified_url$"
+                },
+                "--user-agent": {
+                    "value": "$http_last_modified_user_agent$"
+                },
+                "--warning": {
+                    "value": "$http_last_modified_warning$"
+                }
+            },
+            "command": "/usr/lib64/nagios/plugins/http-last-modified",
+            "disabled": false,
+            "fields": [
+                {
+                    "datafield_id": 1,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 2,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 3,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 4,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 5,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 6,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 7,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 8,
+                    "is_required": "y",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 9,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 10,
+                    "is_required": "n",
+                    "var_filter": null
+                }
+            ],
+            "imports": [],
+            "is_string": null,
+            "methods_execute": "PluginCheck",
+            "object_name": "cmd-check-http-last-modified",
+            "object_type": "object",
+            "timeout": "10",
+            "vars": {},
+            "zone": null,
+            "uuid": "d3607280-9f80-40b7-9750-0ab57de7b0a6"
+        }
+    },
+    "ServiceTemplate": {
+        "tpl-service-http-last-modified": {
+            "action_url": null,
+            "apply_for": null,
+            "assign_filter": null,
+            "check_command": "cmd-check-http-last-modified",
+            "check_interval": 300,
+            "check_period": null,
+            "check_timeout": null,
+            "command_endpoint": null,
+            "disabled": false,
+            "display_name": null,
+            "enable_active_checks": null,
+            "enable_event_handler": null,
+            "enable_flapping": null,
+            "enable_notifications": true,
+            "enable_passive_checks": null,
+            "enable_perfdata": true,
+            "event_command": null,
+            "fields": [],
+            "flapping_threshold_high": null,
+            "flapping_threshold_low": null,
+            "groups": [],
+            "host": null,
+            "icon_image": "http-last-modified.svg",
+            "icon_image_alt": null,
+            "imports": [
+                "tpl-service-generic"
+            ],
+            "max_check_attempts": 5,
+            "notes": "Checks the age of an HTTP document using its Last-Modified header. Alerts when the document age falls outside the configured ranges. A missing or unreadable modification date returns UNKNOWN.",
+            "notes_url": "https://linuxfabrik.github.io/monitoring-plugins/check-plugins/http-last-modified/",
+            "object_name": "tpl-service-http-last-modified",
+            "object_type": "template",
+            "retry_interval": 15,
+            "service_set": null,
+            "template_choice": null,
+            "use_agent": null,
+            "use_var_overrides": null,
+            "vars": {
+                "criticality": "B",
+                "http_last_modified_always_ok": false,
+                "http_last_modified_header": [],
+                "http_last_modified_insecure": false,
+                "http_last_modified_method": "HEAD",
+                "http_last_modified_no_proxy": false,
+                "http_last_modified_timeout": 3
+            },
+            "volatile": null,
+            "zone": null,
+            "uuid": "eeef77b8-0de4-41e7-9b5c-b368733e3310"
+        }
+    },
+    "DataList": {
+        "http_last_modified_method_list": {
+            "list_name": "http_last_modified_method_list",
+            "owner": "icinga-admin",
+            "entries": [
+                {
+                    "entry_name": "GET",
+                    "entry_value": "Get",
+                    "format": "string",
+                    "allowed_roles": null
+                },
+                {
+                    "entry_name": "HEAD",
+                    "entry_value": "Head",
+                    "format": "string",
+                    "allowed_roles": null
+                }
+            ],
+            "uuid": "43e1b759-b152-4b6c-bc88-bb9579983f55"
+        }
+    },
+    "Datafield": {
+        "1": {
+            "varname": "http_last_modified_always_ok",
+            "caption": "Http Last Modified: Always OK?",
+            "description": "Always returns OK.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "dcc40ebd-545a-461b-8e22-89e4d7566164"
+        },
+        "2": {
+            "varname": "http_last_modified_critical",
+            "caption": "Http Last Modified: Critical",
+            "description": "Critical age range in seconds or durations. Supports Nagios ranges. Example: `--critical=7d`",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "9a94db90-3243-447e-a8a4-c7a7f0720fa5"
+        },
+        "3": {
+            "varname": "http_last_modified_header",
+            "caption": "Http Last Modified: Header",
+            "description": "Request header in `Name: value` format. Can be specified multiple times.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeArray",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "ee68a071-8631-4b45-bdcb-3a60995ab205"
+        },
+        "4": {
+            "varname": "http_last_modified_insecure",
+            "caption": "Http Last Modified: Insecure?",
+            "description": "This option explicitly allows insecure SSL connections.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "01f50aff-297e-4057-9f28-cc9ce4524a74"
+        },
+        "5": {
+            "varname": "http_last_modified_method",
+            "caption": "Http Last Modified: Method",
+            "description": "HTTP request method.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeDatalist",
+            "format": null,
+            "settings": {
+                "behavior": "strict",
+                "data_type": "string",
+                "datalist": "http_last_modified_method_list"
+            },
+            "uuid": "c32fa64d-1a42-4a11-ab59-137f453f10d5"
+        },
+        "6": {
+            "varname": "http_last_modified_no_proxy",
+            "caption": "Http Last Modified: No Proxy?",
+            "description": "Do not use a proxy, not even one the environment names. Overrides `--proxy`.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "a0336a90-4ab4-4c9d-8455-14a724539588"
+        },
+        "7": {
+            "varname": "http_last_modified_timeout",
+            "caption": "Http Last Modified: Timeout",
+            "description": "Network timeout in seconds.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "1d971e4c-b249-4e3d-a1c7-9cb4472ec75c"
+        },
+        "8": {
+            "varname": "http_last_modified_url",
+            "caption": "Http Last Modified: URL",
+            "description": "URL to the endpoint.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "3223cb11-74ef-495a-a737-86aaaae72cea"
+        },
+        "9": {
+            "varname": "http_last_modified_user_agent",
+            "caption": "Http Last Modified: User Agent",
+            "description": "User-Agent sent with the request.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "493cfffb-4471-4e51-981a-bcab7f553501"
+        },
+        "10": {
+            "varname": "http_last_modified_warning",
+            "caption": "Http Last Modified: Warning",
+            "description": "Warning age range in seconds or durations. Supports Nagios ranges. Example: `--warning=1d:7d`",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "2ff80cd6-e4b8-4c43-bf16-d90e02b2eb6e"
+        }
+    }
+}
