@@ -37,6 +37,7 @@ Monitoring Plugins:
 * regula-health: Warns when a Regula Document Reader or Face SDK service does not answer or has no valid license.
 * regula-version: Warns when a Regula Document Reader or Face SDK service lags behind the vendor's releases for too long.
 * rpm-database: Warns when the RPM database is broken, which stops dnf, yum and zypper.
+* security-headers: Grades HTTP response security headers ([#1102](https://github.com/Linuxfabrik/monitoring-plugins/issues/1102)).
 * supervisor-status: Warns when a program run by Supervisor could not be started, keeps crashing or has stopped.
 
 Icinga Director:

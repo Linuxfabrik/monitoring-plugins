@@ -1,0 +1,367 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8; py-indent-offset: 4 -*-
+#
+# Author:  TechWizardSuresh
+# License: The Unlicense, see LICENSE file.
+
+import argparse
+import re
+import sys
+
+import lib.args
+import lib.base
+import lib.human
+from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
+
+__author__ = 'TechWizardSuresh'
+__version__ = '2026122401'
+
+DESCRIPTION = """Checks HTTP response security headers and grades their presence and quality.
+Reports missing protections and headers that disclose server information."""
+
+DEFAULT_METHOD = 'GET'
+DEFAULT_WARN = '9:'
+DEFAULT_CRIT = '5:'
+DEFAULT_TIMEOUT = 3
+
+
+def parse_args():
+    """Parse the request and threshold options."""
+    parser = argparse.ArgumentParser(
+        description=DESCRIPTION,
+        epilog=lib.args.epilog(__file__),
+        formatter_class=lib.args.HelpFormatter,
+    )
+    parser.add_argument(
+        '-V',
+        '--version',
+        action='version',
+        version=f'%(prog)s: v{__version__} by {__author__}',
+    )
+    parser.add_argument(
+        '--always-ok',
+        action='store_true',
+        dest='ALWAYS_OK',
+        help=lib.args.help('--always-ok'),
+    )
+    parser.add_argument(
+        '-c',
+        '--critical',
+        dest='CRIT',
+        default=DEFAULT_CRIT,
+        help='Critical Nagios grade range. Default: %(default)s',
+    )
+    parser.add_argument(
+        '--header',
+        action='append',
+        dest='HEADER',
+        help='Request header in `Name: value` format. Can be specified multiple times.',
+    )
+    parser.add_argument(
+        '--insecure',
+        action='store_true',
+        dest='INSECURE',
+        help=lib.args.help('--insecure'),
+    )
+    parser.add_argument(
+        '--method',
+        choices=['GET', 'HEAD'],
+        dest='METHOD',
+        default=DEFAULT_METHOD,
+        help='HTTP request method. Default: %(default)s',
+    )
+    parser.add_argument(
+        '--no-proxy',
+        action='store_true',
+        dest='NO_PROXY',
+        help=lib.args.help('--no-proxy'),
+    )
+    parser.add_argument(
+        '--timeout',
+        type=int,
+        dest='TIMEOUT',
+        default=DEFAULT_TIMEOUT,
+        help=lib.args.help('--timeout') + ' Default: %(default)s (seconds)',
+    )
+    parser.add_argument('--url', required=True, dest='URL', help=lib.args.help('--url'))
+    parser.add_argument(
+        '--user-agent', dest='USER_AGENT', help='User-Agent sent with the request.'
+    )
+    parser.add_argument(
+        '-w',
+        '--warning',
+        dest='WARN',
+        default=DEFAULT_WARN,
+        help='Warning Nagios grade range. Default: %(default)s',
+    )
+    parser.add_argument(
+        '--brief',
+        action='store_true',
+        dest='BRIEF',
+        help='Hide passing rows in the detailed table.',
+    )
+    parser.add_argument(
+        '--lengthy',
+        action='store_true',
+        dest='LENGTHY',
+        help='Show a table with header values and findings.',
+    )
+    parser.add_argument(
+        '--require',
+        dest='REQUIRE',
+        default='',
+        help='Comma-separated header names required even if the grade passes.',
+    )
+    parser.add_argument(
+        '--ignore',
+        dest='IGNORE',
+        default='',
+        help='Comma-separated case-insensitive regular expressions for header names to skip.',
+    )
+    parser.add_argument(
+        '--http-version',
+        dest='HTTP_VERSION',
+        choices=['1.1', '2'],
+        default='1.1',
+        help='Required HTTP version. Default: %(default)s',
+    )
+    parser.add_argument(
+        '--hsts-warn-max-age',
+        dest='HSTS_WARN',
+        help='Warning Nagios range for HSTS max-age in seconds or durations, e.g. 180d:',
+    )
+    parser.add_argument(
+        '--hsts-crit-max-age',
+        dest='HSTS_CRIT',
+        help='Critical Nagios range for HSTS max-age in seconds or durations, e.g. 30d:',
+    )
+    return parser.parse_known_args()[0]
+
+
+def fetch_headers(args):
+    """Stream only the headers, even for GET. Do not forward custom headers to redirects."""
+    try:
+        import httpx
+    except ImportError:
+        lib.base.cu('Python module "httpx" is not installed.', traceback=False)
+    headers = {}
+    for item in args.HEADER or []:
+        name, sep, value = item.partition(':')
+        if not sep or not name.strip() or '\n' in item or '\r' in item:
+            lib.base.cu('Expected --header in Name: value format.')
+        headers[name.strip().lower()] = value.strip()
+    if args.USER_AGENT:
+        headers['user-agent'] = args.USER_AGENT
+    if args.TIMEOUT <= 0:
+        lib.base.cu('--timeout must be positive.')
+    try:
+        with (
+            httpx.Client(
+                http1=args.HTTP_VERSION == '1.1',
+                http2=args.HTTP_VERSION == '2',
+                verify=not args.INSECURE,
+                trust_env=not args.NO_PROXY,
+                timeout=args.TIMEOUT,
+            ) as client,
+            client.stream(args.METHOD, args.URL, headers=headers) as response,
+        ):
+            if response.http_version != 'HTTP/' + args.HTTP_VERSION:
+                lib.base.cu('Server did not use the requested HTTP version.')
+            if not response.is_success:
+                lib.base.cu(
+                    f'HTTP {response.status_code}. Expected a successful response.'
+                )
+            return response.headers
+    except (
+        ImportError,
+        httpx.HTTPError,
+        httpx.InvalidURL,
+        ValueError,
+        UnicodeError,
+    ) as exc:
+        # The exception text may contain the URL or a secret header value.
+        lib.base.cu(f'HTTP request failed ({type(exc).__name__}).', traceback=False)
+
+
+def duration_range(spec):
+    """Keep numeric bounds in seconds and convert only bounds that have units."""
+    if not spec:
+        return None
+    parts = spec.split(':')
+    for index, part in enumerate(parts):
+        if re.fullmatch(r'@?-?(?:[0-9]+(?:[.][0-9]+)?[smhdDwWMY])+', part):
+            parts[index] = lib.human.humanrange2seconds(part)
+    return ':'.join(parts)
+
+
+PROTECTIONS = {
+    'Content-Security-Policy': 'csp',
+    'Cross-Origin-Embedder-Policy': 'coep',
+    'Cross-Origin-Opener-Policy': 'coop',
+    'Cross-Origin-Resource-Policy': 'corp',
+    'Permissions-Policy': 'permissions_policy',
+    'Referrer-Policy': 'referrer_policy',
+    'Strict-Transport-Security': 'hsts',
+    'X-Content-Type-Options': 'xcto',
+    'X-Frame-Options': 'xfo',
+}
+DISCLOSURES = {
+    'Server': 'server',
+    'X-Powered-By': 'powered_by',
+    'X-AspNet-Version': 'aspnet',
+    'X-AspNetMvc-Version': 'aspnetmvc',
+}
+ACCEPTED = {
+    'Cross-Origin-Embedder-Policy': ('require-corp', 'credentialless'),
+    'Cross-Origin-Opener-Policy': ('same-origin', 'same-origin-allow-popups'),
+    'Cross-Origin-Resource-Policy': ('same-origin', 'same-site'),
+    'Referrer-Policy': (
+        'no-referrer',
+        'same-origin',
+        'strict-origin',
+        'strict-origin-when-cross-origin',
+    ),
+    'X-Content-Type-Options': ('nosniff',),
+    'X-Frame-Options': ('deny', 'sameorigin'),
+}
+GRADES = {12: 'A+', 11: 'A', 9: 'B', 7: 'C', 5: 'D', 3: 'E', 0: 'F'}
+
+
+def inspect_csp(value):
+    """Inspect source lists and identify an alternative to X-Frame-Options."""
+    unsafe = set()
+    framed = False
+    for directive in value.lower().split(';'):
+        parts = directive.split()
+        if len(parts) < 2:
+            continue
+        if parts[0] == 'frame-ancestors' and '*' not in parts[1:]:
+            framed = True
+        if parts[0] in ('default-src', 'script-src', 'style-src'):
+            unsafe.update(
+                x
+                for x in parts[1:]
+                if '*' in x or x in ("'unsafe-inline'", "'unsafe-eval'")
+            )
+    return framed, 'Unsafe sources: ' + ', '.join(sorted(unsafe)) if unsafe else ''
+
+
+def inspect_hsts(value, args):
+    """Apply independent age thresholds to the advertised lifetime."""
+    directives = [x.strip() for x in value.lower().split(';')]
+    ages = [x for x in directives if x.partition('=')[0].strip() == 'max-age']
+    if len(ages) != 1 or not re.fullmatch(r'max-age\s*=\s*[0-9]+', ages[0]):
+        return 'Invalid max-age', STATE_OK
+    age = int(ages[0].split('=')[1])
+    state = lib.base.get_state(
+        age,
+        duration_range(args.HSTS_WARN),
+        duration_range(args.HSTS_CRIT),
+        _operator='range',
+    )
+    findings = []
+    if not age:
+        findings.append('HSTS disabled')
+    if state != STATE_OK:
+        findings.append(f'max-age {age}s outside range')
+    for flag in ('includesubdomains', 'preload'):
+        if flag not in directives:
+            findings.append('Missing ' + flag)
+    return ', '.join(findings), state
+
+
+def evaluate(headers, args):
+    """Score each enabled header once. Required headers and disclosures also set a state floor."""
+    required = {x.strip().lower() for x in args.REQUIRE.split(',') if x.strip()}
+    try:
+        ignored = [
+            re.compile(x.strip(), re.I) for x in args.IGNORE.split(',') if x.strip()
+        ]
+    except re.error:
+        lib.base.cu('Invalid --ignore expression.', traceback=False)
+    checks = {**PROTECTIONS, **DISCLOSURES}
+    active = {
+        k: v
+        for k, v in checks.items()
+        if not any(pattern.search(k) for pattern in ignored)
+    }
+    if not active or not required.issubset({name.lower() for name in active}):
+        lib.base.cu(
+            'Select at least one check and require only supported, non-ignored headers.'
+        )
+    framed, csp_issue = inspect_csp(
+        headers.get('content-security-policy', '')
+        if 'Content-Security-Policy' in active
+        else ''
+    )
+    rows = []
+    perfdata = ''
+    state = STATE_OK
+    for name, key in active.items():
+        value = headers.get(name, '').strip()
+        perfdata += lib.base.get_perfdata(
+            key + '_present', int(bool(value)), _min=0, _max=1
+        )
+        issue = ''
+        if not value and name.lower() in required:
+            issue = 'Required header missing'
+            state = lib.base.get_worst(state, STATE_CRIT)
+        elif name in DISCLOSURES:
+            if value:
+                issue = 'Server information disclosed'
+                state = lib.base.get_worst(state, STATE_WARN)
+        elif name == 'X-Frame-Options' and framed:
+            issue = ''
+        elif not value:
+            issue = 'Missing'
+        elif name == 'Content-Security-Policy':
+            issue = csp_issue
+        elif name == 'Strict-Transport-Security':
+            issue, hsts_state = inspect_hsts(value, args)
+            state = lib.base.get_worst(state, hsts_state)
+        elif name in ACCEPTED and value.lower() not in ACCEPTED[name]:
+            issue = 'Expected ' + ' or '.join(ACCEPTED[name])
+        rows.append(
+            {
+                'name': name,
+                'status': 'FAIL' if issue else 'PASS',
+                'value': value.replace('|', '/'),
+                'issue': issue.replace('|', '/'),
+            }
+        )
+    failures = [row for row in rows if row['issue']]
+    score = list(GRADES)[min(len(failures), len(GRADES) - 1)]
+    state = lib.base.get_worst(
+        state, lib.base.get_state(score, args.WARN, args.CRIT, _operator='range')
+    )
+    msg = f'Grade {GRADES[score]} ({score}/12), {len(failures)} of {len(rows)} checks failed.'
+    if args.LENGTHY and (failures or not args.BRIEF):
+        msg += '\n\n' + lib.base.get_table(
+            failures if args.BRIEF else rows,
+            ['name', 'status', 'value', 'issue'],
+            header=['Header', 'Status', 'Value', 'Issue'],
+        )
+    elif failures:
+        msg += '\n' + '\n'.join(row['name'] + ': ' + row['issue'] for row in failures)
+    perfdata = (
+        lib.base.get_perfdata('grade', score, '', args.WARN, args.CRIT, 0, 12)
+        + perfdata
+    )
+    lib.base.oao(msg, state, perfdata, always_ok=args.ALWAYS_OK)
+
+
+def main():
+    """Fetch one response without following redirects."""
+    try:
+        args = parse_args()
+    except SystemExit:
+        sys.exit(STATE_UNKNOWN)
+    headers = fetch_headers(args)
+    evaluate(headers, args)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception:
+        lib.base.cu()
