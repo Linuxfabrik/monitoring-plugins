@@ -24,6 +24,63 @@ import lib.lftest
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 TESTS = [
+    {
+        'id': 'ok-ignored-worker-still-checks-shell-lock-and-sudo',
+        'test': 'stdout/systemd',
+        'params': (
+            "--nginx-account=www-data --ignore='Worker account' --match='[Aa]ccount'"
+        ),
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            'All 3 checks passed, 1 overridden.',
+            'www-data: `/usr/sbin/nologin`',
+            'www-data: locked',
+            'www-data: no sudo rules',
+        ],
+        'assert-not-in': ['not evaluated'],
+    },
+    {
+        'id': 'ok-systemd-worker-without-user-directive',
+        'test': 'stdout/systemd',
+        'params': "--nginx-account=www-data --match='[Aa]ccount'",
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            'All 4 checks passed.',
+            'www-data (uid 33)',
+            'www-data: `/usr/sbin/nologin`',
+            'www-data: locked',
+            'www-data: no sudo rules',
+        ],
+        'assert-not-in': ['not evaluated'],
+    },
+    {
+        'id': 'warn-compiled-account-without-override',
+        'test': 'stdout/systemd',
+        'params': "--match='Worker account'",
+        'assert-retc': STATE_WARN,
+        'assert-in': ['processes run as www-data'],
+    },
+    {
+        'id': 'unknown-account-not-running-nginx',
+        'test': 'stdout/stock',
+        'params': '--nginx-account=www-data',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['Cannot verify --nginx-account'],
+    },
+    {
+        'id': 'unknown-empty-account',
+        'test': 'stdout/stock',
+        'params': '--nginx-account=',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['non-empty account name'],
+    },
+    {
+        'id': 'unknown-account-looks-like-an-option',
+        'test': 'stdout/stock',
+        'params': '--nginx-account=-x',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['Refusing --nginx-account'],
+    },
     # Stock nginx 1.30.4. The account side is clean out of the box; the
     # configuration tree carries the distribution defaults 0644 and 0755, which
     # the benchmark's hardening target does not accept, and none of the client
@@ -360,6 +417,29 @@ def _load_plugin_module():
     module = importlib.util.module_from_spec(spec)
     loader.exec_module(module)
     return module
+
+
+class TestWorkerAccount(unittest.TestCase):
+    def test_sudo_uses_the_running_account_over_the_directive(self):
+        plugin = _load_plugin_module()
+        args = unittest.mock.Mock(TEST=None, NGINX_ACCOUNT='www-data', TIMEOUT=5)
+        with (
+            unittest.mock.patch.object(
+                plugin, 'find_binary', return_value=(True, '/usr/sbin/nginx')
+            ),
+            unittest.mock.patch.object(
+                plugin,
+                'run_binary',
+                side_effect=[(True, '--user=nobody'), (True, 'user nginx;')],
+            ),
+            unittest.mock.patch.object(
+                plugin, 'get_worker_accounts', return_value=['www-data']
+            ),
+            unittest.mock.patch.object(plugin, 'get_sudo_rules') as sudo,
+        ):
+            data = plugin.collect_data(args)
+        self.assertEqual(data['user'], 'www-data')
+        sudo.assert_called_once_with('www-data', 5)
 
 
 @unittest.skipUnless(os.name == 'posix', 'ownership is a POSIX concept here')
