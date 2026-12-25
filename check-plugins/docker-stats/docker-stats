@@ -25,7 +25,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122201'
+__version__ = '2026122501'
 
 DESCRIPTION = """Reports CPU and memory usage for all running Docker containers. CPU usage is
 normalized by dividing by the number of available host CPU cores, so 100% means all host
@@ -66,6 +66,14 @@ def parse_args():
         '--always-ok',
         help=lib.args.help('--always-ok'),
         dest='ALWAYS_OK',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
         action='store_true',
         default=False,
     )
@@ -454,6 +462,7 @@ def main():
 
         table_values.append(
             {
+                '_state': lib.base.get_worst(cpu_state, mem_state),
                 'name': name,
                 'cpu_usage': '-'
                 if cpu_usage is None
@@ -499,9 +508,13 @@ def main():
         msg = msg[:-2] + '\n\n'
 
     # build table output
-    if len(table_values) > 0:
+    # Keep the complete set for no-match handling, counts and performance data.
+    rows = table_values
+    if args.BRIEF:
+        rows = [row for row in table_values if row['_state'] != STATE_OK]
+    if rows:
         msg += lib.base.get_table(
-            table_values,
+            rows,
             ['name', 'cpu_usage', 'mem_usage'],
             header=['Container', 'CPU %', 'Mem % '],
         )

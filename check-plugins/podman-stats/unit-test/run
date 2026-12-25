@@ -15,9 +15,25 @@ sys.path.insert(0, '..')
 import unittest
 
 import lib.lftest
-from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN
+from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 TESTS = [
+    {
+        'id': 'brief-mixed',
+        'test': 'stdout/elasticsearch-graylog-mongo,,0',
+        'params': '--brief --warning-mem=10',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['elasticsearch !', "'mongo_cpu_usage'=0.3%"],
+        'assert-not-in': ['mongo ', 'graylog '],
+    },
+    {
+        'id': 'brief-healthy',
+        'test': 'stdout/elasticsearch-graylog-mongo,,0',
+        'params': '--brief',
+        'assert-retc': STATE_OK,
+        'assert-in': ['Everything is ok.'],
+        'assert-not-in': ['Container ', ' ! '],
+    },
     {
         # a check that may not talk to the engine says nothing about the engine:
         # it is deployed wrong, not broken, so it must not raise a false alarm

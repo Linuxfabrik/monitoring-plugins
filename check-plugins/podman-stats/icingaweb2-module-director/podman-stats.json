@@ -5,6 +5,9 @@
                 "--always-ok": {
                     "set_if": "$podman_stats_always_ok$"
                 },
+                "--brief": {
+                    "set_if": "$podman_stats_brief$"
+                },
                 "--count": {
                     "value": "$podman_stats_count$"
                 },
@@ -111,6 +114,11 @@
                     "datafield_id": 13,
                     "is_required": "n",
                     "var_filter": null
+                },
+                {
+                    "datafield_id": 14,
+                    "is_required": "n",
+                    "var_filter": null
                 }
             ],
             "imports": [],
@@ -166,6 +174,7 @@
             "vars": {
                 "criticality": "C",
                 "podman_stats_always_ok": false,
+                "podman_stats_brief": false,
                 "podman_stats_count": 5,
                 "podman_stats_critical_cpu": "90",
                 "podman_stats_critical_mem": "95",
@@ -227,6 +236,15 @@
             "uuid": "a11ddf69-1c02-45ce-bbd9-a3e9e599abf8"
         },
         "2": {
+            "varname": "podman_stats_brief",
+            "caption": "Podman Stats: Brief?",
+            "description": "Hide the rows that are within the thresholds and show only those in a WARN or CRIT state. Perfdata and alerting are unaffected: every item still emits performance data and still drives the overall check state, so this is safe to leave on.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "65bd20a0-31d5-4e89-a4c9-ae9315d1d952"
+        },
+        "3": {
             "varname": "podman_stats_count",
             "caption": "Podman Stats: Count",
             "description": "Number of consecutive checks the threshold must be exceeded before alerting.",
@@ -237,7 +255,7 @@
             },
             "uuid": "c9af25b4-b459-4c0f-9f59-24cb9d5fa8ad"
         },
-        "3": {
+        "4": {
             "varname": "podman_stats_critical_cpu",
             "caption": "Podman Stats: Critical CPU",
             "description": "CRIT threshold for CPU usage, in percent. Supports Nagios ranges.",
@@ -248,7 +266,7 @@
             },
             "uuid": "b2f9be2c-d37c-483b-8224-6b7d0442a129"
         },
-        "4": {
+        "5": {
             "varname": "podman_stats_critical_mem",
             "caption": "Podman Stats: Critical Memory",
             "description": "CRIT threshold for memory usage, in percent. Supports Nagios ranges.",
@@ -259,7 +277,7 @@
             },
             "uuid": "651e6359-6b8a-4622-861a-4276335c5705"
         },
-        "5": {
+        "6": {
             "varname": "podman_stats_full_name",
             "caption": "Podman Stats: Full Name?",
             "description": "Use the full container name, for example `traefik_traefik.2.1idw12p2yqp`. Without this flag, the name is shortened after the replica number.",
@@ -268,7 +286,7 @@
             "settings": {},
             "uuid": "ec607876-1052-41ca-b854-a170f10c81c3"
         },
-        "6": {
+        "7": {
             "varname": "podman_stats_ignore",
             "caption": "Podman Stats: Ignore",
             "description": "Ignore containers whose name matches this Python regular expression. Matched against the full container name, even when the displayed name is shortened (see --full-name). Case-sensitive by default; use `(?i)` for case-insensitive matching. Can be specified multiple times. Example: `--ignore=\"^k8s_\"` to skip Kubernetes pod infrastructure containers. Example: `--ignore=\"(?i)test\"` (case-insensitive) to skip any container with \"test\" in its name.",
@@ -279,7 +297,7 @@
             },
             "uuid": "7a0b1f16-d3e1-4841-b6cb-9f1398f59945"
         },
-        "7": {
+        "8": {
             "varname": "podman_stats_match",
             "caption": "Podman Stats: Match",
             "description": "Only check containers whose name matches this Python regular expression. Matched against the full container name, even when the displayed name is shortened (see --full-name). Case-sensitive by default; use `(?i)` for case-insensitive matching. Can be specified multiple times. If both `--match` and `--ignore` are given, an item must match `--match` AND not match `--ignore` to be reported (include first, exclude second). Example: `--match=\"^traefik$\"` to pin the check to one specific container. Example: `--match=\"(?i)^web\"` (case-insensitive) to check every web container.",
@@ -290,7 +308,7 @@
             },
             "uuid": "292f2a2d-ab4a-43e5-942e-1979f0138652"
         },
-        "8": {
+        "9": {
             "varname": "podman_stats_no_match_severity",
             "caption": "Podman Stats: No Match Severity",
             "description": "State to report when no item matches the filters and nothing is checked.",
@@ -303,7 +321,7 @@
             },
             "uuid": "5b12f209-5e5e-43fe-857c-401389f8af88"
         },
-        "9": {
+        "10": {
             "varname": "podman_stats_no_perfdata",
             "caption": "Podman Stats: No Perfdata?",
             "description": "Suppress the performance data section from the output. The status message and the exit code are unaffected, so alerting keeps working while trending data is dropped.",
@@ -312,7 +330,7 @@
             "settings": {},
             "uuid": "ac36433b-04d1-4bfb-b1fb-40b026f15359"
         },
-        "10": {
+        "11": {
             "varname": "podman_stats_timeout",
             "caption": "Podman Stats: Timeout",
             "description": "Network timeout in seconds.",
@@ -323,7 +341,7 @@
             },
             "uuid": "b073edc2-778c-48d5-9f6a-b790520b45e8"
         },
-        "11": {
+        "12": {
             "varname": "podman_stats_user",
             "caption": "Podman Stats: User",
             "description": "Report on the rootless containers of this user instead of those visible to the executing user. Podman keeps each user's rootless containers in that user's own storage, so root (the monitoring user runs the check via sudo) does not see them. With --user, the check runs podman as that user. Requires the right to `sudo -u <user>` (root has this by default), and the user needs a subordinate UID range in /etc/subuid, as rootless Podman does. Example: `--user=rocketchat`.",
@@ -334,7 +352,7 @@
             },
             "uuid": "46be914e-a6b2-49ab-b7bb-c0e34d0675ae"
         },
-        "12": {
+        "13": {
             "varname": "podman_stats_warning_cpu",
             "caption": "Podman Stats: Warning CPU",
             "description": "WARN threshold for CPU usage, in percent. Supports Nagios ranges.",
@@ -345,7 +363,7 @@
             },
             "uuid": "d2580263-e0b7-4637-87a6-32ea6976e2b9"
         },
-        "13": {
+        "14": {
             "varname": "podman_stats_warning_mem",
             "caption": "Podman Stats: Warning Memory",
             "description": "WARN threshold for memory usage, in percent. Supports Nagios ranges.",

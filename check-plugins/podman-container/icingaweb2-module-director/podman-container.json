@@ -5,6 +5,9 @@
                 "--always-ok": {
                     "set_if": "$podman_container_always_ok$"
                 },
+                "--brief": {
+                    "set_if": "$podman_container_brief$"
+                },
                 "--critical-restarts": {
                     "value": "$podman_container_critical_restarts$"
                 },
@@ -111,6 +114,11 @@
                     "datafield_id": 13,
                     "is_required": "n",
                     "var_filter": null
+                },
+                {
+                    "datafield_id": 14,
+                    "is_required": "n",
+                    "var_filter": null
                 }
             ],
             "imports": [],
@@ -166,6 +174,7 @@
             "vars": {
                 "criticality": "A",
                 "podman_container_always_ok": false,
+                "podman_container_brief": false,
                 "podman_container_full_name": false,
                 "podman_container_ignore": [],
                 "podman_container_match": [],
@@ -222,6 +231,15 @@
             "uuid": "585c4020-af62-481f-a815-cb1f341e9803"
         },
         "2": {
+            "varname": "podman_container_brief",
+            "caption": "Podman Container: Brief?",
+            "description": "Hide the rows that are within the thresholds and show only those in a WARN or CRIT state. Perfdata and alerting are unaffected: every item still emits performance data and still drives the overall check state, so this is safe to leave on.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "69a6583e-d604-4d11-a434-20bef68dcc9e"
+        },
+        "3": {
             "varname": "podman_container_critical_restarts",
             "caption": "Podman Container: Critical Restarts",
             "description": "CRIT threshold for the number of automatic restarts a container has performed, compared as a Nagios range. Example: `--critical-restarts=5` alerts when a container has restarted more than 5 times. By default, the restart count is reported but not alerted on.",
@@ -232,7 +250,7 @@
             },
             "uuid": "cd4dc8e4-5297-4fa6-afe7-e04ece9d2919"
         },
-        "3": {
+        "4": {
             "varname": "podman_container_critical_uptime",
             "caption": "Podman Container: Critical Uptime",
             "description": "CRIT threshold for the container uptime in a human-readable format (s = seconds, m = minutes, h = hours, D = days, W = weeks, M = months, Y = years). Supports Nagios ranges. Example: `5m:` alerts if a running container has been up for less than 5 minutes (catches a crash-looping or flapping container). By default, the uptime is reported but not alerted on.",
@@ -243,7 +261,7 @@
             },
             "uuid": "5989dfe2-fe2b-48d7-babc-11256ff732be"
         },
-        "4": {
+        "5": {
             "varname": "podman_container_full_name",
             "caption": "Podman Container: Full Name?",
             "description": "Use the full container name, for example `traefik_traefik.2.1idw12p2yqp`. Without this flag, the name is shortened after the replica number.",
@@ -252,7 +270,7 @@
             "settings": {},
             "uuid": "789786ef-8276-41f0-af28-8c73d90a977c"
         },
-        "5": {
+        "6": {
             "varname": "podman_container_ignore",
             "caption": "Podman Container: Ignore",
             "description": "Ignore containers whose name matches this Python regular expression. Matched against the full container name, even when the displayed name is shortened (see --full-name). Case-sensitive by default; use `(?i)` for case-insensitive matching. Can be specified multiple times. Example: `--ignore=\"^k8s_\"` to skip Kubernetes pod infrastructure containers. Example: `--ignore=\"(?i)test\"` (case-insensitive) to skip any container with \"test\" in its name.",
@@ -263,7 +281,7 @@
             },
             "uuid": "aba7dbd2-f624-479e-aa44-2d13de7c447e"
         },
-        "6": {
+        "7": {
             "varname": "podman_container_match",
             "caption": "Podman Container: Match",
             "description": "Only check containers whose name matches this Python regular expression. Matched against the full container name, even when the displayed name is shortened (see --full-name). Case-sensitive by default; use `(?i)` for case-insensitive matching. Can be specified multiple times. If both `--match` and `--ignore` are given, an item must match `--match` AND not match `--ignore` to be reported (include first, exclude second). Example: `--match=\"^traefik$\"` to pin a service to one specific container. Example: `--match=\"(?i)^web\"` (case-insensitive) to check every web container.",
@@ -274,7 +292,7 @@
             },
             "uuid": "f0c02ee8-3ca0-4500-b338-07d052b117b3"
         },
-        "7": {
+        "8": {
             "varname": "podman_container_no_match_severity",
             "caption": "Podman Container: No Match Severity",
             "description": "State to report when no item matches the filters and nothing is checked.",
@@ -287,7 +305,7 @@
             },
             "uuid": "b1e47def-fc3d-4f8a-8f04-3cca130bafaf"
         },
-        "8": {
+        "9": {
             "varname": "podman_container_no_perfdata",
             "caption": "Podman Container: No Perfdata?",
             "description": "Suppress the performance data section from the output. The status message and the exit code are unaffected, so alerting keeps working while trending data is dropped.",
@@ -296,7 +314,7 @@
             "settings": {},
             "uuid": "2233b776-6106-4a15-a137-0c695c05439e"
         },
-        "9": {
+        "10": {
             "varname": "podman_container_status",
             "caption": "Podman Container: Status",
             "description": "Desired container status. Podman reports one of `created`, `initialized`, `running`, `paused`, `stopping`, `stopped`, `exited`, `removing` and `unknown`. A container whose status differs is reported as CRITICAL. If not specified, the status is reported but not alerted on.",
@@ -307,7 +325,7 @@
             },
             "uuid": "dc81e9be-035d-47e8-b17c-da1eaa2e23d5"
         },
-        "10": {
+        "11": {
             "varname": "podman_container_timeout",
             "caption": "Podman Container: Timeout",
             "description": "Network timeout in seconds.",
@@ -318,7 +336,7 @@
             },
             "uuid": "b12dbde8-4eaa-47f7-8bfb-017b1b2df670"
         },
-        "11": {
+        "12": {
             "varname": "podman_container_user",
             "caption": "Podman Container: User",
             "description": "Inspect the rootless containers of this user instead of those visible to the executing user. Podman keeps each user's rootless containers in that user's own storage, so root (the monitoring user runs the check via sudo) does not see them. With --user, the check runs podman as that user. Requires the right to `sudo -u <user>` (root has this by default), and the user needs a subordinate UID range in /etc/subuid, as rootless Podman does. Example: `--user=rocketchat`.",
@@ -329,7 +347,7 @@
             },
             "uuid": "96756a80-4f8e-4cff-9672-137faa70db7a"
         },
-        "12": {
+        "13": {
             "varname": "podman_container_warning_restarts",
             "caption": "Podman Container: Warning Restarts",
             "description": "WARN threshold for the number of automatic restarts a container has performed, compared as a Nagios range. Example: `--warning-restarts=3` alerts when a container has restarted more than 3 times. By default, the restart count is reported but not alerted on.",
@@ -340,7 +358,7 @@
             },
             "uuid": "b03e1cce-19dd-427e-95a1-a6293c964ee6"
         },
-        "13": {
+        "14": {
             "varname": "podman_container_warning_uptime",
             "caption": "Podman Container: Warning Uptime",
             "description": "WARN threshold for the container uptime in a human-readable format (s = seconds, m = minutes, h = hours, D = days, W = weeks, M = months, Y = years). Supports Nagios ranges. Example: `5m:` alerts if a running container has been up for less than 5 minutes (catches a crash-looping or flapping container). By default, the uptime is reported but not alerted on.",

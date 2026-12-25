@@ -22,6 +22,9 @@ Checks the lifecycle and health of Podman containers: the container status (runn
 * Executes `podman inspect` on those IDs to read each container's status, health check result and restart count
 
 
+Use `--brief` to show only containers with a non-OK state in the table. If all containers are healthy, the table is omitted. The summary, performance data and exit status still cover every selected container.
+
+
 ## Fact Sheet
 
 | Fact | Value |
@@ -38,7 +41,7 @@ Checks the lifecycle and health of Podman containers: the container status (runn
 ## Help
 
 ```text
-usage: podman-container [-h] [-V] [--always-ok]
+usage: podman-container [-h] [-V] [--always-ok] [--brief]
                         [--critical-restarts CRIT_RESTARTS]
                         [--critical-uptime CRIT_UPTIME] [--full-name]
                         [--ignore IGNORE] [--match MATCH]
@@ -61,6 +64,11 @@ options:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
+  --brief               Hide the rows that are within the thresholds and show
+                        only those in a WARN or CRIT state. Perfdata and
+                        alerting are unaffected: every item still emits
+                        performance data and still drives the overall check
+                        state, so this is safe to leave on.
   --critical-restarts CRIT_RESTARTS
                         CRIT threshold for the number of automatic restarts a
                         container has performed, compared as a Nagios range.

@@ -5,6 +5,9 @@
                 "--always-ok": {
                     "set_if": "$docker_container_always_ok$"
                 },
+                "--brief": {
+                    "set_if": "$docker_container_brief$"
+                },
                 "--critical-restarts": {
                     "value": "$docker_container_critical_restarts$"
                 },
@@ -103,6 +106,11 @@
                     "datafield_id": 12,
                     "is_required": "n",
                     "var_filter": null
+                },
+                {
+                    "datafield_id": 13,
+                    "is_required": "n",
+                    "var_filter": null
                 }
             ],
             "imports": [],
@@ -158,6 +166,7 @@
             "vars": {
                 "criticality": "A",
                 "docker_container_always_ok": false,
+                "docker_container_brief": false,
                 "docker_container_full_name": false,
                 "docker_container_ignore": [],
                 "docker_container_match": [],
@@ -214,6 +223,15 @@
             "uuid": "ba7f7b81-2219-4b80-b42f-b6b99cc5ce82"
         },
         "2": {
+            "varname": "docker_container_brief",
+            "caption": "Docker Container: Brief?",
+            "description": "Hide the rows that are within the thresholds and show only those in a WARN or CRIT state. Perfdata and alerting are unaffected: every item still emits performance data and still drives the overall check state, so this is safe to leave on.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "45ea4cb6-1d94-4749-964c-cc385930f1ed"
+        },
+        "3": {
             "varname": "docker_container_critical_restarts",
             "caption": "Docker Container: Critical Restarts",
             "description": "CRIT threshold for the number of automatic restarts a container has performed, compared as a Nagios range. Example: `--critical-restarts=5` alerts when a container has restarted more than 5 times. By default, the restart count is reported but not alerted on.",
@@ -224,7 +242,7 @@
             },
             "uuid": "4f1428e6-3cf9-4729-989b-5672a4da5ba5"
         },
-        "3": {
+        "4": {
             "varname": "docker_container_critical_uptime",
             "caption": "Docker Container: Critical Uptime",
             "description": "CRIT threshold for the container uptime in a human-readable format (s = seconds, m = minutes, h = hours, D = days, W = weeks, M = months, Y = years). Supports Nagios ranges. Example: `5m:` alerts if a running container has been up for less than 5 minutes (catches a crash-looping or flapping container). By default, the uptime is reported but not alerted on.",
@@ -235,7 +253,7 @@
             },
             "uuid": "69d31c14-d598-4041-8d37-48dfd3b3dbbf"
         },
-        "4": {
+        "5": {
             "varname": "docker_container_full_name",
             "caption": "Docker Container: Full Name?",
             "description": "Use the full container name, for example `traefik_traefik.2.1idw12p2yqp`. Without this flag, the name is shortened after the replica number.",
@@ -244,7 +262,7 @@
             "settings": {},
             "uuid": "065bd779-1661-48b0-9417-29398a002b21"
         },
-        "5": {
+        "6": {
             "varname": "docker_container_ignore",
             "caption": "Docker Container: Ignore",
             "description": "Ignore containers whose name matches this Python regular expression. Matched against the full container name, even when the displayed name is shortened (see --full-name). Case-sensitive by default; use `(?i)` for case-insensitive matching. Can be specified multiple times. Example: `--ignore=\"^k8s_\"` to skip Kubernetes pod infrastructure containers. Example: `--ignore=\"(?i)test\"` (case-insensitive) to skip any container with \"test\" in its name.",
@@ -255,7 +273,7 @@
             },
             "uuid": "2e4a247e-084e-4372-97e8-666f1c4c05bf"
         },
-        "6": {
+        "7": {
             "varname": "docker_container_match",
             "caption": "Docker Container: Match",
             "description": "Only check containers whose name matches this Python regular expression. Matched against the full container name, even when the displayed name is shortened (see --full-name). Case-sensitive by default; use `(?i)` for case-insensitive matching. Can be specified multiple times. If both `--match` and `--ignore` are given, an item must match `--match` AND not match `--ignore` to be reported (include first, exclude second). Example: `--match=\"^traefik$\"` to pin a service to one specific container. Example: `--match=\"(?i)^web\"` (case-insensitive) to check every web container.",
@@ -266,7 +284,7 @@
             },
             "uuid": "f72b80df-3b78-43f5-aa66-f9e2edf666fb"
         },
-        "7": {
+        "8": {
             "varname": "docker_container_no_match_severity",
             "caption": "Docker Container: No Match Severity",
             "description": "State to report when no item matches the filters and nothing is checked.",
@@ -279,7 +297,7 @@
             },
             "uuid": "d86eed76-9c11-4bf8-a700-8f68eb92da6a"
         },
-        "8": {
+        "9": {
             "varname": "docker_container_no_perfdata",
             "caption": "Docker Container: No Perfdata?",
             "description": "Suppress the performance data section from the output. The status message and the exit code are unaffected, so alerting keeps working while trending data is dropped.",
@@ -288,7 +306,7 @@
             "settings": {},
             "uuid": "284ac3fc-4542-4548-b7f3-f437d4fb69b6"
         },
-        "9": {
+        "10": {
             "varname": "docker_container_status",
             "caption": "Docker Container: Status",
             "description": "Desired container status. Docker reports one of `created`, `running`, `paused`, `restarting`, `removing`, `exited` and `dead`. A container whose status differs is reported as CRITICAL. If not specified, the status is reported but not alerted on.",
@@ -299,7 +317,7 @@
             },
             "uuid": "5578852e-3ca2-4987-a2e9-81bc06ccf1bd"
         },
-        "10": {
+        "11": {
             "varname": "docker_container_timeout",
             "caption": "Docker Container: Timeout",
             "description": "Network timeout in seconds.",
@@ -310,7 +328,7 @@
             },
             "uuid": "437e2a7e-2fc3-464c-9d6c-5f1b15e90168"
         },
-        "11": {
+        "12": {
             "varname": "docker_container_warning_restarts",
             "caption": "Docker Container: Warning Restarts",
             "description": "WARN threshold for the number of automatic restarts a container has performed, compared as a Nagios range. Example: `--warning-restarts=3` alerts when a container has restarted more than 3 times. By default, the restart count is reported but not alerted on.",
@@ -321,7 +339,7 @@
             },
             "uuid": "a1868513-fa8a-412d-a894-fa945a7a7903"
         },
-        "12": {
+        "13": {
             "varname": "docker_container_warning_uptime",
             "caption": "Docker Container: Warning Uptime",
             "description": "WARN threshold for the container uptime in a human-readable format (s = seconds, m = minutes, h = hours, D = days, W = weeks, M = months, Y = years). Supports Nagios ranges. Example: `5m:` alerts if a running container has been up for less than 5 minutes (catches a crash-looping or flapping container). By default, the uptime is reported but not alerted on.",
