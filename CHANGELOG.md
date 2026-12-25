@@ -164,6 +164,7 @@ Monitoring Plugins:
 * dmesg: Ignores `SMBus base address uninitialized` on Intel hosts too.
 * grassfish-players, grassfish-screens: The age of the last access or update is no longer off by the UTC offset of the host.
 * graylog-version: No longer times out right after a reboot on RHEL 8.
+* kubectl-get-pods: Counts the restarts of all containers in a pod, and `--query` can compare `age` (in seconds).
 * librenms-alerts, librenms-health: `--device-type` accepts every device type, including those of current LibreNMS releases such as `security`.
 * librenms-alerts: A device in several device groups is counted once, and so are its alerts.
 * librenms-health: Sensors of one device that share a name are all reported, and the age of a reading no longer depends on time zones.

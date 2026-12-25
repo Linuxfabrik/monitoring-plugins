@@ -26,7 +26,7 @@ import lib.time
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026083001'
+__version__ = '2026122401'
 
 DESCRIPTION = """Checks the health and status of Kubernetes pods by running "kubectl get pods" and
 parsing the results. Lists namespace, pod name, readiness, status, restart count, age,
@@ -190,7 +190,8 @@ def main():
     for item in result['items']:
         age = item['status'].get('startTime', 0)
         if age:
-            age = lib.human.seconds2human(
+            # in seconds, so that `--query` can compare it
+            age = int(
                 now
                 - lib.time.timestr2epoch(
                     age,
@@ -214,8 +215,9 @@ def main():
         }
         if 'containerStatuses' in item['status']:
             data['ready'] = f'{ready}/{len(item["status"]["containerStatuses"])}'
-            data['restarts'] = item['status']['containerStatuses'][0].get(
-                'restartCount', 0
+            # add up the restarts of all containers, init containers are not counted
+            data['restarts'] = sum(
+                i.get('restartCount', 0) for i in item['status']['containerStatuses']
             )
 
         lib.base.coe(lib.db_sqlite.insert(conn, data, table='kubectl_get_pods'))
@@ -246,6 +248,8 @@ def main():
     }
     severity = lib.base.str2state(args.SEVERITY)
     for item in result:
+        if item['age']:
+            item['age'] = lib.human.seconds2human(item['age'])
         pod_states[item['status']] += 1
         if item['status'] in ['Pending', 'Failed']:
             state = lib.base.get_worst(state, severity)
