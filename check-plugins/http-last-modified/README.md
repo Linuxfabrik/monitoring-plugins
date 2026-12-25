@@ -20,7 +20,7 @@ HEAD avoids downloading the document. Use `--method=GET` if the server only retu
 | Can be called without parameters | No |
 | Runs on | Cross-platform |
 | Compiled for Windows | No (runs with Python interpreter) |
-| 3rd Party Python modules | httpx |
+| 3rd Party Python modules | `httpx` |
 
 
 ## Help
@@ -65,11 +65,11 @@ https://linuxfabrik.github.io/monitoring-plugins/check-plugins/http-last-modifie
 ## Usage Examples
 
 ```bash
-./http-last-modified --url=https://example.org/report.csv --warning=1d --critical=2d
+./http-last-modified --url=https://example.com/report.csv --warning=1d --critical=2d
 ```
 
 ```text
-Last-Modified: 2026-01-01 10:00:00 (1h ago).
+Last-Modified: 2026-01-01 10:00:00 (1h ago).|'age'=3600s;86400;172800;0 'time'=0.039s;;;0
 ```
 
 
@@ -86,6 +86,13 @@ OK inside both ranges. WARN or CRIT outside the corresponding range. UNKNOWN on 
 |----|----|----|
 | age | Seconds | Time since the document was last modified. |
 | time | Seconds | Time to receive the response headers. |
+
+
+## Troubleshooting
+
+### `Missing Last-Modified header.`
+
+Some servers omit this header for HEAD requests. Retry with `--method=GET`. If the final response still omits it, configure the origin to send the document modification time.
 
 
 ## Credits, License
