@@ -1,0 +1,296 @@
+{
+    "Command": {
+        "cmd-check-nextcloud-apps": {
+            "arguments": {
+                "--always-ok": {
+                    "set_if": "$nextcloud_apps_always_ok$"
+                },
+                "--icinga-callback": {
+                    "set_if": "$nextcloud_apps_icinga_callback$"
+                },
+                "--icinga-password": {
+                    "value": "$nextcloud_apps_icinga_password$"
+                },
+                "--icinga-service-name": {
+                    "value": "$nextcloud_apps_icinga_service_name$"
+                },
+                "--icinga-url": {
+                    "value": "$nextcloud_apps_icinga_url$"
+                },
+                "--icinga-username": {
+                    "value": "$nextcloud_apps_icinga_username$"
+                },
+                "--insecure": {
+                    "set_if": "$nextcloud_apps_insecure$"
+                },
+                "--no-perfdata": {
+                    "set_if": "$nextcloud_apps_no_perfdata$"
+                },
+                "--no-proxy": {
+                    "set_if": "$nextcloud_apps_no_proxy$"
+                },
+                "--path": {
+                    "value": "$nextcloud_apps_path$"
+                },
+                "--proxy": {
+                    "value": "$nextcloud_apps_proxy$"
+                },
+                "--timeout": {
+                    "value": "$nextcloud_apps_timeout$"
+                }
+            },
+            "command": "/usr/bin/sudo /usr/lib64/nagios/plugins/nextcloud-apps",
+            "disabled": false,
+            "fields": [
+                {
+                    "datafield_id": 1,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 2,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 3,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 4,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 5,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 6,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 7,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 8,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 9,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 10,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 11,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 12,
+                    "is_required": "n",
+                    "var_filter": null
+                }
+            ],
+            "imports": [],
+            "is_string": null,
+            "methods_execute": "PluginCheck",
+            "object_name": "cmd-check-nextcloud-apps",
+            "object_type": "object",
+            "timeout": 60,
+            "vars": {},
+            "zone": null,
+            "uuid": "ed10ce35-e445-48c8-a058-63f6274f669c"
+        }
+    },
+    "ServiceTemplate": {
+        "tpl-service-nextcloud-apps": {
+            "action_url": null,
+            "apply_for": null,
+            "assign_filter": null,
+            "check_command": "cmd-check-nextcloud-apps",
+            "check_interval": 300,
+            "check_period": null,
+            "check_timeout": null,
+            "command_endpoint": null,
+            "disabled": false,
+            "display_name": null,
+            "enable_active_checks": null,
+            "enable_event_handler": null,
+            "enable_flapping": null,
+            "enable_notifications": true,
+            "enable_passive_checks": null,
+            "enable_perfdata": true,
+            "event_command": null,
+            "fields": [],
+            "flapping_threshold_high": null,
+            "flapping_threshold_low": null,
+            "groups": [],
+            "host": null,
+            "icon_image": "nextcloud-apps.svg",
+            "icon_image_alt": null,
+            "imports": [
+                "tpl-service-generic"
+            ],
+            "max_check_attempts": 5,
+            "notes": "Inventories enabled Nextcloud apps and warns when apps are enabled or disabled. With the Icinga callback, acknowledging a reported change accepts the new inventory. App version changes are ignored. Requires root or sudo.",
+            "notes_url": "https://linuxfabrik.github.io/monitoring-plugins/check-plugins/nextcloud-apps/",
+            "object_name": "tpl-service-nextcloud-apps",
+            "object_type": "template",
+            "retry_interval": 60,
+            "service_set": null,
+            "template_choice": null,
+            "use_agent": null,
+            "use_var_overrides": null,
+            "vars": {
+                "criticality": "C",
+                "nextcloud_apps_always_ok": false,
+                "nextcloud_apps_icinga_callback": false,
+                "nextcloud_apps_insecure": false,
+                "nextcloud_apps_no_perfdata": false,
+                "nextcloud_apps_no_proxy": false,
+                "nextcloud_apps_path": "/var/www/html/nextcloud",
+                "nextcloud_apps_timeout": 25,
+                "nextcloud_apps_icinga_service_name": "$__name$"
+            },
+            "volatile": null,
+            "zone": null,
+            "uuid": "76a99a4a-c6f1-48ee-b3ca-b89ca6f17c6d"
+        }
+    },
+    "Datafield": {
+        "1": {
+            "varname": "nextcloud_apps_always_ok",
+            "caption": "Nextcloud Apps: Always OK?",
+            "description": "Always returns OK.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "e805180a-0706-4f70-bb51-54e5dd30e8bd"
+        },
+        "2": {
+            "varname": "nextcloud_apps_icinga_callback",
+            "caption": "Nextcloud Apps: Icinga Callback?",
+            "description": "Ask the monitoring server whether the service running this check is acknowledged. Where it is, what this run reports is remembered as already handled, so it no longer raises an alert on the following runs. Requires `--icinga-url`, `--icinga-username`, `--icinga-password` and `--icinga-service-name`.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "5170465a-38d6-4ea2-b74c-f3b1ddb99347"
+        },
+        "3": {
+            "varname": "nextcloud_apps_icinga_password",
+            "caption": "Nextcloud Apps: Icinga Password",
+            "description": "Monitoring server API password.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "hidden"
+            },
+            "uuid": "b0adab08-3138-4331-91a9-a8af5db6ae95"
+        },
+        "4": {
+            "varname": "nextcloud_apps_icinga_service_name",
+            "caption": "Nextcloud Apps: Icinga Service Name",
+            "description": "Unique name of the service running this check, as the monitoring server knows it. Take it from the `__name` service attribute. Example: `monitoring-server!my-service-name`.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "62f0685a-51b6-4857-9326-40f18ecb941c"
+        },
+        "5": {
+            "varname": "nextcloud_apps_icinga_url",
+            "caption": "Nextcloud Apps: Icinga URL",
+            "description": "Monitoring server API URL. Example: `https://monitoring.example.com:5665`.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "e3863026-c5a0-49dd-9d68-a162a794ec2f"
+        },
+        "6": {
+            "varname": "nextcloud_apps_icinga_username",
+            "caption": "Nextcloud Apps: Icinga Username",
+            "description": "Monitoring server API username.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "94596e99-0c42-45d6-8c68-98c52bd31e7d"
+        },
+        "7": {
+            "varname": "nextcloud_apps_insecure",
+            "caption": "Nextcloud Apps: Insecure?",
+            "description": "This option explicitly allows insecure SSL connections.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "725f2dc5-6da3-4570-8d2b-58e0ca6f13db"
+        },
+        "8": {
+            "varname": "nextcloud_apps_no_perfdata",
+            "caption": "Nextcloud Apps: No Perfdata?",
+            "description": "Suppress the performance data section from the output. The status message and the exit code are unaffected, so alerting keeps working while trending data is dropped.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "d0a064e0-91be-491b-8c1e-0389a85a53ce"
+        },
+        "9": {
+            "varname": "nextcloud_apps_no_proxy",
+            "caption": "Nextcloud Apps: No Proxy?",
+            "description": "Do not use a proxy, not even one the environment names. Overrides `--proxy`.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "9f03d7fa-68f6-444d-9c93-f09ca6b13deb"
+        },
+        "10": {
+            "varname": "nextcloud_apps_path",
+            "caption": "Nextcloud Apps: Path",
+            "description": "Local Nextcloud installation directory.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "4a7fdf3d-457d-4546-aa2f-fae4119640ff"
+        },
+        "11": {
+            "varname": "nextcloud_apps_proxy",
+            "caption": "Nextcloud Apps: Proxy",
+            "description": "Proxy to reach the target through. The scheme defaults to `http` when omitted. Overrides the proxy the environment names (`http_proxy`, `https_proxy`, `all_proxy`) together with the exceptions it lists in `no_proxy`, and is itself overridden by `--no-proxy`. Without either parameter the environment applies. Credentials belong into the environment variable rather than here, because a command-line argument is visible to every user on the host. Example: `--proxy=http://proxy.example.com:3128`.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "3943ccb8-263e-46bd-8ffa-f290a6297e98"
+        },
+        "12": {
+            "varname": "nextcloud_apps_timeout",
+            "caption": "Nextcloud Apps: Timeout",
+            "description": "Network timeout in seconds.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "75db400f-6a8b-4a10-a5f6-90daf14cc4f1"
+        }
+    }
+}

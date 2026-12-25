@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8; py-indent-offset: 4 -*-
+#
+# Author:  TechWizardSuresh
+# License: The Unlicense, see LICENSE file.
+
+import argparse
+import json
+import os
+import re
+import sqlite3
+import sys
+from contextlib import closing
+
+import lib.args
+import lib.base
+import lib.db_sqlite
+import lib.logmatch
+import lib.nextcloud
+import lib.txt
+from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
+
+__author__ = 'TechWizardSuresh'
+__version__ = '2026122501'
+
+DESCRIPTION = """Inventories enabled Nextcloud apps and warns when apps are enabled or disabled.
+With the Icinga callback, acknowledging a reported change accepts the new inventory.
+App version changes are ignored. Requires root or sudo."""
+
+DEFAULT_PATH = '/var/www/html/nextcloud'
+DEFAULT_TIMEOUT = 25
+DB_FILENAME = 'linuxfabrik-monitoring-plugins-nextcloud-apps.db'
+
+
+def parse_args():
+    """Parse command line arguments."""
+    parser = argparse.ArgumentParser(
+        description=DESCRIPTION,
+        epilog=lib.args.epilog(__file__),
+        formatter_class=lib.args.HelpFormatter,
+    )
+    parser.add_argument(
+        '-V',
+        '--version',
+        action='version',
+        version=f'%(prog)s: v{__version__} by {__author__}',
+    )
+    parser.add_argument(
+        '--always-ok',
+        action='store_true',
+        dest='ALWAYS_OK',
+        help=lib.args.help('--always-ok'),
+    )
+    parser.add_argument(
+        '--icinga-callback',
+        action='store_true',
+        dest='ICINGA_CALLBACK',
+        help=lib.args.help('--icinga-callback'),
+    )
+    parser.add_argument(
+        '--icinga-password',
+        dest='ICINGA_PASSWORD',
+        help=lib.args.help('--icinga-password'),
+    )
+    parser.add_argument(
+        '--icinga-service-name',
+        dest='ICINGA_SERVICE_NAME',
+        help=lib.args.help('--icinga-service-name'),
+    )
+    parser.add_argument(
+        '--icinga-url', dest='ICINGA_URL', help=lib.args.help('--icinga-url')
+    )
+    parser.add_argument(
+        '--icinga-username',
+        dest='ICINGA_USERNAME',
+        help=lib.args.help('--icinga-username'),
+    )
+    parser.add_argument(
+        '--insecure',
+        dest='INSECURE',
+        action='store_true',
+        help=lib.args.help('--insecure'),
+    )
+    parser.add_argument(
+        '--no-perfdata',
+        dest='NO_PERFDATA',
+        action='store_true',
+        help=lib.args.help('--no-perfdata'),
+    )
+    parser.add_argument(
+        '--no-proxy',
+        dest='NO_PROXY',
+        action='store_true',
+        help=lib.args.help('--no-proxy'),
+    )
+    parser.add_argument(
+        '--path',
+        dest='PATH',
+        default=DEFAULT_PATH,
+        help='Local Nextcloud installation directory. Default: %(default)s',
+    )
+    parser.add_argument('--proxy', dest='PROXY', help=lib.args.help('--proxy'))
+    parser.add_argument(
+        '--timeout',
+        dest='TIMEOUT',
+        type=int,
+        default=DEFAULT_TIMEOUT,
+        help=lib.args.help('--timeout') + ' Default: %(default)s (seconds per call)',
+    )
+    return parser.parse_known_args()[0]
+
+
+def enabled_apps(data):
+    """Nextcloud returns an object keyed by ID, or an empty PHP array."""
+    enabled = data.get('enabled') if isinstance(data, dict) else None
+    if enabled == []:
+        return []
+    if not isinstance(enabled, dict) or any(
+        not re.fullmatch(r'[A-Za-z0-9_.-]+', app) for app in enabled
+    ):
+        lib.base.cu('Invalid enabled app list from occ.')
+    return sorted(enabled)
+
+
+def inventory(conn, args, apps):
+    """Only accept an acknowledgement for a previously reported set of apps."""
+    path = os.path.realpath(args.PATH)
+    current = json.dumps(apps)
+    conn.execute(
+        'CREATE TABLE IF NOT EXISTS inventory (path TEXT PRIMARY KEY, baseline TEXT NOT NULL, pending TEXT)'
+    )
+    with conn:
+        conn.execute(
+            'INSERT OR IGNORE INTO inventory (path, baseline) VALUES (?, ?)',
+            (path, current),
+        )
+    row = conn.execute(
+        'SELECT baseline, pending FROM inventory WHERE path=?', (path,)
+    ).fetchone()
+    baseline = json.loads(row['baseline'])
+    if not isinstance(baseline, list) or any(
+        not isinstance(app, str) for app in baseline
+    ):
+        lib.base.cu('Invalid stored Nextcloud inventory.')
+    added = sorted(set(apps) - set(baseline))
+    removed = sorted(set(baseline) - set(apps))
+    state = STATE_OK
+    msg = f'{len(apps)} enabled {lib.txt.pluralize("app", len(apps))}.'
+    pending = None
+    accepted = row['baseline']
+    if added or removed:
+        ack = False
+        note = ''
+        if args.ICINGA_CALLBACK:
+            ack, note = lib.base.coe(
+                lib.logmatch.service_acknowledged(
+                    args.ICINGA_URL,
+                    args.ICINGA_USERNAME,
+                    args.ICINGA_PASSWORD,
+                    args.ICINGA_SERVICE_NAME,
+                    insecure=args.INSECURE,
+                    no_proxy=args.NO_PROXY,
+                    proxy=args.PROXY,
+                    timeout=args.TIMEOUT,
+                )
+            )
+        if ack and row['pending'] == current:
+            accepted = current
+            msg += ' Acknowledged changes saved.'
+        else:
+            state = STATE_WARN
+            if not ack:
+                pending = current
+            if added:
+                msg += ' Newly enabled: ' + ', '.join(added) + '.'
+            if removed:
+                msg += ' No longer enabled: ' + ', '.join(removed) + '.'
+            if ack:
+                msg += ' Clear the previous acknowledgement and acknowledge this change separately.'
+            elif note:
+                msg += ' ' + note
+    # The callback can take seconds. Never hold a write lock over the network
+    # or overwrite a newer observation made while the API request was pending.
+    with conn:
+        result = conn.execute(
+            'UPDATE inventory SET baseline=?, pending=? WHERE path=? AND baseline=? AND pending IS ?',
+            (accepted, pending, path, row['baseline'], row['pending']),
+        )
+        if result.rowcount != 1:
+            lib.base.cu('Concurrent inventory update. Retry the check.')
+    return msg, state
+
+
+def main():
+    """Read the local app list before opening the inventory database."""
+    try:
+        args = parse_args()
+    except SystemExit:
+        sys.exit(STATE_UNKNOWN)
+    if args.ICINGA_CALLBACK and not all(
+        (
+            args.ICINGA_URL,
+            args.ICINGA_USERNAME,
+            args.ICINGA_PASSWORD,
+            args.ICINGA_SERVICE_NAME,
+        )
+    ):
+        lib.base.cu(
+            '--icinga-callback requires --icinga-url, --icinga-username, --icinga-password and --icinga-service-name.'
+        )
+    data = lib.base.coe(
+        lib.nextcloud.run_occ(args.PATH, 'app:list --output=json', timeout=args.TIMEOUT)
+    )
+    apps = enabled_apps(data)
+    try:
+        with closing(lib.base.coe(lib.db_sqlite.connect(filename=DB_FILENAME))) as conn:
+            msg, state = inventory(conn, args, apps)
+    except (sqlite3.Error, ValueError, TypeError):
+        lib.base.cu(
+            'Could not read or save the Nextcloud app inventory.', traceback=False
+        )
+    perfdata = lib.base.get_perfdata('enabled_apps', len(apps), _min=0)
+    lib.base.oao(
+        msg, state, perfdata, always_ok=args.ALWAYS_OK, no_perfdata=args.NO_PERFDATA
+    )
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception:
+        lib.base.cu()
