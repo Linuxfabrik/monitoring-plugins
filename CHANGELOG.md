@@ -7,14 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-**Highlights:** New checks catch failures that otherwise stay silent, such as a broken RPM database, fail2ban bans without effect, crashing Collabora Online documents and certificates that certmonger fails to renew, and blocky is covered as well. Storage checks also report rebuilding RAID volumes, unmounted NFS exports and lost multipath paths, while the Director basket sorts every service into four priority groups. redis-status and valkey-status stop flagging harmless allocator overhead and only warn when wasted memory matters. Rewrite the Nagios-range thresholds of `kvm-storage-pool` and `kvm-volume` in the disk-usage form.
+**Highlights:** New checks catch failures that otherwise stay silent, such as a broken RPM database, fail2ban bans without effect, crashing Collabora Online documents and certificates that certmonger fails to renew, and blocky is covered as well. Storage checks also report rebuilding RAID volumes, unmounted NFS exports and lost multipath paths, while the Director basket sorts every service into four priority groups. redis-status and valkey-status stop flagging harmless allocator overhead and only warn when wasted memory matters. Review custom file, path and interface lists and rewrite the Nagios-range thresholds of `kvm-storage-pool` and `kvm-volume` in the disk-usage form.
 
 ### Breaking Changes
 
 Monitoring Plugins:
 
 * file-age: returns UNKNOWN instead of OK if no file matches; set `--critical-count=0:0` where an empty directory is fine
-* file-ownership: `--filename` replaces the system files. Use `--extend-filename` to keep them and re-import the 12 affected Service Sets ([#1567](https://github.com/Linuxfabrik/monitoring-plugins/issues/1567)).
+* file-ownership: `--filename` replaces the default file list. To keep the default checks, use `--extend-filename`. Update agents before re-importing the 12 affected Director Service Sets ([#1567](https://github.com/Linuxfabrik/monitoring-plugins/issues/1567)).
 * kvm-storage-pool, kvm-volume: `--warning` and `--critical` take the disk-usage form (`80`, `100GFREE`), replace Nagios ranges such as `@0:1`
 * network-io: `--ignore` replaces the default list. Use `--extend-ignore` to keep ignoring interfaces starting with `lo`.
 * path-rw-test: `--path` replaces the temporary directory. Use `--extend-path` to test it as well.
