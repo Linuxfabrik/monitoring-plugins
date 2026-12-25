@@ -29,7 +29,7 @@ except ImportError:
 
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026071201'
+__version__ = '2026122401'
 
 DESCRIPTION = """Monitors network I/O throughput per interface over time. Calculates bytes per second
 from cumulative counters using SQLite state persistence between runs. Alerts only if
@@ -90,12 +90,21 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--extend-ignore',
+        help='Interface name prefix to ignore. '
+        'Append to the default list or the list given with `--ignore`. '
+        'Can be specified multiple times.',
+        dest='EXTEND_IGNORE',
+        action='append',
+    )
+
+    parser.add_argument(
         '--ignore',
-        help='Ignore network interfaces starting with this string. Can be specified multiple times. '
-        'Example: `--ignore tun`. '
-        'Default: %(default)s',
+        help='Interface name prefix to ignore. '
+        'Replaces the default list, use `--extend-ignore` to append to it. '
+        'Can be specified multiple times. '
+        'Ignore interfaces starting with `lo` by default.',
         dest='IGNORE',
-        default=DEFAULT_IGNORE,
         action='append',
     )
 
@@ -144,6 +153,8 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    args.IGNORE = (args.IGNORE or DEFAULT_IGNORE) + (args.EXTEND_IGNORE or [])
 
     conn = lib.base.coe(
         lib.db_sqlite.connect(filename='linuxfabrik-monitoring-plugins-network-io.db')

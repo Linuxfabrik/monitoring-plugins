@@ -44,15 +44,13 @@ except ImportError:
 
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102401'
+__version__ = '2026122401'
 
 DESCRIPTION = """Counts system-wide socket connections by type (TCP, TCP6, UDP, UDP6) and state.
 Alerts when the total number of connections in a specific state exceeds the configured
 thresholds. Useful for detecting connection leaks or applications that do not properly
 close sockets."""
 
-DEFAULT_CONN_STATUS = ['all']
-DEFAULT_CONN_TYPE = ['all']
 DEFAULT_CRIT = None
 DEFAULT_WARN = None
 
@@ -83,8 +81,8 @@ def parse_args():
     parser.add_argument(
         '--conn-status',
         help='Filter connections by status. Can be specified multiple times. '
-        f'Default: {", ".join(DEFAULT_CONN_STATUS)}.',
-        default=None,  # due to https://bugs.python.org/issue16399, see in main() below
+        'Omit this option or use `all` to disable this filter.',
+        default=None,
         dest='CONN_STATUS',
         action='append',
         choices=[
@@ -107,8 +105,8 @@ def parse_args():
     parser.add_argument(
         '--conn-type',
         help='Filter connections by family/type. Can be specified multiple times. '
-        f'Default: {", ".join(DEFAULT_CONN_TYPE)}.',
-        default=None,  # due to https://bugs.python.org/issue16399, see in main() below
+        'Omit this option or use `all` to disable this filter.',
+        default=None,
         dest='CONN_TYPE',
         action='append',
         choices=[
@@ -210,11 +208,11 @@ def main():
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
 
-    # set default values for append parameters that were not specified
-    if args.CONN_STATUS is None:
-        args.CONN_STATUS = DEFAULT_CONN_STATUS
-    if args.CONN_TYPE is None:
-        args.CONN_TYPE = DEFAULT_CONN_TYPE
+    # An explicit all still cancels any other values for the same filter.
+    if args.CONN_STATUS and 'all' in args.CONN_STATUS:
+        args.CONN_STATUS = None
+    if args.CONN_TYPE and 'all' in args.CONN_TYPE:
+        args.CONN_TYPE = None
 
     # fetch data
     if args.TEST is None:
@@ -231,10 +229,10 @@ def main():
     # analyze data
     stats = {}
     for c in connections:
-        if 'all' not in args.CONN_STATUS and c.status.lower() not in args.CONN_STATUS:
+        if args.CONN_STATUS and c.status.lower() not in args.CONN_STATUS:
             continue
         if (
-            'all' not in args.CONN_TYPE
+            args.CONN_TYPE
             and lib.net.PROTO_MAP[(c.family, c.type)] not in args.CONN_TYPE
         ):
             continue
@@ -267,9 +265,9 @@ def main():
     if not msg:
         msg = (
             f'No connections of type'
-            f' "{",".join(args.CONN_TYPE)}"'
+            f' "{",".join(args.CONN_TYPE or ["all"])}"'
             f' in status'
-            f' "{",".join(args.CONN_STATUS)}"'
+            f' "{",".join(args.CONN_STATUS or ["all"])}"'
             f' found.  '
         )
 

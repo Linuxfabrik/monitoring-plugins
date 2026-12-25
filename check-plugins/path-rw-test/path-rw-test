@@ -20,12 +20,12 @@ import lib.task
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026082601'
+__version__ = '2026122401'
 
 DESCRIPTION = """Tests if a path is writable and readable by creating, writing, reading, and deleting
 a temporary file. Especially useful for mounted filesystems such as NFS or SMB where
 the mount may silently become read-only or unresponsive. The local temporary directory
-is always tested as a baseline.
+is tested by default.
 A path on a network filesystem whose server has stopped answering does not fail, it
 blocks, and it blocks in a way no timeout inside a process reaches. Each path is
 therefore tested in a process of its own, all of them at the same time and under one
@@ -63,12 +63,21 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--extend-path',
+        help='Directory to test for read/write access. '
+        'Append to the default list or the list given with `--path`. '
+        'Can be specified multiple times.',
+        dest='EXTEND_PATH',
+        action='append',
+    )
+
+    parser.add_argument(
         '--path',
-        help='Path to test for read/write access by creating and deleting a temporary file. '
+        help='Directory to test for read/write access. '
+        'Replaces the default list, use `--extend-path` to append to it. '
         'Can be specified multiple times. '
-        'Default: %(default)s',
+        'The default is the system temporary directory.',
         dest='PATH',
-        default=DEFAULT_PATH,
         action='append',
     )
 
@@ -118,9 +127,7 @@ def main():
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
 
-    # A path named twice, which is what naming the temporary directory explicitly does
-    # next to the default, is tested and reported once.
-    paths = list(dict.fromkeys(args.PATH))
+    paths = list(dict.fromkeys((args.PATH or DEFAULT_PATH) + (args.EXTEND_PATH or [])))
 
     # fetch data
     # Every path is tested at the same time under one shared deadline, so a path whose

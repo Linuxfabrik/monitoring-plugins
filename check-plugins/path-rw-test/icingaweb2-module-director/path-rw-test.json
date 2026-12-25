@@ -5,6 +5,10 @@
                 "--always-ok": {
                     "set_if": "$path_rw_test_always_ok$"
                 },
+                "--extend-path": {
+                    "value": "$path_rw_test_extend_path$",
+                    "repeat_key": true
+                },
                 "--path": {
                     "value": "$path_rw_test_path$",
                     "repeat_key": true
@@ -36,6 +40,11 @@
                 },
                 {
                     "datafield_id": 4,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 5,
                     "is_required": "n",
                     "var_filter": null
                 }
@@ -72,6 +81,10 @@
                 "--always-ok": {
                     "set_if": "$path_rw_test_windows_always_ok$"
                 },
+                "--extend-path": {
+                    "value": "$path_rw_test_windows_extend_path$",
+                    "repeat_key": true
+                },
                 "--path": {
                     "value": "$path_rw_test_windows_path$",
                     "repeat_key": true
@@ -87,11 +100,6 @@
             "disabled": false,
             "fields": [
                 {
-                    "datafield_id": 5,
-                    "is_required": "n",
-                    "var_filter": null
-                },
-                {
                     "datafield_id": 6,
                     "is_required": "n",
                     "var_filter": null
@@ -103,6 +111,16 @@
                 },
                 {
                     "datafield_id": 8,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 9,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 10,
                     "is_required": "n",
                     "var_filter": null
                 }
@@ -148,7 +166,7 @@
                 "tpl-service-generic"
             ],
             "max_check_attempts": 5,
-            "notes": "Tests if a path is writable and readable by creating, writing, reading, and deleting a temporary file. Especially useful for mounted filesystems such as NFS or SMB where the mount may silently become read-only or unresponsive. The local temporary directory is always tested as a baseline. A path on a network filesystem whose server has stopped answering does not fail, it blocks, and it blocks in a way no timeout inside a process reaches. Each path is therefore tested in a process of its own, all of them at the same time and under one shared deadline, so the check stays within --timeout however many paths are unreachable, and a path that misses the deadline is reported like one that cannot be written to. Alerts if the path is not writable, not readable, or does not answer at all. Requires root or sudo.",
+            "notes": "Tests if a path is writable and readable by creating, writing, reading, and deleting a temporary file. Especially useful for mounted filesystems such as NFS or SMB where the mount may silently become read-only or unresponsive. The local temporary directory is tested by default. A path on a network filesystem whose server has stopped answering does not fail, it blocks, and it blocks in a way no timeout inside a process reaches. Each path is therefore tested in a process of its own, all of them at the same time and under one shared deadline, so the check stays within --timeout however many paths are unreachable, and a path that misses the deadline is reported like one that cannot be written to. Alerts if the path is not writable, not readable, or does not answer at all. Requires root or sudo.",
             "notes_url": "https://linuxfabrik.github.io/monitoring-plugins/check-plugins/path-rw-test/",
             "object_name": "tpl-service-path-rw-test",
             "object_type": "template",
@@ -160,9 +178,8 @@
             "vars": {
                 "criticality": "A",
                 "path_rw_test_always_ok": false,
-                "path_rw_test_path": [
-                    "/tmp"
-                ],
+                "path_rw_test_extend_path": [],
+                "path_rw_test_path": [],
                 "path_rw_test_severity": "warn",
                 "path_rw_test_timeout": 8
             },
@@ -242,7 +259,7 @@
                 "tpl-service-generic"
             ],
             "max_check_attempts": 5,
-            "notes": "Tests if a path is writable and readable by creating, writing, reading, and deleting a temporary file. Especially useful for mounted filesystems such as NFS or SMB where the mount may silently become read-only or unresponsive. The local temporary directory is always tested as a baseline. A path on a network filesystem whose server has stopped answering does not fail, it blocks, and it blocks in a way no timeout inside a process reaches. Each path is therefore tested in a process of its own, all of them at the same time and under one shared deadline, so the check stays within --timeout however many paths are unreachable, and a path that misses the deadline is reported like one that cannot be written to. Alerts if the path is not writable, not readable, or does not answer at all. Requires root or sudo.",
+            "notes": "Tests if a path is writable and readable by creating, writing, reading, and deleting a temporary file. Especially useful for mounted filesystems such as NFS or SMB where the mount may silently become read-only or unresponsive. The local temporary directory is tested by default. A path on a network filesystem whose server has stopped answering does not fail, it blocks, and it blocks in a way no timeout inside a process reaches. Each path is therefore tested in a process of its own, all of them at the same time and under one shared deadline, so the check stays within --timeout however many paths are unreachable, and a path that misses the deadline is reported like one that cannot be written to. Alerts if the path is not writable, not readable, or does not answer at all. Requires root or sudo.",
             "notes_url": "https://linuxfabrik.github.io/monitoring-plugins/check-plugins/path-rw-test/",
             "object_name": "tpl-service-path-rw-test-windows",
             "object_type": "template",
@@ -254,9 +271,8 @@
             "vars": {
                 "criticality": "A",
                 "path_rw_test_windows_always_ok": false,
-                "path_rw_test_windows_path": [
-                    "/tmp"
-                ],
+                "path_rw_test_windows_extend_path": [],
+                "path_rw_test_windows_path": [],
                 "path_rw_test_windows_severity": "warn",
                 "path_rw_test_windows_timeout": 8
             },
@@ -316,9 +332,20 @@
             "uuid": "3da6dfb3-63b4-4521-b8f6-633edd9fc0e3"
         },
         "2": {
+            "varname": "path_rw_test_extend_path",
+            "caption": "Path RW Test: Extend Path",
+            "description": "Directory to test for read/write access. Append to the default list or the list given with `--path`. Can be specified multiple times.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeArray",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "be15432f-49c6-4dae-8c51-cb01be34b3b8"
+        },
+        "3": {
             "varname": "path_rw_test_path",
             "caption": "Path RW Test: Path",
-            "description": "Path to test for read/write access by creating and deleting a temporary file. Can be specified multiple times.",
+            "description": "Directory to test for read/write access. Replaces the default list, use `--extend-path` to append to it. Can be specified multiple times. The default is the system temporary directory.",
             "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeArray",
             "format": null,
             "settings": {
@@ -326,7 +353,7 @@
             },
             "uuid": "6f80bd32-0b34-4930-a7d1-50863013b047"
         },
-        "3": {
+        "4": {
             "varname": "path_rw_test_severity",
             "caption": "Path RW Test: Severity",
             "description": "Severity for alerting.",
@@ -339,7 +366,7 @@
             },
             "uuid": "24862773-1f7f-415c-bc26-b2d229055b3f"
         },
-        "4": {
+        "5": {
             "varname": "path_rw_test_timeout",
             "caption": "Path RW Test: Timeout",
             "description": "How long a path gets to answer before it is reported as unreachable. Every path is tested at the same time and they share one deadline, so this is the runtime of the whole check and not a budget per path.",
@@ -350,7 +377,7 @@
             },
             "uuid": "98444b83-0301-4d3e-ac33-adda3dd986bf"
         },
-        "5": {
+        "6": {
             "varname": "path_rw_test_windows_always_ok",
             "caption": "Path RW Test: Always OK?",
             "description": "Always returns OK.",
@@ -359,10 +386,21 @@
             "settings": {},
             "uuid": "9b87d0c0-7a1e-46bd-8427-52cde5789ac7"
         },
-        "6": {
+        "7": {
+            "varname": "path_rw_test_windows_extend_path",
+            "caption": "Path RW Test: Extend Path",
+            "description": "Directory to test for read/write access. Append to the default list or the list given with `--path`. Can be specified multiple times.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeArray",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "7621d8cf-b7b1-4aae-b140-0353ce8dbcf8"
+        },
+        "8": {
             "varname": "path_rw_test_windows_path",
             "caption": "Path RW Test: Path",
-            "description": "Path to test for read/write access by creating and deleting a temporary file. Can be specified multiple times.",
+            "description": "Directory to test for read/write access. Replaces the default list, use `--extend-path` to append to it. Can be specified multiple times. The default is the system temporary directory.",
             "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeArray",
             "format": null,
             "settings": {
@@ -370,7 +408,7 @@
             },
             "uuid": "79938d65-9f58-4ce3-88ef-48b8a3122f3e"
         },
-        "7": {
+        "9": {
             "varname": "path_rw_test_windows_severity",
             "caption": "Path RW Test: Severity",
             "description": "Severity for alerting.",
@@ -383,7 +421,7 @@
             },
             "uuid": "2f0f3ad0-32bd-4feb-8fd6-5628d4227486"
         },
-        "8": {
+        "10": {
             "varname": "path_rw_test_windows_timeout",
             "caption": "Path RW Test: Timeout",
             "description": "How long a path gets to answer before it is reported as unreachable. Every path is tested at the same time and they share one deadline, so this is the runtime of the whole check and not a budget per path.",

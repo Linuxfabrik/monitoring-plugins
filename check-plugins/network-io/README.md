@@ -8,7 +8,7 @@ Monitors network I/O throughput per interface over time. Calculates bytes per se
 **Important Notes:**
 
 * `--count=5` (the default) while checking every minute means that the check reports a warning if any of your interfaces were above a threshold in the last 5 minutes
-* Interfaces starting with `lo` are ignored by default; use `--ignore` to exclude additional interfaces
+* Interfaces starting with `lo` are ignored by default; use `--extend-ignore` to exclude additional prefixes or `--ignore` to replace the list
 
 **Data Collection:**
 
@@ -38,7 +38,7 @@ Monitors network I/O throughput per interface over time. Calculates bytes per se
 
 ```text
 usage: network-io [-h] [-V] [--always-ok] [--count COUNT] [--critical CRIT]
-                  [--ignore IGNORE]
+                  [--extend-ignore EXTEND_IGNORE] [--ignore IGNORE]
                   [--no-match-severity {ok,warn,crit,unknown}] [--no-perfdata]
                   [--warning WARN]
 
@@ -57,9 +57,14 @@ options:
   --critical CRIT       CRIT threshold for network I/O rx/tx rate over the
                         entire period as a percentage of the maximum network
                         I/O rate. Default: >= 90
-  --ignore IGNORE       Ignore network interfaces starting with this string.
-                        Can be specified multiple times. Example: `--ignore
-                        tun`. Default: ['lo']
+  --extend-ignore EXTEND_IGNORE
+                        Interface name prefix to ignore. Append to the default
+                        list or the list given with `--ignore`. Can be
+                        specified multiple times.
+  --ignore IGNORE       Interface name prefix to ignore. Replaces the default
+                        list, use `--extend-ignore` to append to it. Can be
+                        specified multiple times. Ignore interfaces starting
+                        with `lo` by default.
   --no-match-severity {ok,warn,crit,unknown}
                         State to report when no item matches the filters and
                         nothing is checked. Default: ok

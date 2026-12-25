@@ -9,8 +9,8 @@ This plugin is part of the file plugin group. Selecting files with globs and wha
 
 **Important Notes:**
 
-* `--filename` entries are merged with the default file list. If the same path appears in both, the user-supplied entry wins. Use `--no-default-files` to skip the defaults entirely.
-* The following CIS-recommended files are excluded from the defaults because their ownership differs across RHEL, Debian, Ubuntu and SLES: `/etc/gshadow`, `/etc/gshadow-`, `/etc/shadow`, `/etc/shadow-`. To check these, add them via `--filename` with suitable values.
+* `--filename` replaces the default file list. `--extend-filename` adds to the defaults or to the replacement list. The last entry for a path wins.
+* The following CIS-recommended files are excluded from the defaults because their ownership differs across RHEL, Debian, Ubuntu and SLES: `/etc/gshadow`, `/etc/gshadow-`, `/etc/shadow`, `/etc/shadow-`. To check these, add them via `--extend-filename` with suitable values.
 
 Default files checked:
 
@@ -94,8 +94,8 @@ Default files checked:
 ## Help
 
 ```text
-usage: file-ownership [-h] [-V] [--always-ok] [--filename FILES]
-                      [--no-default-files]
+usage: file-ownership [-h] [-V] [--always-ok] [--extend-filename EXTEND_FILES]
+                      [--filename FILES]
 
 Verifies that critical system files have the expected owner and group. Ships
 with a built-in list of important files (GRUB, SSH, sudoers, PAM, cron, etc.)
@@ -103,16 +103,17 @@ and supports custom entries. Alerts when the actual ownership does not match
 the expected values.
 
 options:
-  -h, --help          show this help message and exit
-  -V, --version       show program's version number and exit
-  --always-ok         Always returns OK.
-  --filename FILES    File to be checked. Format: `owner:group,path`. Can be
-                      specified multiple times. User-supplied entries are
-                      merged with the default file list. If the same path
-                      appears in both, the user-supplied entry wins. Example:
-                      `--filename root:root,/etc/passwd`.
-  --no-default-files  Only check files specified via `--filename`, skip the
-                      built-in default file list.
+  -h, --help            show this help message and exit
+  -V, --version         show program's version number and exit
+  --always-ok           Always returns OK.
+  --extend-filename EXTEND_FILES
+                        File to check in `owner:group,path` format. Append to
+                        the default list or the list given with `--filename`.
+                        Can be specified multiple times.
+  --filename FILES      File to check in `owner:group,path` format. Replaces
+                        the default list, use `--extend-filename` to append to
+                        it. Can be specified multiple times. For duplicate
+                        paths, the last entry wins.
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/file-ownership/
@@ -145,13 +146,13 @@ Path                       ! Expected        ! Found
 Adding files to the defaults (merged, user entry wins on duplicate paths):
 
 ```bash
-./file-ownership --filename=root:root,/etc/shadow --filename=root:root,/etc/shadow-
+./file-ownership --extend-filename=root:root,/etc/shadow --extend-filename=root:root,/etc/shadow-
 ```
 
 Checking only specific files (no defaults):
 
 ```bash
-./file-ownership --no-default-files --filename=root:root,/etc/passwd --filename=root:root,/etc/shadow
+./file-ownership --filename=root:root,/etc/passwd --filename=root:root,/etc/shadow
 ```
 
 
