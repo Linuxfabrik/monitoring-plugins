@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""Exercise the plugin with a fixed clock and no external network."""
+
+import io
+import runpy
+import sys
+import unittest
+from contextlib import redirect_stdout
+from unittest.mock import patch
+
+import httpx
+
+sys.path.insert(0, '..')
+from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
+
+
+class TestCheck(unittest.TestCase):
+    plugin = '../security-headers'
+
+    def check(self, headers, *options, status=200):
+        def answer(request):
+            self.request = request
+            return httpx.Response(status, headers=headers)
+
+        client = httpx.Client(transport=httpx.MockTransport(answer))
+        output = io.StringIO()
+        with (
+            patch.object(httpx, 'Client', return_value=client),
+            patch.object(
+                sys, 'argv', [self.plugin, '--url=https://example.com/', *options]
+            ),
+            patch('time.time', return_value=1704153600),
+            redirect_stdout(output),
+            self.assertRaises(SystemExit) as result,
+        ):
+            runpy.run_path(self.plugin, run_name='__main__')
+        self.assertNotIn('Traceback', output.getvalue())
+        return result.exception.code, output.getvalue()
+
+    def setUp(self):
+        self.good = {
+            'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'",
+            'Cross-Origin-Embedder-Policy': 'require-corp',
+            'Cross-Origin-Opener-Policy': 'same-origin',
+            'Cross-Origin-Resource-Policy': 'same-site',
+            'Permissions-Policy': 'camera=()',
+            'Referrer-Policy': 'strict-origin',
+            'Strict-Transport-Security': 'max-age=86400; includeSubDomains; preload',
+            'X-Content-Type-Options': 'nosniff',
+        }
+
+    def test_grades(self):
+        for count, (letter, score, state) in enumerate(
+            [
+                ('A+', 12, STATE_OK),
+                ('A', 11, STATE_OK),
+                ('B', 9, STATE_OK),
+                ('C', 7, STATE_WARN),
+                ('D', 5, STATE_WARN),
+                ('E', 3, STATE_CRIT),
+                ('F', 0, STATE_CRIT),
+            ]
+        ):
+            headers = dict(list(self.good.items())[: len(self.good) - count])
+            code, msg = self.check(headers)
+            self.assertEqual(code, state, msg)
+            self.assertIn(f'Grade {letter} ({score}/12)', msg)
+            self.assertIn(f"'grade'={score};9:;5:;0;12", msg)
+            self.assertIn("'xfo_present'=0", msg)
+            self.assertEqual(self.request.method, 'GET')
+
+    def test_disclosure(self):
+        self.good['Server'] = 'Example'
+        self.assertEqual(self.check(self.good)[0], STATE_WARN)
+        self.assertEqual(
+            self.check(self.good, '--ignore=^server$,^X-Powered')[0], STATE_OK
+        )
+
+    def test_required(self):
+        self.assertEqual(
+            self.check(self.good, '--require=x-frame-options')[0], STATE_CRIT
+        )
+        self.assertEqual(
+            self.check(self.good, '--require=x-frame-options', '--always-ok')[0],
+            STATE_OK,
+        )
+
+    def test_options(self):
+        for option in [
+            '--ignore=[',
+            '--ignore=.*',
+            '--require=typo',
+            '--http-version=2',
+        ]:
+            self.assertEqual(self.check(self.good, option)[0], STATE_UNKNOWN)
+
+    def test_hsts(self):
+        for arg, state in [
+            ('--hsts-warn-max-age=1d:', STATE_OK),
+            ('--hsts-warn-max-age=1d1s:', STATE_WARN),
+            ('--hsts-crit-max-age=2d:', STATE_CRIT),
+        ]:
+            self.assertEqual(self.check(self.good, arg)[0], state)
+        self.good['Strict-Transport-Security'] = 'max-age=0'
+        self.assertIn('HSTS disabled', self.check(self.good)[1])
+
+    def test_table(self):
+        self.good['Content-Security-Policy'] = (
+            "script-src 'unsafe-inline' 'unsafe-eval'; style-src https://*.example.com"
+        )
+        code, msg = self.check(
+            self.good, '--lengthy', '--brief', '--warning=11:', '--method=HEAD'
+        )
+        self.assertEqual(code, STATE_WARN, msg)
+        self.assertEqual(self.request.method, 'HEAD')
+        self.assertIn('unsafe-inline', msg)
+        self.assertIn('unsafe-eval', msg)
+        self.assertIn('*.example.com', msg)
+        self.assertNotIn('Referrer-Policy', msg)
+        self.assertIn('Referrer-Policy', self.check(self.good, '--lengthy')[1])
+        self.assertEqual(
+            msg.split('|')[-1], self.check(self.good, '--warning=11:')[1].split('|')[-1]
+        )
+
+    def test_http_failure(self):
+        self.assertEqual(self.check({}, status=500)[0], STATE_UNKNOWN)
+
+
+if __name__ == '__main__':
+    unittest.main()
