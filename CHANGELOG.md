@@ -26,7 +26,6 @@ Monitoring Plugins:
 * blocky-stats: Reports what blocky blocks and fails to resolve, and warns when blocking is off or its lists are stale.
 * certmonger-status: Warns when a certificate tracked by certmonger is about to expire or its renewal fails, for example on FreeIPA clients.
 * collabora-stats: Warns when Collabora Online document processes crash, documents fail to load or memory runs short.
-* deb-lastactivity, deb-updates, rpm-lastactivity, rpm-updates: Accept Nagios ranges for package counts and activity age. Plain integers still alert at equality ([#1067](https://github.com/Linuxfabrik/monitoring-plugins/issues/1067)).
 * duplicity-collection-status: Warns when the last complete duplicity backup in a Swift account or a local directory is too old, without access to the backed up hosts.
 * fail2ban-logfile: Warns when fail2ban bans without effect: failed ban actions, lost firewall rules, banned clients that get through, and jails that stopped reading their log.
 * freeipa-logfile: Warns when the daily ipa-healthcheck run finds a problem on a FreeIPA server, or no longer runs.
@@ -59,6 +58,7 @@ Monitoring Plugins:
 * apache-httpd-logfile: Denied requests and path scans Apache rejects by itself no longer alert by default, other failed requests only from 10 on.
 * apache-httpd-disclosure: Warns when the server echoes a TRACE request, which a stock installation does until `TraceEnable off` is set.
 * apache-httpd-security: Also checks whether TRACE is answered and how long the server waits for a slow client, which a stock installation fails until `Timeout 10` and `TraceEnable off` are set.
+* deb-lastactivity, deb-updates, rpm-lastactivity, rpm-updates: Accept Nagios ranges and keep integer limits inclusive ([#1067](https://github.com/Linuxfabrik/monitoring-plugins/issues/1067)).
 * deb-updates, rpm-updates: Wait up to three minutes per package manager call by default, so a slow package cache refresh no longer ends in a timeout.
 * fail2ban: Warns when the firewall does not hold a ban fail2ban lists, for example after a firewall reload, for nftables, iptables, ipset and firewalld.
 * huawei-dorado-quota, huawei-pacific-quota: Also alert when a quota nears its limit on the number of files.
