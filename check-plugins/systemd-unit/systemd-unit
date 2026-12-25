@@ -12,6 +12,8 @@
 
 import argparse
 import sys
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 
 import lib.args
 import lib.base
@@ -23,7 +25,7 @@ import lib.version
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026120701'
+__version__ = '2026122401'
 
 DESCRIPTION = """Checks the state of a specific systemd unit (service, socket, device, mount, timer,
 scope, etc.) via systemctl. Verifies the active state, sub-state, load state, and
@@ -479,8 +481,25 @@ def main():
     lib.base.oao(msg, state, always_ok=args.ALWAYS_OK)
 
 
-if __name__ == '__main__':
+def run():
+    """Prefix the original output once, after the library applies --always-ok."""
+    stdout = StringIO()
+    stderr = StringIO()
     try:
-        main()
-    except Exception:
-        lib.base.cu()
+        with redirect_stdout(stdout), redirect_stderr(stderr):
+            try:
+                main()
+            except Exception:
+                lib.base.cu()
+    except SystemExit as exc:
+        status = lib.base.state2str(exc.code, empty_ok=False).strip('[]')
+        # argparse writes usage errors to stderr.
+        if stdout.tell():
+            print(f'{status} - {stdout.getvalue()}', end='')
+        if stderr.tell():
+            print(f'{status} - {stderr.getvalue()}', end='', file=sys.stderr)
+        raise
+
+
+if __name__ == '__main__':
+    run()

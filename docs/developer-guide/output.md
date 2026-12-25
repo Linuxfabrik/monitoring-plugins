@@ -12,7 +12,7 @@ The first line is used for notifications, the web interface and SMS; everything 
 
 * A short, concise first line within 80 chars if possible (`msg_header`), details in further lines (`msg_body`).
 * Perfdata follows a pipe (`|`), also on subsequent lines. Never use `|` in the text itself; `lib.base.oao()` replaces stray pipes.
-* Don't print "OK".
+* Don't print "OK". The `systemd-unit` plugin prefixes every result with the status matching its exit code, including `OK`.
 * Print "\[WARNING\]" or "\[CRITICAL\]" next to a specific item using `lib.base.state2str()`.
 * If possible give a help text to solve the problem.
 * A health the device rolls up from parts the plugin does not show (a Redfish chassis or system) names its value and the causes the device gives; without causes, one short line says where to look. Reference: `redfish-sensors`.
