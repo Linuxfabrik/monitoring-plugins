@@ -8,12 +8,18 @@
                 "--brief": {
                     "set_if": "$podman_image_brief$"
                 },
+                "--check-remote": {
+                    "set_if": "$podman_image_check_remote$"
+                },
                 "--critical": {
                     "value": "$podman_image_critical$"
                 },
                 "--ignore": {
                     "value": "$podman_image_ignore$",
                     "repeat_key": true
+                },
+                "--insecure": {
+                    "set_if": "$podman_image_insecure$"
                 },
                 "--match": {
                     "value": "$podman_image_match$",
@@ -24,6 +30,9 @@
                 },
                 "--no-perfdata": {
                     "set_if": "$podman_image_no_perfdata$"
+                },
+                "--outdated-severity": {
+                    "value": "$podman_image_outdated_severity$"
                 },
                 "--timeout": {
                     "value": "$podman_image_timeout$"
@@ -87,6 +96,21 @@
                     "datafield_id": 10,
                     "is_required": "n",
                     "var_filter": null
+                },
+                {
+                    "datafield_id": 11,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 12,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 13,
+                    "is_required": "n",
+                    "var_filter": null
                 }
             ],
             "imports": [],
@@ -130,7 +154,7 @@
                 "tpl-service-generic"
             ],
             "max_check_attempts": 5,
-            "notes": "Lists the container images on a host and checks how old they are. Reports each image's repository tag, age and size, and alerts when an image is older than the configured thresholds, which is a sign that a rebuild or pull was missed. Images can be selected or excluded by name using regular expressions. On a host with many images, --brief hides the rows within the thresholds so the table shows only the images that are too old. For Docker, use the docker-image check instead. Requires root or sudo.",
+            "notes": "Lists the container images on a host and checks how old they are. Reports each image's repository tag, age and size, and alerts when an image is older than the configured thresholds, which is a sign that a rebuild or pull was missed. Images can be selected or excluded by name using regular expressions. On a host with many images, --brief hides the rows within the thresholds so the table shows only the images that are too old or differ from the registry when --check-remote is enabled. For Docker, use the docker-image check instead. Requires root or sudo.",
             "notes_url": "https://linuxfabrik.github.io/monitoring-plugins/check-plugins/podman-image/",
             "object_name": "tpl-service-podman-image",
             "object_type": "template",
@@ -143,11 +167,14 @@
                 "criticality": "C",
                 "podman_image_always_ok": false,
                 "podman_image_brief": true,
+                "podman_image_check_remote": false,
                 "podman_image_critical": "365D",
                 "podman_image_ignore": [],
+                "podman_image_insecure": false,
                 "podman_image_match": [],
                 "podman_image_no_match_severity": "ok",
                 "podman_image_no_perfdata": false,
+                "podman_image_outdated_severity": "warn",
                 "podman_image_timeout": 15,
                 "podman_image_warning": "90D"
             },
@@ -187,6 +214,25 @@
                 }
             ],
             "uuid": "6e52d6b8-729e-4861-b97d-eee8521d2aa0"
+        },
+        "podman_image_outdated_severity_list": {
+            "list_name": "podman_image_outdated_severity_list",
+            "owner": "icinga-admin",
+            "entries": [
+                {
+                    "entry_name": "warn",
+                    "entry_value": "Warn",
+                    "format": "string",
+                    "allowed_roles": null
+                },
+                {
+                    "entry_name": "crit",
+                    "entry_value": "Crit",
+                    "format": "string",
+                    "allowed_roles": null
+                }
+            ],
+            "uuid": "4f186a9d-1866-477d-be67-e237f24d2c71"
         }
     },
     "Datafield": {
@@ -209,6 +255,15 @@
             "uuid": "601c5f29-58e0-4b00-b473-46e26124efcb"
         },
         "3": {
+            "varname": "podman_image_check_remote",
+            "caption": "Podman Image: Check Remote?",
+            "description": "Compare each selected primary tag with the registry using skopeo.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "c67240ca-5057-4ecd-9a62-86d50bb4b98a"
+        },
+        "4": {
             "varname": "podman_image_critical",
             "caption": "Podman Image: Critical",
             "description": "CRIT threshold for the image age in a human-readable format (s = seconds, m = minutes, h = hours, D = days, W = weeks, M = months, Y = years). Supports Nagios ranges. Example: `180D` alerts on images older than 180 days.",
@@ -219,7 +274,7 @@
             },
             "uuid": "b8348e50-0c39-41f8-b8ef-210a147a9fdf"
         },
-        "4": {
+        "5": {
             "varname": "podman_image_ignore",
             "caption": "Podman Image: Ignore",
             "description": "Ignore images whose repository tag matches this Python regular expression. Case-sensitive by default; use `(?i)` for case-insensitive matching. Can be specified multiple times. Example: `--ignore=\"^localhost/\"` to skip locally built images. Example: `--ignore=\"(?i)test\"` (case-insensitive) to skip any image with \"test\" in its tag.",
@@ -230,7 +285,16 @@
             },
             "uuid": "b2cd8faf-9156-48be-8817-b5bfe0d68813"
         },
-        "5": {
+        "6": {
+            "varname": "podman_image_insecure",
+            "caption": "Podman Image: Insecure?",
+            "description": "Allow unverified TLS or plain HTTP for registry lookups. Only use with trusted registries.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "b9f11267-1ed9-44bd-a936-545f6430a4ef"
+        },
+        "7": {
             "varname": "podman_image_match",
             "caption": "Podman Image: Match",
             "description": "Only check images whose repository tag matches this Python regular expression. Case-sensitive by default; use `(?i)` for case-insensitive matching. Can be specified multiple times. If both `--match` and `--ignore` are given, an item must match `--match` AND not match `--ignore` to be reported (include first, exclude second). Example: `--match=\"^docker.io/library/nginx\"` to check only the nginx images.",
@@ -241,7 +305,7 @@
             },
             "uuid": "2d2792d5-9c4d-49f5-94cc-84cc0fb8474e"
         },
-        "6": {
+        "8": {
             "varname": "podman_image_no_match_severity",
             "caption": "Podman Image: No Match Severity",
             "description": "State to report when no item matches the filters and nothing is checked.",
@@ -254,7 +318,7 @@
             },
             "uuid": "ad54edfd-1695-4ca5-ab99-cc23ccff35f6"
         },
-        "7": {
+        "9": {
             "varname": "podman_image_no_perfdata",
             "caption": "Podman Image: No Perfdata?",
             "description": "Suppress the performance data section from the output. The status message and the exit code are unaffected, so alerting keeps working while trending data is dropped.",
@@ -263,7 +327,20 @@
             "settings": {},
             "uuid": "9b9e8dd5-d6a2-4353-b142-8deb4a1aba70"
         },
-        "8": {
+        "10": {
+            "varname": "podman_image_outdated_severity",
+            "caption": "Podman Image: Outdated Severity",
+            "description": "State for images differing from the registry.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeDatalist",
+            "format": null,
+            "settings": {
+                "behavior": "strict",
+                "data_type": "string",
+                "datalist": "podman_image_outdated_severity_list"
+            },
+            "uuid": "6d4ae350-d039-4d05-a4f1-f106fc2c9b82"
+        },
+        "11": {
             "varname": "podman_image_timeout",
             "caption": "Podman Image: Timeout",
             "description": "Network timeout in seconds.",
@@ -274,7 +351,7 @@
             },
             "uuid": "a796e405-dfc3-4d65-b509-f47ff51e0858"
         },
-        "9": {
+        "12": {
             "varname": "podman_image_user",
             "caption": "Podman Image: User",
             "description": "Inspect the rootless images of this user instead of those visible to the executing user. Podman keeps each user's rootless images in that user's own storage, so root (the monitoring user runs the check via sudo) does not see them. With --user, the check runs podman as that user. Requires the right to `sudo -u <user>` (root has this by default), and the user needs a subordinate UID range in /etc/subuid, as rootless Podman does. Example: `--user=webapp`.",
@@ -285,7 +362,7 @@
             },
             "uuid": "131d5316-a224-4d3a-b918-802a6c6cfac9"
         },
-        "10": {
+        "13": {
             "varname": "podman_image_warning",
             "caption": "Podman Image: Warning",
             "description": "WARN threshold for the image age in a human-readable format (s = seconds, m = minutes, h = hours, D = days, W = weeks, M = months, Y = years). Supports Nagios ranges. Example: `90D` alerts on images older than 90 days.",

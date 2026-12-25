@@ -32,21 +32,34 @@ Lists the container images on a host and checks how old they are. Reports each i
 | Requirements                          | `docker` CLI |
 
 
+### Optional registry comparison
+
+`--check-remote` requires `skopeo`. It checks the same primary repository tag used for display and filtering, once per selected image. Untagged and digest-pinned images are skipped. Unqualified names use Docker Hub and missing tags use `latest`. Skopeo uses the executing account's registry credentials.
+
+The check compares the local image ID with the SHA-256 digest of the remote image configuration for the local platform. A difference means the tag points to another build, which could also be a rollback. A difference raises WARN by default or CRIT with `--outdated-severity=crit`. Missing skopeo, access errors and timeouts produce UNKNOWN unless another alert has higher priority. All commands share the timeout. Use `--insecure` only for trusted test registries. It permits unverified TLS and plain HTTP, which can expose credentials. Check daily and narrow the selection to avoid registry rate limits.
+
+```bash
+./docker-image --check-remote --outdated-severity=crit --match=nginx --timeout=30
+```
+
+
 ## Help
 
 ```text
-usage: docker-image [-h] [-V] [--always-ok] [--brief] [-c CRIT]
-                    [--ignore IGNORE] [--match MATCH]
+usage: docker-image [-h] [-V] [--always-ok] [--brief] [--check-remote]
+                    [-c CRIT] [--ignore IGNORE] [--insecure] [--match MATCH]
                     [--no-match-severity {ok,warn,crit,unknown}]
-                    [--no-perfdata] [--timeout TIMEOUT] [-w WARN]
+                    [--no-perfdata] [--outdated-severity {warn,crit}]
+                    [--timeout TIMEOUT] [-w WARN]
 
 Lists the container images on a host and checks how old they are. Reports each
 image's repository tag, age and size, and alerts when an image is older than
 the configured thresholds, which is a sign that a rebuild or pull was missed.
 Images can be selected or excluded by name using regular expressions. On a
 host with many images, --brief hides the rows within the thresholds so the
-table shows only the images that are too old. For Podman, use the podman-image
-check instead. Requires root or sudo.
+table shows only the images that are too old or differ from the registry when
+--check-remote is enabled. For Podman, use the podman-image check instead.
+Requires root or sudo.
 
 options:
   -h, --help            show this help message and exit
@@ -57,7 +70,10 @@ options:
                         alerting are unaffected: every item still emits
                         performance data and still drives the overall check
                         state, so this is safe to leave on.
-  -c, --critical CRIT   CRIT threshold for the image age in a human-readable
+  --check-remote        Compare each selected primary tag with the registry
+                        using skopeo.
+  -c CRIT, --critical CRIT
+                        CRIT threshold for the image age in a human-readable
                         format (s = seconds, m = minutes, h = hours, D = days,
                         W = weeks, M = months, Y = years). Supports Nagios
                         ranges. Example: `180D` alerts on images older than
@@ -69,6 +85,8 @@ options:
                         skip locally built images. Example:
                         `--ignore="(?i)test"` (case-insensitive) to skip any
                         image with "test" in its tag. Default: None
+  --insecure            Allow unverified TLS or plain HTTP for registry
+                        lookups. Only use with trusted registries.
   --match MATCH         Only check images whose repository tag matches this
                         Python regular expression. Case-sensitive by default;
                         use `(?i)` for case-insensitive matching. Can be
@@ -85,8 +103,12 @@ options:
                         The status message and the exit code are unaffected,
                         so alerting keeps working while trending data is
                         dropped.
+  --outdated-severity {warn,crit}
+                        State for images differing from the registry. Default:
+                        warn
   --timeout TIMEOUT     Network timeout in seconds. Default: 8 (seconds)
-  -w, --warning WARN    WARN threshold for the image age in a human-readable
+  -w WARN, --warning WARN
+                        WARN threshold for the image age in a human-readable
                         format (s = seconds, m = minutes, h = hours, D = days,
                         W = weeks, M = months, Y = years). Supports Nagios
                         ranges. Example: `90D` alerts on images older than 90
@@ -140,6 +162,8 @@ postgres:16 ! 1Y 6M ! 405.3MiB ! [CRITICAL]
 |----|----|----|
 | images_checked | Number | Number of images that passed the filters and were checked. |
 | images_dangling | Number | Number of checked images that have lost their repository tag. |
+| images_outdated | Number | Images differing from their registry tag (remote check only). |
+| images_registry_unknown | Number | Failed lookups (remote check only). |
 
 
 ## Troubleshooting

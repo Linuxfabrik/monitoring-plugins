@@ -8,7 +8,13 @@
 
 # https://github.com/Linuxfabrik/monitoring-plugins/blob/main/CONTRIBUTING.md
 
+import hashlib
+import io
+import json
+import runpy
 import sys
+from contextlib import redirect_stdout
+from unittest.mock import patch
 
 sys.path.insert(0, '..')
 
@@ -144,6 +150,99 @@ TESTS = [
 
 class TestCheck(unittest.TestCase):
     check = '../docker-image'
+
+    def remote(self, *options, raw='{}', tag='nginx:1.27'):
+        image = {
+            'Id': 'sha256:' + hashlib.sha256(b'{}').hexdigest(),
+            'RepoTags': [tag],
+            'Architecture': 'arm64',
+            'Os': 'linux',
+        }
+        self.calls = []
+
+        def execute(cmd, timeout, started, run_as=None):
+            self.assertEqual(timeout, 8)
+            self.calls.append((cmd, started, run_as))
+            if cmd[0] == 'skopeo':
+                if raw is None:
+                    return False, ('not installed', STATE_UNKNOWN)
+                return True, (raw, '', 0)
+            stdout = {
+                'info': '{"ServerVersion":"1"}',
+                'images': image['Id'],
+                'image': json.dumps([image]),
+            }
+            return True, (stdout[cmd[1]], '', 0)
+
+        out = io.StringIO()
+        with (
+            patch('lib.container.run', side_effect=execute),
+            patch.object(sys, 'argv', [self.check, '--check-remote', *options]),
+            redirect_stdout(out),
+            self.assertRaises(SystemExit) as result,
+        ):
+            runpy.run_path(self.check, run_name='__main__')
+        self.assertNotIn('Traceback', out.getvalue())
+        return result.exception.code, out.getvalue()
+
+    def test_remote_platform(self):
+        code, msg = self.remote()
+        self.assertEqual(code, STATE_OK, msg)
+        self.assertIn('current', msg)
+        self.assertEqual(
+            self.calls[-1][0],
+            [
+                'skopeo',
+                '--override-os',
+                'linux',
+                '--override-arch',
+                'arm64',
+                'inspect',
+                '--raw',
+                '--config',
+                'docker://docker.io/library/nginx:1.27',
+            ],
+        )
+        self.assertEqual(len({call[1] for call in self.calls}), 1)
+        self.assertEqual(self.calls[-1][2], None)
+
+    def test_remote_different(self):
+        for options, expected in [
+            ((), STATE_WARN),
+            (('--outdated-severity=crit',), STATE_CRIT),
+            (('--always-ok',), STATE_OK),
+        ]:
+            code, msg = self.remote('--brief', *options, raw='{"changed":true}')
+            self.assertEqual(code, expected, msg)
+            self.assertIn("'images_outdated'=1", msg)
+            self.assertIn('nginx:1.27', msg)
+            self.assertNotIn('Everything is ok', msg)
+
+    def test_remote_missing(self):
+        code, msg = self.remote(raw=None)
+        self.assertEqual(code, STATE_UNKNOWN, msg)
+        self.assertIn("'images_registry_unknown'=1", msg)
+
+    def test_remote_invalid(self):
+        for raw in ('', '[]', 'not JSON'):
+            self.assertEqual(self.remote(raw=raw)[0], STATE_UNKNOWN)
+
+    def test_remote_dangling(self):
+        self.assertEqual(self.remote(tag='<none>:<none>')[0], STATE_OK)
+        self.assertFalse(any(call[0][0] == 'skopeo' for call in self.calls))
+
+    def test_remote_private(self):
+        self.assertEqual(
+            self.remote('--insecure', tag='localhost:5000/org/app')[0], STATE_OK
+        )
+        self.assertEqual(
+            self.calls[-1][0][-2:],
+            ['--tls-verify=false', 'docker://localhost:5000/org/app:latest'],
+        )
+
+    def test_remote_filtered(self):
+        self.assertEqual(self.remote('--ignore=nginx')[0], STATE_OK)
+        self.assertFalse(any(call[0][0] == 'skopeo' for call in self.calls))
 
 
 lib.lftest.attach_tests(TestCheck, TESTS)

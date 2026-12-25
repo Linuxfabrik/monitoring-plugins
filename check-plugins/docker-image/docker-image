@@ -11,6 +11,7 @@
 """See the check's README for more details."""
 
 import argparse
+import hashlib
 import json
 import sys
 
@@ -24,14 +25,14 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122201'
+__version__ = '2026122501'
 
 DESCRIPTION = """Lists the container images on a host and checks how old they are. Reports each
 image's repository tag, age and size, and alerts when an image is older than the
 configured thresholds, which is a sign that a rebuild or pull was missed. Images can be
 selected or excluded by name using regular expressions. On a host with many images,
 --brief hides the rows within the thresholds so the table shows only the images that are
-too old. For Podman, use the podman-image check instead.
+too old or differ from the registry when --check-remote is enabled. For Podman, use the podman-image check instead.
 Requires root or sudo."""
 
 DEFAULT_CRIT_AGE = '365D'
@@ -82,6 +83,13 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--check-remote',
+        action='store_true',
+        dest='CHECK_REMOTE',
+        help='Compare each selected primary tag with the registry using skopeo.',
+    )
+
+    parser.add_argument(
         '-c',
         '--critical',
         help='CRIT threshold for the image age in a human-readable format '
@@ -106,6 +114,13 @@ def parse_args():
         dest='IGNORE',
         action='append',
         default=None,
+    )
+
+    parser.add_argument(
+        '--insecure',
+        dest='INSECURE',
+        action='store_true',
+        help='Allow unverified TLS or plain HTTP for registry lookups. Only use with trusted registries.',
     )
 
     parser.add_argument(
@@ -140,6 +155,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--outdated-severity',
+        choices=['warn', 'crit'],
+        default='warn',
+        dest='OUTDATED_SEVERITY',
+        help='State for images differing from the registry. Default: %(default)s',
+    )
+
+    parser.add_argument(
         '--test',
         help=lib.args.help('--test'),
         dest='TEST',
@@ -166,7 +189,6 @@ def parse_args():
         dest='WARN',
         default=DEFAULT_WARN_AGE,
     )
-
     args, _ = parser.parse_known_args()
     return args
 
@@ -254,6 +276,43 @@ def get_age(image, now):
     return None
 
 
+def registry_status(image, name, args, started):
+    """Compare the local image ID with the platform-specific config digest."""
+    if is_dangling(image) or '@' in name:
+        return 'skipped'
+    # Qualify short names explicitly so no interactive registry selection is needed.
+    first, sep, _ = name.partition('/')
+    if not sep:
+        name = 'docker.io/library/' + name
+    elif '.' not in first and ':' not in first and first != 'localhost':
+        name = 'docker.io/' + name
+    if ':' not in name.rsplit('/', 1)[1]:
+        name += ':latest'
+    cmd = ['skopeo']
+    for field in ('Os', 'Architecture', 'Variant'):
+        if image.get(field):
+            option = {'Os': 'os', 'Architecture': 'arch', 'Variant': 'variant'}[field]
+            cmd.extend(['--override-' + option, image[field]])
+    cmd.extend(['inspect', '--raw', '--config'])
+    if args.INSECURE:
+        cmd.append('--tls-verify=false')
+    cmd.append('docker://' + name)
+    success, result = lib.container.run(cmd, args.TIMEOUT, started, run_as=None)
+    if not success or result[2] or not result[0]:
+        return 'unknown'
+    local = image.get('Id', '').removeprefix('sha256:')
+    if len(local) != 64 or any(c not in '0123456789abcdef' for c in local):
+        return 'unknown'
+    try:
+        if not isinstance(json.loads(result[0]), dict):
+            return 'unknown'
+    except ValueError:
+        return 'unknown'
+    # Hash the original JSON bytes. Re-serializing changes whitespace and the ID.
+    remote = hashlib.sha256(result[0].encode('utf-8')).hexdigest()
+    return 'current' if local == remote else 'outdated'
+
+
 def main():
     """The main function. This is where the magic happens."""
 
@@ -283,6 +342,9 @@ def main():
     # leaving them as None (no alert) when the admin did not set them
     warn_age = lib.human.humanrange2seconds(args.WARN) if args.WARN else None
     crit_age = lib.human.humanrange2seconds(args.CRIT) if args.CRIT else None
+
+    if args.CHECK_REMOTE and args.TEST is not None:
+        lib.base.cu('Remote lookups are unavailable with --test.')
 
     # fetch data
     if args.TEST is None:
@@ -348,6 +410,7 @@ def main():
     table_values = []
     too_old = []
     images_dangling = 0
+    outdated = unavailable = compared = 0
 
     # analyze data
     for image in sorted(inspected, key=get_image_name):
@@ -368,14 +431,31 @@ def main():
         if age_state != STATE_OK:
             too_old.append((age, name, age_state))
 
+        row_state = age_state
+        registry = ''
+        if args.CHECK_REMOTE:
+            registry = registry_status(image, name, args, started)
+            if registry == 'unknown':
+                unavailable += 1
+                row_state = lib.base.get_worst(row_state, STATE_UNKNOWN)
+            elif registry != 'skipped':
+                compared += 1
+                if registry == 'outdated':
+                    outdated += 1
+                    row_state = lib.base.get_worst(
+                        row_state, lib.base.str2state(args.OUTDATED_SEVERITY)
+                    )
+            state = lib.base.get_worst(state, row_state)
+
         table_values.append(
             {
                 'name': name,
                 'age': lib.human.seconds2human(age) if age is not None else '-',
                 'size': lib.human.bytes2human(size),
-                'state': lib.base.state2str(age_state, empty_ok=False),
+                'registry': registry,
+                'state': lib.base.state2str(row_state, empty_ok=False),
                 # not rendered (see the column list below); this is what --brief filters on
-                'age_state': age_state,
+                'row_state': row_state,
             }
         )
 
@@ -409,6 +489,17 @@ def main():
             f'Everything is ok. {checked} '
             f'{lib.txt.pluralize("image", checked)} checked {note}.\n\n'
         )
+    if args.CHECK_REMOTE:
+        if not too_old and (outdated or unavailable):
+            msg = msg.removeprefix('Everything is ok. ')
+        summary = f'{outdated} outdated among {compared} compared.'
+        if unavailable:
+            summary += f' {unavailable} registry lookups failed (check skopeo, access and timeout).'
+        msg = summary + ' ' + msg
+        perfdata += lib.base.get_perfdata('images_outdated', outdated, _min=0)
+        perfdata += lib.base.get_perfdata(
+            'images_registry_unknown', unavailable, _min=0
+        )
     perfdata += lib.base.get_perfdata(
         'images_checked',
         len(table_values),
@@ -426,17 +517,25 @@ def main():
     # performance data and the check state above cover every image either way.
     rows = table_values
     if args.BRIEF:
-        rows = [row for row in table_values if row['age_state'] != STATE_OK]
+        rows = [row for row in table_values if row['row_state'] != STATE_OK]
     if len(rows) > 0:
         msg += lib.base.get_table(
             rows,
-            ['name', 'age', 'size', 'state'],
-            header=['Image', 'Age', 'Size', 'State'],
+            ['name', 'age', 'size']
+            + (['registry'] if args.CHECK_REMOTE else [])
+            + ['state'],
+            header=['Image', 'Age', 'Size']
+            + (['Registry'] if args.CHECK_REMOTE else [])
+            + ['State'],
         )
 
     # over and out
     lib.base.oao(
-        msg, state, perfdata, always_ok=args.ALWAYS_OK, no_perfdata=args.NO_PERFDATA
+        msg,
+        state,
+        perfdata,
+        always_ok=args.ALWAYS_OK and state != STATE_UNKNOWN,
+        no_perfdata=args.NO_PERFDATA,
     )
 
 
