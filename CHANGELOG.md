@@ -178,6 +178,7 @@ Monitoring Plugins:
 * mysql-storage-engines: No longer warns about an unused InnoDB on a server without any table.
 * mysql-table-definition-cache: No longer counts the `information_schema` tables, which never take a slot in the cache.
 * needs-restarting: The first run after a reboot no longer breaks the RPM database on RHEL 8, and a broken RPM database returns UNKNOWN instead of a pending reboot.
+* network-bonding: Warns when a bond itself is down, for example without any slave interface or below `min_links`.
 * network-port-tcp: A slow name lookup ends after `--timeout` instead of running into the timeout of the monitoring server.
 * nextcloud-status: An HTTP 404 names the wrong path in `--url`, and a web server error page is no longer quoted with its CSS.
 * nfs-mounts: A server that denies access to the monitoring user no longer makes its mounts "not usable".

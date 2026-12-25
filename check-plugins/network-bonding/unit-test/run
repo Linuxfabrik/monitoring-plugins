@@ -127,6 +127,21 @@ TESTS = [
         'assert-retc': STATE_WARN,
         'assert-regex': r'enp3s0f0 is down with 2 link failure',
     },
+    {
+        # the bond itself is down, and there is no slave that could report it
+        'id': 'warn-b1-bond-without-slave',
+        'test': 'stdout/b1.nok-no-slave',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['bond0 is down and has no slave interface.'],
+    },
+    {
+        # the only slave is up, but `min_links` asks for two
+        'id': 'warn-b4-bond-below-min-links',
+        'test': 'stdout/b4.nok-min-links',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['bond0 is down.'],
+        'assert-not-in': ['enp3s0f0 is'],
+    },
 ]
 
 

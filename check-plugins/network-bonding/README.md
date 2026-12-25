@@ -66,6 +66,7 @@ One or more errors.
 ## States
 
 * OK if all bonding interfaces and their slaves are healthy.
+* WARN if a bond itself is not up, for example because it has no slave interface or fewer than `min_links`.
 * WARN if any slave interface in a bond is not up.
 * WARN if LACP partner MAC address cannot be detected.
 * UNKNOWN if no bonding interfaces are found.
