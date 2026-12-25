@@ -26,7 +26,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122201'
+__version__ = '2026122401'
 
 DESCRIPTION = """Scans a logfile for matching patterns or regular expressions and alerts based on the
 number of matches found. Only the lines added since the previous run are scanned, and the
@@ -615,6 +615,10 @@ def main():
         ):
             scan_path = iso_path
 
+    # Icinga Web can render a Windows path such as C:\temp as an escape
+    # sequence. Keep the original path for file access and persisted offsets.
+    display_path = scan_path.replace('\\', '/') if lib.base.WINDOWS else scan_path
+
     # This check reads a file, and only a file. The library also resolves
     # `systemd:` and `docker:` style sources, but neither the time macros above
     # nor the path confinement below mean anything for those, so accepting one
@@ -633,7 +637,7 @@ def main():
     ):
         lib.base.cu(
             f'`--filename` takes a single file and does not expand wildcards: '
-            f'"{scan_path}". For a logfile with the date in its name, use a time '
+            f'"{display_path}". For a logfile with the date in its name, use a time '
             f'macro instead, for example `app-{{today}}.log`.'
         )
 
@@ -685,7 +689,7 @@ def main():
         # no traceback wanted: a logfile that was rotated away between two runs
         # is an everyday event, not a defect in the plugin
         lib.db_sqlite.close(conn)
-        lib.base.oao(result, STATE_UNKNOWN)
+        lib.base.oao(result.replace(scan_path, display_path), STATE_UNKNOWN)
 
     # init some vars
     compiled_warn_regex = [
@@ -834,7 +838,7 @@ def main():
         lib.db_sqlite.close(conn)
         lib.base.oao(
             f'Nothing checked: `--match` dropped all {line_counter} new '
-            f'{lib.txt.pluralize("line", line_counter)} of {scan_path}.',
+            f'{lib.txt.pluralize("line", line_counter)} of {display_path}.',
             lib.base.str2state(args.NO_MATCH_SEVERITY),
             always_ok=args.ALWAYS_OK,
         )
@@ -918,7 +922,7 @@ def main():
     ignore_parts = [f"'{item}'" for item in sorted(args.IGNORE_PATTERN + args.IGNORE)]
 
     msg = (
-        f'Scanned {scan_path} ({line_counter} '
+        f'Scanned {display_path} ({line_counter} '
         f'{lib.txt.pluralize("line", line_counter)}) '
         f'using patterns {_join_and(pattern_parts)}'
     )

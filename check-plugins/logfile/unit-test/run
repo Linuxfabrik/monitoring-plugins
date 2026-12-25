@@ -21,20 +21,26 @@ matches its fixture to ensure a clean "first scan" state.
 
 import datetime
 import glob
+import io
 import os
+import runpy
 import shutil
 import sqlite3
 import sys
 import tempfile
 import typing
 import unittest
+from contextlib import redirect_stdout
+from unittest.mock import patch
 
 sys.path.insert(0, '..')
 
+import lib.base
 import lib.db_sqlite
 import lib.disk
 import lib.lftest
 import lib.logmatch
+import lib.logsource
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 # The plugin confines --filename to /var/log plus its own unit-test/ directory.
@@ -856,7 +862,7 @@ class TestMacroFilenameExpansion(unittest.TestCase):
             'assert-retc': STATE_CRIT,
             'assert-in': [
                 # Output must show the resolved path, not the template.
-                f'Scanned {resolved}',
+                f'Scanned {resolved.replace(os.sep, "/")}',
                 "' WARNING ' (matched 1 line) [WARNING]",
                 "' ERROR ' (matched 1 line) [CRITICAL]",
             ],
@@ -888,7 +894,7 @@ class TestMacroFilenameExpansion(unittest.TestCase):
             ),
             'assert-retc': STATE_CRIT,
             'assert-in': [
-                f'Scanned {resolved}',
+                f'Scanned {resolved.replace(os.sep, "/")}',
                 "' WARNING ' (matched 1 line) [WARNING]",
                 "' ERROR ' (matched 1 line) [CRITICAL]",
             ],
@@ -914,10 +920,10 @@ class TestMacroFilenameExpansion(unittest.TestCase):
             ),
             'assert-retc': STATE_CRIT,
             'assert-in': [
-                f'Scanned {compact_resolved}',
+                f'Scanned {compact_resolved.replace(os.sep, "/")}',
             ],
             'assert-not-in': [
-                f'Scanned {iso_resolved}',
+                f'Scanned {iso_resolved.replace(os.sep, "/")}',
             ],
         }
         lib.lftest.run(self, self.check, testcase)
@@ -936,7 +942,7 @@ class TestMacroFilenameExpansion(unittest.TestCase):
             ),
             'assert-retc': STATE_CRIT,
             'assert-in': [
-                f'Scanned {resolved}',
+                f'Scanned {resolved.replace(os.sep, "/")}',
                 "' WARNING ' (matched 1 line) [WARNING]",
                 "' ERROR ' (matched 1 line) [CRITICAL]",
             ],
@@ -970,6 +976,33 @@ class TestMacroFilenameExpansion(unittest.TestCase):
             'assert-in': ['(0 lines)'],
         }
         lib.lftest.run(self, self.check, second)
+
+
+class TestWindowsPath(unittest.TestCase):
+    def test_only_the_displayed_path_uses_forward_slashes(self):
+        path = r'C:\temp\tomcat\example.log'
+        sample = lib.logsource.read('stdout/django-app-clean')
+        output = io.StringIO()
+        with (
+            patch.object(lib.base, 'WINDOWS', True),
+            patch.object(
+                lib.db_sqlite,
+                'connect',
+                return_value=lib.db_sqlite.connect(in_memory=True),
+            ),
+            patch.object(lib.logsource, 'read', return_value=sample) as read,
+            patch.object(
+                sys,
+                'argv',
+                ['../logfile', f'--filename={path}', '--warning-regex=example'],
+            ),
+            redirect_stdout(output),
+            self.assertRaises(SystemExit) as result,
+        ):
+            runpy.run_path('../logfile', run_name='__main__')
+        self.assertEqual(result.exception.code, STATE_OK)
+        self.assertEqual(read.call_args.args[0], path)
+        self.assertIn('Scanned C:/temp/tomcat/example.log', output.getvalue())
 
 
 class TestPathConfinement(unittest.TestCase):

@@ -168,6 +168,7 @@ Monitoring Plugins:
 * librenms-alerts: A device in several device groups is counted once, and so are its alerts.
 * librenms-health: Sensors of one device that share a name are all reported, and the age of a reading no longer depends on time zones.
 * librenms-validate: `--group` accepts `smokeping` and `snmp`.
+* logfile: Windows paths display with forward slashes to avoid tab characters in Icinga Web ([#1634](https://github.com/Linuxfabrik/monitoring-plugins/issues/1634)).
 * lynis-logfile: No longer reports a pending reboot (`KRNL-5830`) once the host has rebooted after the audit.
 * memory-paging: Workers coming and going no longer show as swap gained, and swap they share counts once with sudo.
 * mysql-health: The fix hints name the buffer pool hit rate that gives full points, and point to `mysql-tls` for TLS findings.
