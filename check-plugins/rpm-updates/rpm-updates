@@ -25,7 +25,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026121101'
+__version__ = '2026122501'
 
 DESCRIPTION = """Checks for available RPM package updates on RHEL, CentOS, Fedora, and compatible
 systems. Reports the number and type of available advisories (bugfix, enhancement,
@@ -41,7 +41,7 @@ DEFAULT_GRACE_SECURITY = '0D'
 DEFAULT_GRACE_UPDATES = '0D'
 DEFAULT_QUERY = '1'
 DEFAULT_TIMEOUT = 180
-DEFAULT_WARN = 1  # number of updatable packages
+DEFAULT_WARN = '1'  # number of updatable packages
 
 # Rocky Linux publishes security hot-fixes (kernel and kernel tooling, release suffix
 # `.0.N`, e.g. `5.14.0-687.61.1.el9_8.0.1`) in a repository of their own, without any
@@ -83,15 +83,15 @@ def parse_args():
     parser.add_argument(
         '-c',
         '--critical',
-        help='Minimum number of pending security updates to trigger a CRITICAL. '
+        help='CRIT threshold for pending security updates. '
         'Counts the updates carrying a security advisory or coming from the Rocky '
         'Linux `security` repository (if enabled), within the scope of `--query`. '
         'Unset by default, so security updates raise a WARNING like any other '
         'update until a threshold is given. '
-        'Example: `--critical=1` '
+        'Supports Nagios ranges. A plain integer alerts at or above that value. '
+        'Example: `--critical=1`. '
         'Default: %(default)s',
         dest='CRIT',
-        type=int,
         default=DEFAULT_CRIT,
     )
 
@@ -157,10 +157,10 @@ def parse_args():
     parser.add_argument(
         '-w',
         '--warning',
-        help='Minimum number of pending updates to trigger a WARNING. '
+        help='WARN threshold for pending updates. '
+        'Supports Nagios ranges. A plain integer alerts at or above that value. '
         'Default: %(default)s',
         dest='WARN',
-        type=int,
         default=DEFAULT_WARN,
     )
 
@@ -215,8 +215,15 @@ def get_updates(args):
     if retc:
         lib.base.cu(f'`yum list --upgrades` returned with error {retc}: {stderr}')
     if not yum_upgrades:
-        # no updates available
-        lib.base.oao('No updates available.')
+        # A lower bound or inverted range can also alert on zero.
+        state = lib.base.get_state(
+            0, args.WARN_RANGE, args.CRIT_RANGE, _operator='range'
+        )
+        lib.base.oao(
+            'No updates available.' + lib.base.state2str(state, prefix=' '),
+            state,
+            always_ok=args.ALWAYS_OK,
+        )
 
     # get the list of installed software
     if args.TEST is None:
@@ -612,6 +619,22 @@ def get_advisory_type(update_data, info_data, count_security_repo):
     return table_data
 
 
+def alert_range(value):
+    """Preserve the inclusive lower limit of a legacy integer threshold."""
+    if value is None:
+        return None
+    try:
+        return f'@{int(value)}:'
+    except ValueError:
+        # Validate before invoking the package manager, even on an empty host.
+        valid, reason = lib.base.match_range(0, value)
+        if not value.strip() or value.lower() == 'none':
+            lib.base.cu('Expected a number or a Nagios range.', traceback=False)
+        if not valid:
+            lib.base.cu(f'Invalid range {value}: {reason}', traceback=False)
+        return value
+
+
 def main():
     """The main function. This is where the magic happens."""
 
@@ -620,6 +643,9 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    args.WARN_RANGE = alert_range(args.WARN)
+    args.CRIT_RANGE = alert_range(args.CRIT)
 
     # Pad args.TEST to 3 elements so the `get_updates()` /
     # `get_updateinfo()` helpers below that splice `args.TEST[1]`
@@ -785,8 +811,12 @@ def main():
     within_grace = len(table_data) - due_count
 
     # get state
-    updates_state = lib.base.get_state(due_count, args.WARN, None)
-    critical_state = lib.base.get_state(due_critical_count, None, args.CRIT)
+    updates_state = lib.base.get_state(
+        due_count, args.WARN_RANGE, None, _operator='range'
+    )
+    critical_state = lib.base.get_state(
+        due_critical_count, None, args.CRIT_RANGE, _operator='range'
+    )
     state = lib.base.get_worst(updates_state, critical_state)
 
     # The sentence above the table only carries totals, and the number that
@@ -811,6 +841,7 @@ def main():
     # build the message
     if len(table_data) == 0:
         msg += f'No updates available{" (query: " + args.QUERY + ")" if args.QUERY != "1" else ""}.'
+        msg += lib.base.state2str(state, prefix=' ')
     else:
         msg += f'{len(table_data)} {"critical " if args.ONLY_CRITICAL else ""}'
         msg += f'{lib.txt.pluralize("update", len(table_data))} available'

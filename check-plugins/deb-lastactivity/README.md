@@ -42,13 +42,17 @@ within the configured thresholds (default: WARN after 90 days, CRIT after 365
 days). Useful for detecting servers that have not been patched in a long time.
 
 options:
-  -h, --help           show this help message and exit
-  -V, --version        show program's version number and exit
-  --always-ok          Always returns OK.
-  -c, --critical CRIT  CRIT threshold for time since last package manager
-                       activity, in days. Default: 365
-  -w, --warning WARN   WARN threshold for time since last package manager
-                       activity, in days. Default: 90
+  -h, --help            show this help message and exit
+  -V, --version         show program's version number and exit
+  --always-ok           Always returns OK.
+  -c CRIT, --critical CRIT
+                        CRIT threshold for time since last package manager
+                        activity, in days. Supports Nagios ranges. A plain
+                        integer alerts at or above that value. Default: 365
+  -w WARN, --warning WARN
+                        WARN threshold for time since last package manager
+                        activity, in days. Supports Nagios ranges. A plain
+                        integer alerts at or above that value. Default: 90
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/deb-lastactivity/
@@ -70,11 +74,13 @@ Last package manager activity is 5M 2W ago [WARNING] (thresholds 90D/365D).
 
 ## States
 
-* OK if the last package manager activity is within the warning threshold.
-* WARN if the last activity is more than `--warning` days ago (default: 90).
+Both thresholds accept [Nagios ranges](../../THRESHOLDS.md). A plain integer keeps the existing inclusive comparison. For example, `--warning=90` warns at 90 days, while `--warning=0:90` allows exactly 90 days. The check compares elapsed time in fractional days. Invalid ranges return UNKNOWN.
+
+* OK if the age triggers neither threshold.
+* WARN if the age triggers `--warning` (default: 90 days).
 * WARN if "Last-Modified" timestamp for one or more packages is not found.
 * WARN if `dpkg-query` fails, for example on a damaged dpkg database.
-* CRIT if the last activity is more than `--critical` days ago (default: 365).
+* CRIT if the age triggers `--critical` (default: 365 days).
 * UNKNOWN if `dpkg-query` is not installed, or lists no package with a "Last-Modified" timestamp.
 * `--always-ok` suppresses all alerts and always returns OK.
 

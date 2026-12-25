@@ -29,6 +29,56 @@ from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 # with this distro's codename, repo pocket, and version format) - they
 # do NOT validate that a specific package is or is not listed.
 TESTS = [
+    {
+        'id': 'unknown-invalid-before-query',
+        'test': 'stdout/not-needed,,0',
+        'params': '--warning=invalid',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['Invalid range invalid'],
+        'assert-not-in': ['Traceback'],
+    },
+    {
+        'id': 'crit-equality',
+        'test': 'stdout/security-only-suite,,0',
+        'params': '--critical=15',
+        'assert-retc': STATE_CRIT,
+    },
+    {
+        'id': 'ok-endpoint',
+        'test': 'stdout/security-only-suite,,0',
+        'params': '--warning=0:99999 --critical=0:15',
+        'assert-retc': STATE_OK,
+    },
+    {
+        'id': 'crit-inverted',
+        'test': 'stdout/security-only-suite,,0',
+        'params': '--critical=@15:15',
+        'assert-retc': STATE_CRIT,
+    },
+    {
+        'id': 'warn-lower-bound',
+        'test': 'stdout/no-updates,,0',
+        'params': '--warning=1:',
+        'assert-retc': STATE_WARN,
+    },
+    {
+        'id': 'ok-unbounded',
+        'test': 'stdout/security-only-suite,,0',
+        'params': '--warning=~:99999',
+        'assert-retc': STATE_OK,
+    },
+    {
+        'id': 'unknown-reversed',
+        'test': 'stdout/security-only-suite,,0',
+        'params': '--warning=5:1',
+        'assert-retc': STATE_UNKNOWN,
+    },
+    {
+        'id': 'ok-always',
+        'test': 'stdout/security-only-suite,,0',
+        'params': '--always-ok --warning=@0:',
+        'assert-retc': STATE_OK,
+    },
     # Debian
     {
         'id': 'warn-debian10',
