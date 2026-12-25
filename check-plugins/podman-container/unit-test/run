@@ -19,6 +19,26 @@ from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 TESTS = [
     {
+        'id': 'brief-mixed',
+        'test': 'stdout/mixed-states,,0',
+        'params': '--brief',
+        'assert-retc': STATE_CRIT,
+        'assert-in': [
+            'app-unhealthy',
+            "'containers_checked'=5;;;0",
+            "'containers_unhealthy'=1;;;0",
+        ],
+        'assert-not-in': ['app-no-healthcheck', '[OK]'],
+    },
+    {
+        'id': 'brief-healthy',
+        'test': 'stdout/one-container-traefik,,0',
+        'params': '--brief',
+        'assert-retc': STATE_OK,
+        'assert-in': ['Everything is ok.'],
+        'assert-not-in': ['Container ', ' ! '],
+    },
+    {
         # the engine stamps nanoseconds, and an uptime rendered down to microseconds
         # ("2m 348ms") is noise. Whole seconds, the way the engine itself reports it.
         'id': 'ok-uptime-in-whole-seconds',

@@ -22,6 +22,9 @@ Reports CPU and memory usage for all running Docker containers. CPU usage is nor
 * `docker stats` reports network and block I/O only in a human-readable format (e.g. "4.82GB"), which is too imprecise to derive rates from, so they are not reported
 
 
+Use `--brief` to show only containers with a non-OK state in the table. If all containers are healthy, the table is omitted. The summary, performance data and exit status still cover every selected container.
+
+
 ## Fact Sheet
 
 | Fact | Value |
@@ -39,7 +42,7 @@ Reports CPU and memory usage for all running Docker containers. CPU usage is nor
 ## Help
 
 ```text
-usage: docker-stats [-h] [-V] [--always-ok] [--count COUNT]
+usage: docker-stats [-h] [-V] [--always-ok] [--brief] [--count COUNT]
                     [--critical-cpu CRIT_CPU] [--critical-mem CRIT_MEM]
                     [--full-name] [--ignore IGNORE] [--match MATCH]
                     [--no-match-severity {ok,warn,crit,unknown}]
@@ -58,6 +61,11 @@ options:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
+  --brief               Hide the rows that are within the thresholds and show
+                        only those in a WARN or CRIT state. Perfdata and
+                        alerting are unaffected: every item still emits
+                        performance data and still drives the overall check
+                        state, so this is safe to leave on.
   --count COUNT         Number of consecutive checks the threshold must be
                         exceeded before alerting. Default: 5
   --critical-cpu CRIT_CPU
