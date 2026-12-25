@@ -26,7 +26,7 @@ For every Containerfile under `containerfiles/`, the test:
 3. runs the plugin inside the container via `container.exec()` (in
    the venv if `/tmp/venv` exists, otherwise system Python).
 4. asserts the message shape contains an overall percentage and a
-   per-category `user:` entry somewhere in the output, and that the
+   grouped CPU usage line somewhere in the output, and that the
    plugin returned STATE_OK.
 
 Requirements: podman (or docker) with a reachable socket. For
@@ -34,14 +34,21 @@ rootless podman, export `DOCKER_HOST=unix:///run/user/$UID/podman/podman.sock`
 and `TESTCONTAINERS_RYUK_DISABLED=true`.
 """
 
+import io
 import os
+import runpy
 import sys
 import unittest
+from contextlib import redirect_stdout
+from types import SimpleNamespace
+from unittest.mock import patch
 
 sys.path.insert(0, '..')
 
+import lib.base
+import lib.db_sqlite
 import lib.lftest
-from lib.globals import STATE_CRIT, STATE_OK
+from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LIB_DIR = os.path.realpath(os.path.join(HERE, '..', 'lib'))
@@ -98,7 +105,135 @@ runpy.run_path('./cpu-usage', run_name='__main__')
 
 
 class TestCheck(unittest.TestCase):
-    pass
+    def _run_sample(self, linux, *options, user=95.0, idle=5.0):
+        main = runpy.run_path(PLUGIN)['main']
+        sample = SimpleNamespace(user=user, system=0.0, idle=idle)
+        conn = lib.db_sqlite.connect(in_memory=True)
+        output = io.StringIO()
+        with (
+            patch.object(lib.base, 'LINUX', linux),
+            patch.object(lib.db_sqlite, 'connect', return_value=conn),
+            patch.dict(
+                main.__globals__, cpu_times_percent_nonblocking=lambda _: (sample, 60)
+            ),
+            patch.object(sys, 'argv', [PLUGIN, '--count=1', *options]),
+            redirect_stdout(output),
+            self.assertRaises(SystemExit) as result,
+        ):
+            main()
+        return result.exception.code, output.getvalue()
+
+    def test_linux_sample_states(self):
+        for user, code, label in (
+            (5, STATE_OK, 'OK'),
+            (85, STATE_WARN, 'WARNING'),
+            (95, STATE_CRIT, 'CRITICAL'),
+        ):
+            retc, output = self._run_sample(
+                True, '--no-perfdata', user=user, idle=100 - user
+            )
+            self.assertEqual(retc, code)
+            self.assertEqual(
+                output.splitlines()[0],
+                f'[{label}] CPU Utilization: {user:.1f}% over 60s',
+            )
+            self.assertIn(r' \_ CPU Usage: User ', output)
+            self.assertIn(r' \_ Guest: Guest ', output)
+
+    def test_linux_missing_sample(self):
+        code, output = self._run_sample(True, user=0, idle=0)
+        self.assertEqual(code, STATE_OK)
+        self.assertTrue(
+            output.startswith(
+                '[OK] CPU Utilization: unavailable\n \\_ Waiting for more data'
+            )
+        )
+        self.assertNotIn('%', output)
+
+    def test_linux_database_error(self):
+        main = runpy.run_path(PLUGIN)['main']
+        output = io.StringIO()
+        with (
+            patch.object(lib.base, 'LINUX', True),
+            patch.object(
+                lib.db_sqlite,
+                'connect',
+                return_value=(False, 'unable to open database file'),
+            ),
+            patch.object(sys, 'argv', [PLUGIN]),
+            redirect_stdout(output),
+            self.assertRaises(SystemExit) as result,
+        ):
+            main()
+        self.assertEqual(result.exception.code, STATE_UNKNOWN)
+        self.assertEqual(
+            output.getvalue(),
+            '[UNKNOWN] CPU Utilization: unavailable\n \\_ Reason: unable to open database file\n',
+        )
+
+    def test_linux_always_ok_preserves_perfdata(self):
+        code, critical = self._run_sample(True)
+        self.assertEqual(code, STATE_CRIT)
+        self.assertTrue(
+            critical.startswith('[CRITICAL] CPU Utilization: 95.0% over 60s')
+        )
+        code, forced = self._run_sample(True, '--always-ok')
+        self.assertEqual(code, STATE_OK)
+        self.assertTrue(
+            forced.startswith('[OK] CPU Utilization: 95.0% over 60s (always ok)')
+        )
+        self.assertIn("'cpu-usage'=95.0%", critical)
+        self.assertEqual(critical.split('|', 1)[1], forced.split('|', 1)[1])
+
+    def test_compact_output_on_other_platforms(self):
+        code, output = self._run_sample(False, '--no-perfdata')
+        self.assertEqual(code, STATE_CRIT)
+        self.assertTrue(output.startswith('95.0% over 60s - user: 95.0%'))
+        self.assertNotIn('|', output)
+
+    def test_linux_output(self):
+        format_linux = runpy.run_path(PLUGIN)['format_linux']
+        stats = dict.fromkeys(
+            ('iowait', 'steal', 'irq', 'softirq', 'guest', 'guest_nice'), 0.0
+        )
+        stats.update(user=0.1, system=0.2, nice=0.2)
+        rates = {'ctx_switches': 1200, 'interrupts': 978.1, 'soft_interrupts': 265.7}
+        cores = [0.1, 0.2, 0.3, 0.4, 1.7]
+        self.assertEqual(
+            format_linux(stats, 0.6, '180s', cores, rates, STATE_OK, STATE_OK),
+            r"""[OK] CPU Utilization: 0.6% over 180s
+ \_ Hottest Core: cpu4 (1.7%)
+ \_ CPU Usage: User 0.1%, System 0.2%, Nice 0.2%
+ \_ CPU Wait: I/O Wait 0.0%, Steal 0.0%
+ \_ Interrupts: IRQ 0.0%, Soft IRQ 0.0%
+ \_ Guest: Guest 0.0%, Guest Nice 0.0%
+ \_ Extended Statistics:
+     \_ Context Switches: 1.2K/s
+     \_ Interrupts: 978.1/s
+     \_ Soft Interrupts: 265.7/s""",
+        )
+
+    def test_linux_steal_warning_without_rates(self):
+        format_linux = runpy.run_path(PLUGIN)['format_linux']
+        stats = dict.fromkeys(
+            (
+                'user',
+                'system',
+                'nice',
+                'iowait',
+                'irq',
+                'softirq',
+                'guest',
+                'guest_nice',
+            ),
+            0.0,
+        )
+        stats['steal'] = 15.0
+        msg = format_linux(stats, 15.0, '0.25s', None, None, STATE_WARN, STATE_WARN)
+        self.assertTrue(msg.startswith('[WARNING] CPU Utilization: 15.0% over 0.25s'))
+        self.assertIn('Steal 15.0% [WARNING]', msg)
+        self.assertNotIn('Hottest Core', msg)
+        self.assertNotIn('Extended Statistics', msg)
 
 
 def _check_containerfile(test, containerfile):
@@ -149,13 +284,18 @@ def _check_containerfile(test, containerfile):
             output = (result.output or b'').decode('utf-8', errors='replace')
             print(f'Script output:\n{output.strip()}', flush=True)
 
-            # Plugin must exit cleanly and produce its normal
-            # "<percent>% over <window> - ..., user: X%, ..." line. Use
-            # a multi-line-tolerant regex because the "user:" segment
-            # can land on the first or the second line depending on
-            # psutil's by-value sort when several counters read 0%.
             test.assertEqual(result.exit_code, STATE_OK)
-            test.assertRegex(output, r'(?s)\d+\.\d+% over .*user:')
+            test.assertRegex(
+                output, r'^\[OK\] CPU Utilization: \d+\.\d+% over [\d.]+s\n'
+            )
+            test.assertRegex(
+                output, r' \\_ CPU Usage: User \d+\.\d+%, System .*%, Nice '
+            )
+            test.assertIn(r' \_ CPU Wait: I/O Wait ', output)
+            test.assertIn(r' \_ Interrupts: IRQ ', output)
+            test.assertIn(r' \_ Guest: Guest ', output)
+            test.assertNotIn('Hottest Core:', output)
+            test.assertNotIn('Extended Statistics:', output)
 
             # Steal carries a threshold of its own, so its metric has to
             # come out of every distro's psutil carrying it, even where
@@ -184,7 +324,11 @@ def _check_containerfile(test, containerfile):
             print(f'Script output:\n{output.strip()}', flush=True)
             test.assertEqual(result.exit_code, STATE_OK)
             test.assertRegex(output, r"'cpu0_usage'=\d+\.\d+%")
-            test.assertRegex(output, r'hottest core cpu\d+ at \d+\.\d+%')
+            test.assertRegex(output, r' \\_ Hottest Core: cpu\d+ \(\d+\.\d+%\)')
+
+            test.assertIn(r' \_ Extended Statistics:', output)
+            for label in ('Context Switches', 'Interrupts', 'Soft Interrupts'):
+                test.assertIn(f'     \\_ {label}: ', output)
 
             # A host that mostly waits for its disks is not a host with a
             # saturated CPU: iowait never counts towards the thresholds, user
@@ -207,10 +351,11 @@ def _check_containerfile(test, containerfile):
 
             retc, out = run_fake(90, 5)
             test.assertEqual(retc, STATE_OK)
-            test.assertIn('iowait: 90.0%', out)
+            test.assertIn('I/O Wait 90.0%', out)
 
             retc, out = run_fake(0, 95)
             test.assertEqual(retc, STATE_CRIT)
+            test.assertTrue(out.startswith('[CRITICAL] CPU Utilization: '))
 
 
 lib.lftest.attach_each(TestCheck, CONTAINERFILES, _check_containerfile)

@@ -58,6 +58,7 @@ Monitoring Plugins:
 * apache-httpd-logfile: Denied requests and path scans Apache rejects by itself no longer alert by default, other failed requests only from 10 on.
 * apache-httpd-disclosure: Warns when the server echoes a TRACE request, which a stock installation does until `TraceEnable off` is set.
 * apache-httpd-security: Also checks whether TRACE is answered and how long the server waits for a slow client, which a stock installation fails until `Timeout 10` and `TraceEnable off` are set.
+* cpu-usage: On Linux, the first line shows status and utilization, with CPU times and event rates grouped below.
 * deb-updates, rpm-updates: Wait up to three minutes per package manager call by default, so a slow package cache refresh no longer ends in a timeout.
 * fail2ban: Warns when the firewall does not hold a ban fail2ban lists, for example after a firewall reload, for nftables, iptables, ipset and firewalld.
 * huawei-dorado-quota, huawei-pacific-quota: Also alert when a quota nears its limit on the number of files.
