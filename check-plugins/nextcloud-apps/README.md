@@ -30,8 +30,9 @@ The baseline is stored per resolved installation path in a private SQLite databa
 | Can be called without parameters | Yes |
 | Runs on | Linux |
 | Compiled for Windows | No |
+| Requirements | PHP CLI, local Nextcloud installation and permission to run `occ` as the configuration owner |
+| 3rd Party Python modules | `httpx` for the optional Icinga callback |
 | Uses State File | `linuxfabrik-monitoring-plugins-nextcloud-apps.db` in the private temporary directory |
-| 3rd Party Python modules | httpx for the optional Icinga callback |
 
 
 ## Help
@@ -106,6 +107,12 @@ https://linuxfabrik.github.io/monitoring-plugins/check-plugins/nextcloud-apps/
 ```
 
 ```text
+3 enabled apps.|'enabled_apps'=3;;;0
+```
+
+If an upgrade disables Calendar, the same command returns WARN on the next run.
+
+```text
 2 enabled apps. No longer enabled: calendar.|'enabled_apps'=2;;;0
 ```
 
@@ -114,7 +121,7 @@ https://linuxfabrik.github.io/monitoring-plugins/check-plugins/nextcloud-apps/
 
 OK on the first inventory, on an unchanged set or after accepting a change. WARN if apps were enabled, disabled or removed. UNKNOWN if the check cannot read the app list, access its inventory or use the supplied callback configuration.
 
-`--always-ok` reports OK for threshold violations.
+`--always-ok` suppresses change alerts without accepting a new inventory. A failed Icinga lookup leaves the change pending.
 
 
 ## Perfdata / Metrics
