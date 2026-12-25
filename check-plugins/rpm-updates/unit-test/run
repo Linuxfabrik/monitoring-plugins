@@ -15,7 +15,7 @@ sys.path.insert(0, '..')
 import unittest
 
 import lib.lftest
-from lib.globals import STATE_CRIT, STATE_OK, STATE_WARN
+from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 # The rpm-updates plugin makes three separate yum/dnf calls
 # (`list --upgrades`, `list --installed`, `updateinfo list --available`).
@@ -36,6 +36,63 @@ from lib.globals import STATE_CRIT, STATE_OK, STATE_WARN
 # fully up to date (STATE_OK), every other distro had at least one
 # pending upgrade (STATE_WARN).
 TESTS = [
+    {
+        'id': 'unknown-invalid-before-query',
+        'test': 'stdout/not-needed,,0',
+        'params': '--warning=invalid',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['Invalid range invalid'],
+        'assert-not-in': ['Traceback'],
+    },
+    {
+        'id': 'crit-empty-upgrades',
+        'test': 'stdout/empty-range,,0',
+        'params': '--critical=@0:0',
+        'assert-retc': STATE_CRIT,
+        'assert-in': ['No updates available. [CRITICAL]'],
+    },
+    {
+        'id': 'crit-equality',
+        'test': 'stdout/fedora42,,0',
+        'params': '--critical=2',
+        'assert-retc': STATE_CRIT,
+    },
+    {
+        'id': 'ok-endpoint',
+        'test': 'stdout/fedora42,,0',
+        'params': '--warning=0:99999 --critical=0:2',
+        'assert-retc': STATE_OK,
+    },
+    {
+        'id': 'crit-inverted',
+        'test': 'stdout/fedora42,,0',
+        'params': '--critical=@2:2',
+        'assert-retc': STATE_CRIT,
+    },
+    {
+        'id': 'warn-lower-bound',
+        'test': 'stdout/fedora40,,0',
+        'params': '--warning=1:',
+        'assert-retc': STATE_WARN,
+    },
+    {
+        'id': 'ok-unbounded',
+        'test': 'stdout/fedora42,,0',
+        'params': '--warning=~:99999',
+        'assert-retc': STATE_OK,
+    },
+    {
+        'id': 'unknown-reversed',
+        'test': 'stdout/fedora42,,0',
+        'params': '--warning=5:1',
+        'assert-retc': STATE_UNKNOWN,
+    },
+    {
+        'id': 'ok-always',
+        'test': 'stdout/fedora42,,0',
+        'params': '--always-ok --warning=@0:',
+        'assert-retc': STATE_OK,
+    },
     # Fedora
     {
         'id': 'warn-fedora30',

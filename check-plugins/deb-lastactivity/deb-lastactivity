@@ -23,15 +23,15 @@ import lib.txt
 from lib.globals import STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102701'
+__version__ = '2026122501'
 
 DESCRIPTION = """Checks how long ago the last APT package manager activity occurred (install, update, or
 remove). Alerts if no package management activity has happened within the configured
 thresholds (default: WARN after 90 days, CRIT after 365 days). Useful for detecting
 servers that have not been patched in a long time."""
 
-DEFAULT_WARN = 90  # days
-DEFAULT_CRIT = 365  # days
+DEFAULT_WARN = '90'  # days
+DEFAULT_CRIT = '365'  # days
 
 
 def parse_args():
@@ -63,8 +63,8 @@ def parse_args():
         default=DEFAULT_CRIT,
         dest='CRIT',
         help='CRIT threshold for time since last package manager activity, in days. '
+        'Supports Nagios ranges. A plain integer alerts at or above that value. '
         'Default: %(default)s',
-        type=int,
     )
 
     parser.add_argument(
@@ -80,12 +80,28 @@ def parse_args():
         default=DEFAULT_WARN,
         dest='WARN',
         help='WARN threshold for time since last package manager activity, in days. '
+        'Supports Nagios ranges. A plain integer alerts at or above that value. '
         'Default: %(default)s',
-        type=int,
     )
 
     args, _ = parser.parse_known_args()
     return args
+
+
+def alert_range(value):
+    """Preserve the inclusive lower limit of a legacy integer threshold."""
+    if value is None:
+        return None
+    try:
+        return f'@{int(value)}:'
+    except ValueError:
+        # Validate before invoking the package manager, even on an empty host.
+        valid, reason = lib.base.match_range(0, value)
+        if not value.strip() or value.lower() == 'none':
+            lib.base.cu('Expected a number or a Nagios range.', traceback=False)
+        if not valid:
+            lib.base.cu(f'Invalid range {value}: {reason}', traceback=False)
+        return value
 
 
 def main():
@@ -96,6 +112,9 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    args.WARN_RANGE = alert_range(args.WARN)
+    args.CRIT_RANGE = alert_range(args.CRIT)
 
     # fetch data
     cmd = [
@@ -150,7 +169,7 @@ def main():
     # calculating the final check state
     delta = lib.time.now() - last_activity
     state = lib.base.get_state(
-        delta, args.WARN * 24 * 60 * 60, args.CRIT * 24 * 60 * 60
+        delta / 86400, args.WARN_RANGE, args.CRIT_RANGE, _operator='range'
     )
 
     # over and out

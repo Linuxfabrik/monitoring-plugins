@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""Check the age of RPM activity with a fixed clock."""
+
+import io
+import runpy
+import sys
+from contextlib import redirect_stdout
+from unittest.mock import patch
+
+sys.path.insert(0, '..')
+import unittest
+
+from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
+
+
+class TestCheck(unittest.TestCase):
+    check = '../rpm-lastactivity'
+
+    def test_thresholds(self):
+        for options, expected in [
+            (['--warning=90'], STATE_WARN),
+            (['--warning=0:90'], STATE_OK),
+            (['--warning=91:'], STATE_WARN),
+            (['--critical=@90:91'], STATE_CRIT),
+            (['--critical=90'], STATE_CRIT),
+            (['--warning=91:90'], STATE_UNKNOWN),
+            (['--critical=@90:91', '--always-ok'], STATE_OK),
+        ]:
+            with (
+                self.subTest(options=options),
+                patch.object(sys, 'argv', [self.check, *options]),
+                patch('lib.time.now', return_value=1700000000 + 90 * 86400),
+                patch(
+                    'lib.shell.shell_exec',
+                    return_value=(True, ('1700000000 package\n', '', 0)),
+                ),
+                redirect_stdout(io.StringIO()) as output,
+                self.assertRaises(SystemExit) as result,
+            ):
+                runpy.run_path(self.check, run_name='__main__')
+            self.assertEqual(result.exception.code, expected, output.getvalue())
+            self.assertNotIn('Traceback', output.getvalue())
+
+
+if __name__ == '__main__':
+    unittest.main()

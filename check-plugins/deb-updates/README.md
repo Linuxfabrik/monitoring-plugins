@@ -69,12 +69,14 @@ options:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
-  -c, --critical CRIT   Minimum number of pending security updates to trigger
-                        a CRITICAL. Counts the updates matching `--critical-
-                        pattern`, within the scope of `--query`. Unset by
-                        default, so security updates raise a WARNING like any
-                        other update until a threshold is given. Example:
-                        `--critical=1` Default: None
+  -c CRIT, --critical CRIT
+                        CRIT threshold for pending security updates. Counts
+                        the updates matching `--critical-pattern`, within the
+                        scope of `--query`. Unset by default, so security
+                        updates raise a WARNING like any other update until a
+                        threshold is given. Supports Nagios ranges. A plain
+                        integer alerts at or above that value. Example:
+                        `--critical=1`. Default: None
   --critical-pattern CRITICAL_PATTERN
                         Marks an update as security-critical. Matched against
                         the whole line as printed by `apt list --upgradable`,
@@ -116,8 +118,10 @@ options:
                         for a list of available columns. Example:
                         `--query='package like "bind9-%"'`. Default: 1
   --timeout TIMEOUT     Network timeout in seconds. Default: 180 (seconds)
-  -w, --warning WARN    Minimum number of pending updates to trigger a
-                        WARNING. Default: 1
+  -w WARN, --warning WARN
+                        WARN threshold for pending updates. Supports Nagios
+                        ranges. A plain integer alerts at or above that value.
+                        Default: 1
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/deb-updates/
@@ -184,9 +188,11 @@ Output:
 
 ## States
 
-* OK if no updates are available (or both counts stay below their thresholds).
-* WARN if the number of pending updates is >= `--warning` (default: 1).
-* CRIT if the number of security updates is >= `--critical`. Unset by default, so security updates raise a WARNING like any other update until a threshold is given.
+Both thresholds accept [Nagios ranges](../../THRESHOLDS.md). A plain integer keeps the existing inclusive comparison. For example, `--critical=1` alerts on the first due security update, while `--critical=0:1` allows one. Use `--warning=@1:5` to warn on one through five due updates. The warning and critical counts are evaluated independently. Invalid ranges return UNKNOWN.
+
+* OK if neither count triggers its threshold.
+* WARN if the number of pending updates triggers `--warning` (default: 1).
+* CRIT if the number of security updates triggers `--critical`. Unset by default, so security updates raise a WARNING like any other update until a threshold is given.
 * Only updates whose grace period (`--grace-updates`, `--grace-security`) has run out count towards `--warning` and `--critical`. The others are listed as `due in ...` and do not change the state.
 * WARN if `apt-get update` or `apt list --upgradable` does not finish within `--timeout`.
 * UNKNOWN if APT is not installed, if `apt-get update` or `apt list --upgradable` fails, or if `--critical-pattern` is not a valid regular expression.

@@ -69,13 +69,15 @@ options:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
-  -c, --critical CRIT   Minimum number of pending security updates to trigger
-                        a CRITICAL. Counts the updates carrying a security
-                        advisory or coming from the Rocky Linux `security`
-                        repository (if enabled), within the scope of
-                        `--query`. Unset by default, so security updates raise
-                        a WARNING like any other update until a threshold is
-                        given. Example: `--critical=1` Default: None
+  -c CRIT, --critical CRIT
+                        CRIT threshold for pending security updates. Counts
+                        the updates carrying a security advisory or coming
+                        from the Rocky Linux `security` repository (if
+                        enabled), within the scope of `--query`. Unset by
+                        default, so security updates raise a WARNING like any
+                        other update until a threshold is given. Supports
+                        Nagios ranges. A plain integer alerts at or above that
+                        value. Example: `--critical=1`. Default: None
   --grace-security GRACE_SECURITY
                         How long a pending security update is tolerated before
                         it counts towards the thresholds. Starts when the
@@ -104,8 +106,10 @@ options:
                         printed. Example: `--query='package like "bind9-%"'`.
                         Default: 1
   --timeout TIMEOUT     Network timeout in seconds. Default: 180 (seconds)
-  -w, --warning WARN    Minimum number of pending updates to trigger a
-                        WARNING. Default: 1
+  -w WARN, --warning WARN
+                        WARN threshold for pending updates. Supports Nagios
+                        ranges. A plain integer alerts at or above that value.
+                        Default: 1
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/rpm-updates/
@@ -170,9 +174,11 @@ wget          ! 1.19.5-12.el8_10  ! 1.19.5-16.el8_10  !      ! due in 1W 18h
 
 ## States
 
-* OK if no updates are available (or both counts stay below their thresholds).
-* WARN if the number of pending updates is >= `--warning` (default: 1).
-* CRIT if the number of security updates (with a security advisory, or from the Rocky Linux `security` repository if enabled) is >= `--critical`. Unset by default, so security updates raise a WARNING like any other update until a threshold is given.
+Both thresholds accept [Nagios ranges](../../THRESHOLDS.md). A plain integer keeps the existing inclusive comparison. For example, `--critical=1` alerts on the first due security update, while `--critical=0:1` allows one. Use `--warning=@1:5` to warn on one through five due updates. The warning and critical counts are evaluated independently. Invalid ranges return UNKNOWN.
+
+* OK if neither count triggers its threshold.
+* WARN if the number of pending updates triggers `--warning` (default: 1).
+* CRIT if the number of security updates (with a security advisory, or from the Rocky Linux `security` repository if enabled) triggers `--critical`. Unset by default, so security updates raise a WARNING like any other update until a threshold is given.
 * Only updates whose grace period (`--grace-updates`, `--grace-security`) has run out count towards `--warning` and `--critical`. The others are listed as `due in ...` and do not change the state.
 * WARN if one of the `yum` calls does not finish within `--timeout`.
 * UNKNOWN if `yum` is not installed, or if one of the `yum` calls fails.
