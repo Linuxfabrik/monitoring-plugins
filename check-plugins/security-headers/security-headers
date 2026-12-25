@@ -19,10 +19,10 @@ __version__ = '2026122401'
 DESCRIPTION = """Checks HTTP response security headers and grades their presence and quality.
 Reports missing protections and headers that disclose server information."""
 
-DEFAULT_METHOD = 'GET'
-DEFAULT_WARN = '9:'
 DEFAULT_CRIT = '5:'
+DEFAULT_METHOD = 'GET'
 DEFAULT_TIMEOUT = 3
+DEFAULT_WARN = '9:'
 
 
 def parse_args():
@@ -38,12 +38,21 @@ def parse_args():
         action='version',
         version=f'%(prog)s: v{__version__} by {__author__}',
     )
+
     parser.add_argument(
         '--always-ok',
         action='store_true',
         dest='ALWAYS_OK',
         help=lib.args.help('--always-ok'),
     )
+
+    parser.add_argument(
+        '--brief',
+        action='store_true',
+        dest='BRIEF',
+        help='Hide passing rows in the detailed table.',
+    )
+
     parser.add_argument(
         '-c',
         '--critical',
@@ -51,73 +60,26 @@ def parse_args():
         default=DEFAULT_CRIT,
         help='Critical Nagios grade range. Default: %(default)s',
     )
+
     parser.add_argument(
         '--header',
         action='append',
         dest='HEADER',
         help='Request header in `Name: value` format. Can be specified multiple times.',
     )
+
     parser.add_argument(
-        '--insecure',
-        action='store_true',
-        dest='INSECURE',
-        help=lib.args.help('--insecure'),
+        '--hsts-crit-max-age',
+        dest='HSTS_CRIT',
+        help='Critical Nagios range for HSTS max-age in seconds or durations, e.g. 30d:',
     )
+
     parser.add_argument(
-        '--method',
-        choices=['GET', 'HEAD'],
-        dest='METHOD',
-        default=DEFAULT_METHOD,
-        help='HTTP request method. Default: %(default)s',
+        '--hsts-warn-max-age',
+        dest='HSTS_WARN',
+        help='Warning Nagios range for HSTS max-age in seconds or durations, e.g. 180d:',
     )
-    parser.add_argument(
-        '--no-proxy',
-        action='store_true',
-        dest='NO_PROXY',
-        help=lib.args.help('--no-proxy'),
-    )
-    parser.add_argument(
-        '--timeout',
-        type=int,
-        dest='TIMEOUT',
-        default=DEFAULT_TIMEOUT,
-        help=lib.args.help('--timeout') + ' Default: %(default)s (seconds)',
-    )
-    parser.add_argument('--url', required=True, dest='URL', help=lib.args.help('--url'))
-    parser.add_argument(
-        '--user-agent', dest='USER_AGENT', help='User-Agent sent with the request.'
-    )
-    parser.add_argument(
-        '-w',
-        '--warning',
-        dest='WARN',
-        default=DEFAULT_WARN,
-        help='Warning Nagios grade range. Default: %(default)s',
-    )
-    parser.add_argument(
-        '--brief',
-        action='store_true',
-        dest='BRIEF',
-        help='Hide passing rows in the detailed table.',
-    )
-    parser.add_argument(
-        '--lengthy',
-        action='store_true',
-        dest='LENGTHY',
-        help='Show a table with header values and findings.',
-    )
-    parser.add_argument(
-        '--require',
-        dest='REQUIRE',
-        default='',
-        help='Comma-separated header names required even if the grade passes.',
-    )
-    parser.add_argument(
-        '--ignore',
-        dest='IGNORE',
-        default='',
-        help='Comma-separated case-insensitive regular expressions for header names to skip.',
-    )
+
     parser.add_argument(
         '--http-version',
         dest='HTTP_VERSION',
@@ -125,15 +87,70 @@ def parse_args():
         default='1.1',
         help='Required HTTP version. Default: %(default)s',
     )
+
     parser.add_argument(
-        '--hsts-warn-max-age',
-        dest='HSTS_WARN',
-        help='Warning Nagios range for HSTS max-age in seconds or durations, e.g. 180d:',
+        '--ignore',
+        dest='IGNORE',
+        default='',
+        help='Comma-separated case-insensitive regular expressions for header names to skip.',
     )
+
     parser.add_argument(
-        '--hsts-crit-max-age',
-        dest='HSTS_CRIT',
-        help='Critical Nagios range for HSTS max-age in seconds or durations, e.g. 30d:',
+        '--insecure',
+        action='store_true',
+        dest='INSECURE',
+        help=lib.args.help('--insecure'),
+    )
+
+    parser.add_argument(
+        '--lengthy',
+        action='store_true',
+        dest='LENGTHY',
+        help='Show a table with header values and findings.',
+    )
+
+    parser.add_argument(
+        '--method',
+        choices=['GET', 'HEAD'],
+        dest='METHOD',
+        default=DEFAULT_METHOD,
+        help='HTTP request method. Default: %(default)s',
+    )
+
+    parser.add_argument(
+        '--no-proxy',
+        action='store_true',
+        dest='NO_PROXY',
+        help=lib.args.help('--no-proxy'),
+    )
+
+    parser.add_argument(
+        '--require',
+        dest='REQUIRE',
+        default='',
+        help='Comma-separated header names required even if the grade passes.',
+    )
+
+    parser.add_argument(
+        '--timeout',
+        type=int,
+        dest='TIMEOUT',
+        default=DEFAULT_TIMEOUT,
+        help=lib.args.help('--timeout') + ' Default: %(default)s (seconds)',
+    )
+
+    parser.add_argument('--url', required=True, dest='URL', help=lib.args.help('--url'))
+
+    parser.add_argument(
+        '--user-agent', dest='USER_AGENT', help='User-Agent sent with the request.'
+    )
+
+    parser.add_argument(
+        '-w',
+        '--warning',
+        dest='WARN',
+        default=DEFAULT_WARN,
+        help='Warning Nagios grade range. Default: %(default)s',
     )
     return parser.parse_known_args()[0]
 

@@ -29,20 +29,19 @@ Use `--ignore='^Server$,^X-Powered-By$'` to omit checks and their metrics. Use `
 | Can be called without parameters | No |
 | Runs on | Cross-platform |
 | Compiled for Windows | No (runs with Python interpreter) |
-| 3rd Party Python modules | httpx, h2 for HTTP/2 |
+| 3rd Party Python modules | `httpx`, `h2` for HTTP/2 |
 
 
 ## Help
 
 ```text
-usage: security-headers [-h] [-V] [--always-ok] [-c CRIT] [--header HEADER]
-                        [--insecure] [--method {GET,HEAD}] [--no-proxy]
-                        [--timeout TIMEOUT] --url URL
-                        [--user-agent USER_AGENT] [-w WARN] [--brief]
-                        [--lengthy] [--require REQUIRE] [--ignore IGNORE]
-                        [--http-version {1.1,2}]
+usage: security-headers [-h] [-V] [--always-ok] [--brief] [-c CRIT]
+                        [--header HEADER] [--hsts-crit-max-age HSTS_CRIT]
                         [--hsts-warn-max-age HSTS_WARN]
-                        [--hsts-crit-max-age HSTS_CRIT]
+                        [--http-version {1.1,2}] [--ignore IGNORE]
+                        [--insecure] [--lengthy] [--method {GET,HEAD}]
+                        [--no-proxy] [--require REQUIRE] [--timeout TIMEOUT]
+                        --url URL [--user-agent USER_AGENT] [-w WARN]
 
 Checks HTTP response security headers and grades their presence and quality.
 Reports missing protections and headers that disclose server information.
@@ -51,35 +50,35 @@ options:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
+  --brief               Hide passing rows in the detailed table.
   -c CRIT, --critical CRIT
                         Critical Nagios grade range. Default: 5:
   --header HEADER       Request header in `Name: value` format. Can be
                         specified multiple times.
+  --hsts-crit-max-age HSTS_CRIT
+                        Critical Nagios range for HSTS max-age in seconds or
+                        durations, e.g. 30d:
+  --hsts-warn-max-age HSTS_WARN
+                        Warning Nagios range for HSTS max-age in seconds or
+                        durations, e.g. 180d:
+  --http-version {1.1,2}
+                        Required HTTP version. Default: 1.1
+  --ignore IGNORE       Comma-separated case-insensitive regular expressions
+                        for header names to skip.
   --insecure            This option explicitly allows insecure SSL
                         connections.
+  --lengthy             Show a table with header values and findings.
   --method {GET,HEAD}   HTTP request method. Default: GET
   --no-proxy            Do not use a proxy, not even one the environment
                         names. Overrides `--proxy`.
+  --require REQUIRE     Comma-separated header names required even if the
+                        grade passes.
   --timeout TIMEOUT     Network timeout in seconds. Default: 3 (seconds)
   --url URL             URL to the endpoint.
   --user-agent USER_AGENT
                         User-Agent sent with the request.
   -w WARN, --warning WARN
                         Warning Nagios grade range. Default: 9:
-  --brief               Hide passing rows in the detailed table.
-  --lengthy             Show a table with header values and findings.
-  --require REQUIRE     Comma-separated header names required even if the
-                        grade passes.
-  --ignore IGNORE       Comma-separated case-insensitive regular expressions
-                        for header names to skip.
-  --http-version {1.1,2}
-                        Required HTTP version. Default: 1.1
-  --hsts-warn-max-age HSTS_WARN
-                        Warning Nagios range for HSTS max-age in seconds or
-                        durations, e.g. 180d:
-  --hsts-crit-max-age HSTS_CRIT
-                        Critical Nagios range for HSTS max-age in seconds or
-                        durations, e.g. 30d:
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/security-headers/
@@ -89,11 +88,26 @@ https://linuxfabrik.github.io/monitoring-plugins/check-plugins/security-headers/
 ## Usage Examples
 
 ```bash
-./security-headers --url=https://example.org/ --hsts-warn-max-age=180d:
+./security-headers --url=https://example.com/ --hsts-warn-max-age=180d:
 ```
 
 ```text
 Grade A+ (12/12), 0 of 13 checks failed.
+```
+
+
+To inspect failing headers and their values, combine `--lengthy` with `--brief`. The examples omit performance data.
+
+```bash
+./security-headers --url=https://example.com/ --lengthy --brief
+```
+
+```text
+Grade A (11/12), 1 of 13 checks failed.
+
+Header ! Status ! Value ! Issue
+-------+--------+-------+-----------------------------
+Server ! FAIL   ! nginx ! Server information disclosed
 ```
 
 
@@ -106,22 +120,24 @@ WARN below B and CRIT below D by default. Disclosure headers trigger at least WA
 
 ## Perfdata / Metrics
 
+Presence metrics are 1 for a non-empty header and 0 otherwise. Ignored headers have no metric.
+
 | Name | Type | Description |
 |----|----|----|
 | grade | Number | Overall grade from 0 to 12. |
-| csp_present | Boolean | Content-Security-Policy is non-empty. |
-| coep_present | Boolean | Cross-Origin-Embedder-Policy is non-empty. |
-| coop_present | Boolean | Cross-Origin-Opener-Policy is non-empty. |
-| corp_present | Boolean | Cross-Origin-Resource-Policy is non-empty. |
-| permissions_policy_present | Boolean | Permissions-Policy is non-empty. |
-| referrer_policy_present | Boolean | Referrer-Policy is non-empty. |
-| hsts_present | Boolean | Strict-Transport-Security is non-empty. |
-| xcto_present | Boolean | X-Content-Type-Options is non-empty. |
-| xfo_present | Boolean | X-Frame-Options is non-empty. |
-| server_present | Boolean | Server is non-empty. |
-| powered_by_present | Boolean | X-Powered-By is non-empty. |
-| aspnet_present | Boolean | X-AspNet-Version is non-empty. |
-| aspnetmvc_present | Boolean | X-AspNetMvc-Version is non-empty. |
+| csp_present | Number | Content-Security-Policy is non-empty. |
+| coep_present | Number | Cross-Origin-Embedder-Policy is non-empty. |
+| coop_present | Number | Cross-Origin-Opener-Policy is non-empty. |
+| corp_present | Number | Cross-Origin-Resource-Policy is non-empty. |
+| permissions_policy_present | Number | Permissions-Policy is non-empty. |
+| referrer_policy_present | Number | Referrer-Policy is non-empty. |
+| hsts_present | Number | Strict-Transport-Security is non-empty. |
+| xcto_present | Number | X-Content-Type-Options is non-empty. |
+| xfo_present | Number | X-Frame-Options is non-empty. |
+| server_present | Number | Server is non-empty. |
+| powered_by_present | Number | X-Powered-By is non-empty. |
+| aspnet_present | Number | X-AspNet-Version is non-empty. |
+| aspnetmvc_present | Number | X-AspNetMvc-Version is non-empty. |
 
 
 ## Credits, License

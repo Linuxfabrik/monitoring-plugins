@@ -5,6 +5,9 @@
                 "--always-ok": {
                     "set_if": "$security_headers_always_ok$"
                 },
+                "--brief": {
+                    "set_if": "$security_headers_brief$"
+                },
                 "--critical": {
                     "value": "$security_headers_critical$"
                 },
@@ -12,14 +15,32 @@
                     "value": "$security_headers_header$",
                     "repeat_key": true
                 },
+                "--hsts-crit-max-age": {
+                    "value": "$security_headers_hsts_crit_max_age$"
+                },
+                "--hsts-warn-max-age": {
+                    "value": "$security_headers_hsts_warn_max_age$"
+                },
+                "--http-version": {
+                    "value": "$security_headers_http_version$"
+                },
+                "--ignore": {
+                    "value": "$security_headers_ignore$"
+                },
                 "--insecure": {
                     "set_if": "$security_headers_insecure$"
+                },
+                "--lengthy": {
+                    "set_if": "$security_headers_lengthy$"
                 },
                 "--method": {
                     "value": "$security_headers_method$"
                 },
                 "--no-proxy": {
                     "set_if": "$security_headers_no_proxy$"
+                },
+                "--require": {
+                    "value": "$security_headers_require$"
                 },
                 "--timeout": {
                     "value": "$security_headers_timeout$"
@@ -32,27 +53,6 @@
                 },
                 "--warning": {
                     "value": "$security_headers_warning$"
-                },
-                "--brief": {
-                    "set_if": "$security_headers_brief$"
-                },
-                "--lengthy": {
-                    "set_if": "$security_headers_lengthy$"
-                },
-                "--require": {
-                    "value": "$security_headers_require$"
-                },
-                "--ignore": {
-                    "value": "$security_headers_ignore$"
-                },
-                "--http-version": {
-                    "value": "$security_headers_http_version$"
-                },
-                "--hsts-warn-max-age": {
-                    "value": "$security_headers_hsts_warn_max_age$"
-                },
-                "--hsts-crit-max-age": {
-                    "value": "$security_headers_hsts_crit_max_age$"
                 }
             },
             "command": "/usr/lib64/nagios/plugins/security-headers",
@@ -95,7 +95,7 @@
                 },
                 {
                     "datafield_id": 8,
-                    "is_required": "y",
+                    "is_required": "n",
                     "var_filter": null
                 },
                 {
@@ -130,7 +130,7 @@
                 },
                 {
                     "datafield_id": 15,
-                    "is_required": "n",
+                    "is_required": "y",
                     "var_filter": null
                 },
                 {
@@ -197,18 +197,18 @@
             "vars": {
                 "criticality": "C",
                 "security_headers_always_ok": false,
+                "security_headers_brief": false,
                 "security_headers_critical": "5:",
                 "security_headers_header": [],
+                "security_headers_http_version": "1.1",
+                "security_headers_ignore": "",
                 "security_headers_insecure": false,
+                "security_headers_lengthy": false,
                 "security_headers_method": "GET",
                 "security_headers_no_proxy": false,
-                "security_headers_timeout": 3,
-                "security_headers_warning": "9:",
-                "security_headers_brief": false,
-                "security_headers_lengthy": false,
                 "security_headers_require": "",
-                "security_headers_ignore": "",
-                "security_headers_http_version": "1.1"
+                "security_headers_timeout": 3,
+                "security_headers_warning": "9:"
             },
             "volatile": null,
             "zone": null,
@@ -216,25 +216,6 @@
         }
     },
     "DataList": {
-        "security_headers_method_list": {
-            "list_name": "security_headers_method_list",
-            "owner": "icinga-admin",
-            "entries": [
-                {
-                    "entry_name": "GET",
-                    "entry_value": "Get",
-                    "format": "string",
-                    "allowed_roles": null
-                },
-                {
-                    "entry_name": "HEAD",
-                    "entry_value": "Head",
-                    "format": "string",
-                    "allowed_roles": null
-                }
-            ],
-            "uuid": "c8c0bfc5-0fb2-435e-a7eb-430976c5c11c"
-        },
         "security_headers_http_version_list": {
             "list_name": "security_headers_http_version_list",
             "owner": "icinga-admin",
@@ -253,6 +234,25 @@
                 }
             ],
             "uuid": "7d4c3386-470c-4e84-8e57-505f25e3a0dc"
+        },
+        "security_headers_method_list": {
+            "list_name": "security_headers_method_list",
+            "owner": "icinga-admin",
+            "entries": [
+                {
+                    "entry_name": "GET",
+                    "entry_value": "Get",
+                    "format": "string",
+                    "allowed_roles": null
+                },
+                {
+                    "entry_name": "HEAD",
+                    "entry_value": "Head",
+                    "format": "string",
+                    "allowed_roles": null
+                }
+            ],
+            "uuid": "c8c0bfc5-0fb2-435e-a7eb-430976c5c11c"
         }
     },
     "Datafield": {
@@ -266,6 +266,15 @@
             "uuid": "f47d0da0-0031-4fe8-8131-4d124725e98c"
         },
         "2": {
+            "varname": "security_headers_brief",
+            "caption": "Security Headers: Brief?",
+            "description": "Hide passing rows in the detailed table.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "dd91dbf3-718d-4569-a312-380978632b55"
+        },
+        "3": {
             "varname": "security_headers_critical",
             "caption": "Security Headers: Critical",
             "description": "Critical Nagios grade range.",
@@ -276,7 +285,7 @@
             },
             "uuid": "5a8b1198-6be6-44c9-889e-1837eb19f86b"
         },
-        "3": {
+        "4": {
             "varname": "security_headers_header",
             "caption": "Security Headers: Header",
             "description": "Request header in `Name: value` format. Can be specified multiple times.",
@@ -287,7 +296,53 @@
             },
             "uuid": "93ceade2-711b-476e-a2e2-cb493670de27"
         },
-        "4": {
+        "5": {
+            "varname": "security_headers_hsts_crit_max_age",
+            "caption": "Security Headers: Hsts Crit Max Age",
+            "description": "Critical Nagios range for HSTS max-age in seconds or durations, e.g. 30d:",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "9856bea8-526c-44b9-ad53-43b2502179da"
+        },
+        "6": {
+            "varname": "security_headers_hsts_warn_max_age",
+            "caption": "Security Headers: Hsts Warn Max Age",
+            "description": "Warning Nagios range for HSTS max-age in seconds or durations, e.g. 180d:",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "da151a76-b745-4420-bbc4-693789f3be83"
+        },
+        "7": {
+            "varname": "security_headers_http_version",
+            "caption": "Security Headers: Http Version",
+            "description": "Required HTTP version.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeDatalist",
+            "format": null,
+            "settings": {
+                "behavior": "strict",
+                "data_type": "string",
+                "datalist": "security_headers_http_version_list"
+            },
+            "uuid": "7caeadd9-d2f8-40d6-a70e-d73f85724aee"
+        },
+        "8": {
+            "varname": "security_headers_ignore",
+            "caption": "Security Headers: Ignore",
+            "description": "Comma-separated case-insensitive regular expressions for header names to skip.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "bed32b80-04a2-4ff0-8c34-58273317be21"
+        },
+        "9": {
             "varname": "security_headers_insecure",
             "caption": "Security Headers: Insecure?",
             "description": "This option explicitly allows insecure SSL connections.",
@@ -296,7 +351,16 @@
             "settings": {},
             "uuid": "ab28b445-ac89-4406-8780-a74cf74fa2de"
         },
-        "5": {
+        "10": {
+            "varname": "security_headers_lengthy",
+            "caption": "Security Headers: Lengthy?",
+            "description": "Show a table with header values and findings.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "4aabe8fb-1557-4249-8378-0b086bc15e28"
+        },
+        "11": {
             "varname": "security_headers_method",
             "caption": "Security Headers: Method",
             "description": "HTTP request method.",
@@ -309,7 +373,7 @@
             },
             "uuid": "05e7b0ae-e189-4ce5-8f52-04ac993bb660"
         },
-        "6": {
+        "12": {
             "varname": "security_headers_no_proxy",
             "caption": "Security Headers: No Proxy?",
             "description": "Do not use a proxy, not even one the environment names. Overrides `--proxy`.",
@@ -317,68 +381,6 @@
             "format": null,
             "settings": {},
             "uuid": "1a35f342-a2b1-4f9a-ad88-b243055a9e0a"
-        },
-        "7": {
-            "varname": "security_headers_timeout",
-            "caption": "Security Headers: Timeout",
-            "description": "Network timeout in seconds.",
-            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
-            "format": null,
-            "settings": {
-                "visibility": "visible"
-            },
-            "uuid": "d2509cb3-aed4-4737-b4db-8a31e2734491"
-        },
-        "8": {
-            "varname": "security_headers_url",
-            "caption": "Security Headers: URL",
-            "description": "URL to the endpoint.",
-            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
-            "format": null,
-            "settings": {
-                "visibility": "visible"
-            },
-            "uuid": "271f1a8e-b83a-4909-a48e-a05b7852b173"
-        },
-        "9": {
-            "varname": "security_headers_user_agent",
-            "caption": "Security Headers: User Agent",
-            "description": "User-Agent sent with the request.",
-            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
-            "format": null,
-            "settings": {
-                "visibility": "visible"
-            },
-            "uuid": "0909f3e1-3af2-4d27-8921-40f19fe0f931"
-        },
-        "10": {
-            "varname": "security_headers_warning",
-            "caption": "Security Headers: Warning",
-            "description": "Warning Nagios grade range.",
-            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
-            "format": null,
-            "settings": {
-                "visibility": "visible"
-            },
-            "uuid": "44bfcc43-ca2e-49f8-8dfa-3d7b07853f5e"
-        },
-        "11": {
-            "varname": "security_headers_brief",
-            "caption": "Security Headers: Brief?",
-            "description": "Hide passing rows in the detailed table.",
-            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
-            "format": null,
-            "settings": {},
-            "uuid": "dd91dbf3-718d-4569-a312-380978632b55"
-        },
-        "12": {
-            "varname": "security_headers_lengthy",
-            "caption": "Security Headers: Lengthy?",
-            "description": "Show a table with header values and findings.",
-            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
-            "format": null,
-            "settings": {},
-            "uuid": "4aabe8fb-1557-4249-8378-0b086bc15e28"
         },
         "13": {
             "varname": "security_headers_require",
@@ -392,50 +394,48 @@
             "uuid": "2d00c6df-f69a-4f76-82c0-f886a07e27f6"
         },
         "14": {
-            "varname": "security_headers_ignore",
-            "caption": "Security Headers: Ignore",
-            "description": "Comma-separated case-insensitive regular expressions for header names to skip.",
+            "varname": "security_headers_timeout",
+            "caption": "Security Headers: Timeout",
+            "description": "Network timeout in seconds.",
             "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
             "format": null,
             "settings": {
                 "visibility": "visible"
             },
-            "uuid": "bed32b80-04a2-4ff0-8c34-58273317be21"
+            "uuid": "d2509cb3-aed4-4737-b4db-8a31e2734491"
         },
         "15": {
-            "varname": "security_headers_http_version",
-            "caption": "Security Headers: Http Version",
-            "description": "Required HTTP version.",
-            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeDatalist",
+            "varname": "security_headers_url",
+            "caption": "Security Headers: URL",
+            "description": "URL to the endpoint.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
             "format": null,
             "settings": {
-                "behavior": "strict",
-                "data_type": "string",
-                "datalist": "security_headers_http_version_list"
+                "visibility": "visible"
             },
-            "uuid": "7caeadd9-d2f8-40d6-a70e-d73f85724aee"
+            "uuid": "271f1a8e-b83a-4909-a48e-a05b7852b173"
         },
         "16": {
-            "varname": "security_headers_hsts_warn_max_age",
-            "caption": "Security Headers: Hsts Warn Max Age",
-            "description": "Warning Nagios range for HSTS max-age in seconds or durations, e.g. 180d:",
+            "varname": "security_headers_user_agent",
+            "caption": "Security Headers: User Agent",
+            "description": "User-Agent sent with the request.",
             "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
             "format": null,
             "settings": {
                 "visibility": "visible"
             },
-            "uuid": "da151a76-b745-4420-bbc4-693789f3be83"
+            "uuid": "0909f3e1-3af2-4d27-8921-40f19fe0f931"
         },
         "17": {
-            "varname": "security_headers_hsts_crit_max_age",
-            "caption": "Security Headers: Hsts Crit Max Age",
-            "description": "Critical Nagios range for HSTS max-age in seconds or durations, e.g. 30d:",
+            "varname": "security_headers_warning",
+            "caption": "Security Headers: Warning",
+            "description": "Warning Nagios grade range.",
             "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
             "format": null,
             "settings": {
                 "visibility": "visible"
             },
-            "uuid": "9856bea8-526c-44b9-ad53-43b2502179da"
+            "uuid": "44bfcc43-ca2e-49f8-8dfa-3d7b07853f5e"
         }
     }
 }

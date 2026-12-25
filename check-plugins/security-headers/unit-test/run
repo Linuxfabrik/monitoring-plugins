@@ -27,7 +27,7 @@ class TestCheck(unittest.TestCase):
         with (
             patch.object(httpx, 'Client', return_value=client),
             patch.object(
-                sys, 'argv', [self.plugin, '--url=https://example.org/', *options]
+                sys, 'argv', [self.plugin, '--url=https://example.com/', *options]
             ),
             patch('time.time', return_value=1704153600),
             redirect_stdout(output),
@@ -106,7 +106,7 @@ class TestCheck(unittest.TestCase):
 
     def test_table(self):
         self.good['Content-Security-Policy'] = (
-            "script-src 'unsafe-inline' 'unsafe-eval'; style-src https://*.example.org"
+            "script-src 'unsafe-inline' 'unsafe-eval'; style-src https://*.example.com"
         )
         code, msg = self.check(
             self.good, '--lengthy', '--brief', '--warning=11:', '--method=HEAD'
@@ -115,7 +115,7 @@ class TestCheck(unittest.TestCase):
         self.assertEqual(self.request.method, 'HEAD')
         self.assertIn('unsafe-inline', msg)
         self.assertIn('unsafe-eval', msg)
-        self.assertIn('*.example.org', msg)
+        self.assertIn('*.example.com', msg)
         self.assertNotIn('Referrer-Policy', msg)
         self.assertIn('Referrer-Policy', self.check(self.good, '--lengthy')[1])
         self.assertEqual(
