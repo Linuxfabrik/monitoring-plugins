@@ -33,6 +33,15 @@
                 },
                 "--warning": {
                     "value": "$podman_image_warning$"
+                },
+                "--check-remote": {
+                    "set_if": "$podman_image_check_remote$"
+                },
+                "--outdated-severity": {
+                    "value": "$podman_image_outdated_severity$"
+                },
+                "--insecure": {
+                    "set_if": "$podman_image_insecure$"
                 }
             },
             "command": "/usr/bin/sudo /usr/lib64/nagios/plugins/podman-image",
@@ -87,6 +96,21 @@
                     "datafield_id": 10,
                     "is_required": "n",
                     "var_filter": null
+                },
+                {
+                    "datafield_id": 11,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 12,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 13,
+                    "is_required": "n",
+                    "var_filter": null
                 }
             ],
             "imports": [],
@@ -130,7 +154,7 @@
                 "tpl-service-generic"
             ],
             "max_check_attempts": 5,
-            "notes": "Lists the container images on a host and checks how old they are. Reports each image's repository tag, age and size, and alerts when an image is older than the configured thresholds, which is a sign that a rebuild or pull was missed. Images can be selected or excluded by name using regular expressions. On a host with many images, --brief hides the rows within the thresholds so the table shows only the images that are too old. For Docker, use the docker-image check instead. Requires root or sudo.",
+            "notes": "Lists the container images on a host and checks how old they are. Reports each image's repository tag, age and size, and alerts when an image is older than the configured thresholds, which is a sign that a rebuild or pull was missed. Images can be selected or excluded by name using regular expressions. On a host with many images, --brief hides the rows within the thresholds so the table shows only the images that are too old or differ from the registry when --check-remote is enabled. For Docker, use the docker-image check instead. Requires root or sudo.",
             "notes_url": "https://linuxfabrik.github.io/monitoring-plugins/check-plugins/podman-image/",
             "object_name": "tpl-service-podman-image",
             "object_type": "template",
@@ -149,7 +173,10 @@
                 "podman_image_no_match_severity": "ok",
                 "podman_image_no_perfdata": false,
                 "podman_image_timeout": 15,
-                "podman_image_warning": "90D"
+                "podman_image_warning": "90D",
+                "podman_image_check_remote": false,
+                "podman_image_outdated_severity": "warn",
+                "podman_image_insecure": false
             },
             "volatile": null,
             "zone": null,
@@ -187,6 +214,25 @@
                 }
             ],
             "uuid": "6e52d6b8-729e-4861-b97d-eee8521d2aa0"
+        },
+        "podman_image_outdated_severity_list": {
+            "list_name": "podman_image_outdated_severity_list",
+            "owner": "icinga-admin",
+            "entries": [
+                {
+                    "entry_name": "warn",
+                    "entry_value": "Warn",
+                    "format": "string",
+                    "allowed_roles": null
+                },
+                {
+                    "entry_name": "crit",
+                    "entry_value": "Crit",
+                    "format": "string",
+                    "allowed_roles": null
+                }
+            ],
+            "uuid": "4f186a9d-1866-477d-be67-e237f24d2c71"
         }
     },
     "Datafield": {
@@ -295,6 +341,37 @@
                 "visibility": "visible"
             },
             "uuid": "d9976853-63f6-4cec-b94b-7c2c38d56852"
+        },
+        "11": {
+            "varname": "podman_image_check_remote",
+            "caption": "Podman Image: Check Remote?",
+            "description": "Compare each selected primary tag with the registry using skopeo.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "c67240ca-5057-4ecd-9a62-86d50bb4b98a"
+        },
+        "12": {
+            "varname": "podman_image_outdated_severity",
+            "caption": "Podman Image: Outdated Severity",
+            "description": "State for images differing from the registry.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeDatalist",
+            "format": null,
+            "settings": {
+                "behavior": "strict",
+                "data_type": "string",
+                "datalist": "podman_image_outdated_severity_list"
+            },
+            "uuid": "6d4ae350-d039-4d05-a4f1-f106fc2c9b82"
+        },
+        "13": {
+            "varname": "podman_image_insecure",
+            "caption": "Podman Image: Insecure?",
+            "description": "Allow unverified TLS or plain HTTP for registry lookups. Only use with trusted registries.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "b9f11267-1ed9-44bd-a936-545f6430a4ef"
         }
     }
 }

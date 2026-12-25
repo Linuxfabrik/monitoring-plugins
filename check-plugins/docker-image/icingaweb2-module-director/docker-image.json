@@ -30,6 +30,15 @@
                 },
                 "--warning": {
                     "value": "$docker_image_warning$"
+                },
+                "--check-remote": {
+                    "set_if": "$docker_image_check_remote$"
+                },
+                "--outdated-severity": {
+                    "value": "$docker_image_outdated_severity$"
+                },
+                "--insecure": {
+                    "set_if": "$docker_image_insecure$"
                 }
             },
             "command": "/usr/bin/sudo /usr/lib64/nagios/plugins/docker-image",
@@ -79,6 +88,21 @@
                     "datafield_id": 9,
                     "is_required": "n",
                     "var_filter": null
+                },
+                {
+                    "datafield_id": 10,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 11,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 12,
+                    "is_required": "n",
+                    "var_filter": null
                 }
             ],
             "imports": [],
@@ -122,7 +146,7 @@
                 "tpl-service-generic"
             ],
             "max_check_attempts": 5,
-            "notes": "Lists the container images on a host and checks how old they are. Reports each image's repository tag, age and size, and alerts when an image is older than the configured thresholds, which is a sign that a rebuild or pull was missed. Images can be selected or excluded by name using regular expressions. On a host with many images, --brief hides the rows within the thresholds so the table shows only the images that are too old. For Podman, use the podman-image check instead. Requires root or sudo.",
+            "notes": "Lists the container images on a host and checks how old they are. Reports each image's repository tag, age and size, and alerts when an image is older than the configured thresholds, which is a sign that a rebuild or pull was missed. Images can be selected or excluded by name using regular expressions. On a host with many images, --brief hides the rows within the thresholds so the table shows only the images that are too old or differ from the registry when --check-remote is enabled. For Podman, use the podman-image check instead. Requires root or sudo.",
             "notes_url": "https://linuxfabrik.github.io/monitoring-plugins/check-plugins/docker-image/",
             "object_name": "tpl-service-docker-image",
             "object_type": "template",
@@ -141,7 +165,10 @@
                 "docker_image_no_match_severity": "ok",
                 "docker_image_no_perfdata": false,
                 "docker_image_timeout": 15,
-                "docker_image_warning": "90D"
+                "docker_image_warning": "90D",
+                "docker_image_check_remote": false,
+                "docker_image_outdated_severity": "warn",
+                "docker_image_insecure": false
             },
             "volatile": null,
             "zone": null,
@@ -179,6 +206,25 @@
                 }
             ],
             "uuid": "942e2a40-eeda-4e53-a9f6-17769c9c99fc"
+        },
+        "docker_image_outdated_severity_list": {
+            "list_name": "docker_image_outdated_severity_list",
+            "owner": "icinga-admin",
+            "entries": [
+                {
+                    "entry_name": "warn",
+                    "entry_value": "Warn",
+                    "format": "string",
+                    "allowed_roles": null
+                },
+                {
+                    "entry_name": "crit",
+                    "entry_value": "Crit",
+                    "format": "string",
+                    "allowed_roles": null
+                }
+            ],
+            "uuid": "1ec7fd1a-d94a-410d-9f33-1dea3b2f4f55"
         }
     },
     "Datafield": {
@@ -276,6 +322,37 @@
                 "visibility": "visible"
             },
             "uuid": "5b564c4f-b7a1-4717-8194-8f12c1223917"
+        },
+        "10": {
+            "varname": "docker_image_check_remote",
+            "caption": "Docker Image: Check Remote?",
+            "description": "Compare each selected primary tag with the registry using skopeo.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "b3f7a605-9846-4542-8818-5e9f80fda972"
+        },
+        "11": {
+            "varname": "docker_image_outdated_severity",
+            "caption": "Docker Image: Outdated Severity",
+            "description": "State for images differing from the registry.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeDatalist",
+            "format": null,
+            "settings": {
+                "behavior": "strict",
+                "data_type": "string",
+                "datalist": "docker_image_outdated_severity_list"
+            },
+            "uuid": "50a0b68e-93d4-4bb9-b4e2-644c38fbf646"
+        },
+        "12": {
+            "varname": "docker_image_insecure",
+            "caption": "Docker Image: Insecure?",
+            "description": "Allow unverified TLS or plain HTTP for registry lookups. Only use with trusted registries.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "bc2852fb-5384-454a-9476-31dcbc9612d2"
         }
     }
 }

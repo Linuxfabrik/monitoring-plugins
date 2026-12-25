@@ -26,6 +26,7 @@ Monitoring Plugins:
 * blocky-stats: Reports what blocky blocks and fails to resolve, and warns when blocking is off or its lists are stale.
 * certmonger-status: Warns when a certificate tracked by certmonger is about to expire or its renewal fails, for example on FreeIPA clients.
 * collabora-stats: Warns when Collabora Online document processes crash, documents fail to load or memory runs short.
+* docker-image, podman-image: Add `--check-remote` to detect changed registry tags using skopeo ([#1311](https://github.com/Linuxfabrik/monitoring-plugins/issues/1311)).
 * duplicity-collection-status: Warns when the last complete duplicity backup in a Swift account or a local directory is too old, without access to the backed up hosts.
 * fail2ban-logfile: Warns when fail2ban bans without effect: failed ban actions, lost firewall rules, banned clients that get through, and jails that stopped reading their log.
 * freeipa-logfile: Warns when the daily ipa-healthcheck run finds a problem on a FreeIPA server, or no longer runs.
