@@ -46,12 +46,11 @@ The check compares the local image ID with the SHA-256 digest of the remote imag
 ## Help
 
 ```text
-usage: docker-image [-h] [-V] [--always-ok] [--brief] [-c CRIT]
-                    [--ignore IGNORE] [--match MATCH]
+usage: docker-image [-h] [-V] [--always-ok] [--brief] [--check-remote]
+                    [-c CRIT] [--ignore IGNORE] [--insecure] [--match MATCH]
                     [--no-match-severity {ok,warn,crit,unknown}]
-                    [--no-perfdata] [--timeout TIMEOUT] [-w WARN]
-                    [--check-remote] [--outdated-severity {warn,crit}]
-                    [--insecure]
+                    [--no-perfdata] [--outdated-severity {warn,crit}]
+                    [--timeout TIMEOUT] [-w WARN]
 
 Lists the container images on a host and checks how old they are. Reports each
 image's repository tag, age and size, and alerts when an image is older than
@@ -71,6 +70,8 @@ options:
                         alerting are unaffected: every item still emits
                         performance data and still drives the overall check
                         state, so this is safe to leave on.
+  --check-remote        Compare each selected primary tag with the registry
+                        using skopeo.
   -c CRIT, --critical CRIT
                         CRIT threshold for the image age in a human-readable
                         format (s = seconds, m = minutes, h = hours, D = days,
@@ -84,6 +85,8 @@ options:
                         skip locally built images. Example:
                         `--ignore="(?i)test"` (case-insensitive) to skip any
                         image with "test" in its tag. Default: None
+  --insecure            Allow unverified TLS or plain HTTP for registry
+                        lookups. Only use with trusted registries.
   --match MATCH         Only check images whose repository tag matches this
                         Python regular expression. Case-sensitive by default;
                         use `(?i)` for case-insensitive matching. Can be
@@ -100,6 +103,9 @@ options:
                         The status message and the exit code are unaffected,
                         so alerting keeps working while trending data is
                         dropped.
+  --outdated-severity {warn,crit}
+                        State for images differing from the registry. Default:
+                        warn
   --timeout TIMEOUT     Network timeout in seconds. Default: 8 (seconds)
   -w WARN, --warning WARN
                         WARN threshold for the image age in a human-readable
@@ -107,13 +113,6 @@ options:
                         W = weeks, M = months, Y = years). Supports Nagios
                         ranges. Example: `90D` alerts on images older than 90
                         days. Default: 90D
-  --check-remote        Compare each selected primary tag with the registry
-                        using skopeo.
-  --outdated-severity {warn,crit}
-                        State for images differing from the registry. Default:
-                        warn
-  --insecure            Allow unverified TLS or plain HTTP for registry
-                        lookups. Only use with trusted registries.
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/docker-image/

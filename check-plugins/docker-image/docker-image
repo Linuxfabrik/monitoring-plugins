@@ -83,6 +83,13 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--check-remote',
+        action='store_true',
+        dest='CHECK_REMOTE',
+        help='Compare each selected primary tag with the registry using skopeo.',
+    )
+
+    parser.add_argument(
         '-c',
         '--critical',
         help='CRIT threshold for the image age in a human-readable format '
@@ -107,6 +114,13 @@ def parse_args():
         dest='IGNORE',
         action='append',
         default=None,
+    )
+
+    parser.add_argument(
+        '--insecure',
+        dest='INSECURE',
+        action='store_true',
+        help='Allow unverified TLS or plain HTTP for registry lookups. Only use with trusted registries.',
     )
 
     parser.add_argument(
@@ -141,6 +155,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--outdated-severity',
+        choices=['warn', 'crit'],
+        default='warn',
+        dest='OUTDATED_SEVERITY',
+        help='State for images differing from the registry. Default: %(default)s',
+    )
+
+    parser.add_argument(
         '--test',
         help=lib.args.help('--test'),
         dest='TEST',
@@ -166,26 +188,6 @@ def parse_args():
         'Default: %(default)s',
         dest='WARN',
         default=DEFAULT_WARN_AGE,
-    )
-
-    parser.add_argument(
-        '--check-remote',
-        action='store_true',
-        dest='CHECK_REMOTE',
-        help='Compare each selected primary tag with the registry using skopeo.',
-    )
-    parser.add_argument(
-        '--outdated-severity',
-        choices=['warn', 'crit'],
-        default='warn',
-        dest='OUTDATED_SEVERITY',
-        help='State for images differing from the registry. Default: %(default)s',
-    )
-    parser.add_argument(
-        '--insecure',
-        dest='INSECURE',
-        action='store_true',
-        help='Allow unverified TLS or plain HTTP for registry lookups. Only use with trusted registries.',
     )
     args, _ = parser.parse_known_args()
     return args
