@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""Exercise repeated plugin runs against an isolated SQLite inventory."""
+
+import io
+import runpy
+import sys
+import tempfile
+import unittest
+from contextlib import closing, redirect_stdout
+from unittest.mock import patch
+
+sys.path.insert(0, '..')
+import lib.db_sqlite
+import lib.logmatch
+import lib.nextcloud
+from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
+
+CALLBACK = [
+    '--icinga-callback',
+    '--icinga-username=test',
+    '--icinga-password=fixture',
+    '--icinga-url=https://monitor.example.org:5665',
+    '--icinga-service-name=host!apps',
+]
+
+
+class TestInventory(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.directory = directory.name
+
+    def check(self, data, *options, ack=False, note='', success=True):
+        output = io.StringIO()
+        connect = lib.db_sqlite.connect
+        with (
+            patch.object(sys, 'argv', ['../nextcloud-apps', *options]),
+            patch.object(
+                lib.db_sqlite,
+                'connect',
+                side_effect=lambda **kw: connect(path=self.directory, **kw),
+            ),
+            patch.object(lib.nextcloud, 'run_occ', return_value=(success, data)) as occ,
+            patch.object(
+                lib.logmatch, 'service_acknowledged', return_value=(True, (ack, note))
+            ) as callback,
+            redirect_stdout(output),
+            self.assertRaises(SystemExit) as result,
+        ):
+            runpy.run_path('../nextcloud-apps', run_name='__main__')
+        self.assertNotIn('Traceback', output.getvalue())
+        self.callback = callback
+        self.occ = occ
+        return result.exception.code, output.getvalue()
+
+    def test_inventory(self):
+        code, msg = self.check(
+            {'enabled': {'files': '1', 'calendar': True}, 'disabled': {'contacts': '1'}}
+        )
+        self.assertEqual(code, STATE_OK, msg)
+        self.assertIn("'enabled_apps'=2", msg)
+        self.occ.assert_called_once_with(
+            '/var/www/html/nextcloud', 'app:list --output=json', timeout=25
+        )
+        self.assertEqual(
+            self.check({'enabled': {'calendar': '2', 'files': '2'}})[0], STATE_OK
+        )
+        changed = {'enabled': {'files': '2', 'contacts': '1'}}
+        for _ in range(2):
+            code, msg = self.check(changed)
+            self.assertEqual(code, STATE_WARN, msg)
+            self.assertIn('Newly enabled: contacts', msg)
+            self.assertIn('No longer enabled: calendar', msg)
+            self.callback.assert_not_called()
+
+    def test_ack(self):
+        before = {'enabled': {'files': '1', 'calendar': '1'}}
+        after = {'enabled': {'files': '1'}}
+        self.assertEqual(self.check(before, *CALLBACK)[0], STATE_OK)
+        self.callback.assert_not_called()
+        self.assertEqual(self.check(after, *CALLBACK)[0], STATE_WARN)
+        code, msg = self.check(after, *CALLBACK, ack=True)
+        self.assertEqual(code, STATE_OK, msg)
+        self.assertIn('Acknowledged', msg)
+        self.assertEqual(self.check(after, *CALLBACK)[0], STATE_OK)
+        self.assertEqual(self.check(before, *CALLBACK)[0], STATE_WARN)
+
+    def test_stale_ack(self):
+        self.check({'enabled': {'files': '1'}})
+        self.check({'enabled': {'mail': '1'}}, *CALLBACK)
+        for _ in range(2):
+            self.assertEqual(
+                self.check({'enabled': []}, *CALLBACK, ack=True)[0], STATE_WARN
+            )
+        self.assertEqual(self.check({'enabled': {'files': '2'}})[0], STATE_OK)
+
+    def test_unreachable(self):
+        self.check({'enabled': {'files': '1'}})
+        code, msg = self.check({'enabled': {}}, *CALLBACK, note='API unavailable')
+        self.assertEqual(code, STATE_WARN, msg)
+        self.assertIn('API unavailable', msg)
+
+    def test_isolation(self):
+        self.check({'enabled': {'mail': '1'}}, '--path=/srv/one')
+        self.assertEqual(self.check({'enabled': []}, '--path=/srv/two')[0], STATE_OK)
+        self.assertEqual(self.check({'enabled': []}, '--path=/srv/one/')[0], STATE_WARN)
+
+    def test_invalid(self):
+        self.check({'enabled': {'mail': '1'}})
+        for data in (
+            {},
+            {'enabled': None},
+            {'enabled': ['mail']},
+            {'enabled': {'a|b': '1'}},
+        ):
+            self.assertEqual(self.check(data)[0], STATE_UNKNOWN)
+        self.assertEqual(self.check('occ failed', success=False)[0], STATE_UNKNOWN)
+        self.assertEqual(self.check({'enabled': []})[0], STATE_WARN)
+
+    def test_damaged_inventory(self):
+        self.check({'enabled': {'files': '1'}})
+        success, conn = lib.db_sqlite.connect(
+            path=self.directory,
+            filename='linuxfabrik-monitoring-plugins-nextcloud-apps.db',
+        )
+        self.assertTrue(success)
+        with closing(conn):
+            with conn:
+                conn.execute("UPDATE inventory SET baseline='broken'")
+            code, msg = self.check({'enabled': {}})
+            self.assertEqual(code, STATE_UNKNOWN, msg)
+            self.assertEqual(
+                conn.execute('SELECT baseline FROM inventory').fetchone()[0], 'broken'
+            )
+
+    def test_recovery_clears_pending(self):
+        original = {'enabled': {'files': '1'}}
+        changed = {'enabled': {}}
+        self.check(original, *CALLBACK)
+        self.assertEqual(self.check(changed, *CALLBACK)[0], STATE_WARN)
+        self.assertEqual(self.check(original, *CALLBACK)[0], STATE_OK)
+        self.assertEqual(self.check(changed, *CALLBACK, ack=True)[0], STATE_WARN)
+
+    def test_options(self):
+        self.assertEqual(self.check({}, '--icinga-callback')[0], STATE_UNKNOWN)
+        self.occ.assert_not_called()
+        self.check({'enabled': []})
+        changed = {'enabled': {'files': '1'}}
+        code, msg = self.check(changed, '--always-ok', '--no-perfdata')
+        self.assertEqual(code, STATE_OK, msg)
+        self.assertNotIn('|', msg)
+        self.assertEqual(self.check(changed)[0], STATE_WARN)
+
+
+if __name__ == '__main__':
+    unittest.main()

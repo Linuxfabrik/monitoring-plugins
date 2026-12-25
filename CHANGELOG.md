@@ -34,6 +34,7 @@ Monitoring Plugins:
 * icinga-director-template-overrides: Lists where your own templates in the Icinga Director override the Linuxfabrik templates.
 * laravel-failed-jobs: Warns when queued jobs of a Laravel application failed for good and wait to be retried or removed.
 * laravel-logfile: Warns when a Laravel application logs uncaught exceptions or other errors.
+* nextcloud-apps: Warns when the set of enabled Nextcloud apps changes and accepts reviewed changes on acknowledgement ([#462](https://github.com/Linuxfabrik/monitoring-plugins/issues/462)).
 * regula-health: Warns when a Regula Document Reader or Face SDK service does not answer or has no valid license.
 * regula-version: Warns when a Regula Document Reader or Face SDK service lags behind the vendor's releases for too long.
 * rpm-database: Warns when the RPM database is broken, which stops dnf, yum and zypper.
