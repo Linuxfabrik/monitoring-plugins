@@ -36,6 +36,7 @@ Monitors the Infomaniak status page for open events and incidents. Alerts when a
 
 * Queries the Infomaniak API for current events
 * Requires a Bearer Token with scope "event" from Infomaniak
+* `--service` selects service categories. `--match` then selects events by English title, falling back to the original title when no English translation exists. `--ignore` and `--ignore-regex` exclude matching titles even if they also match `--match`. Each option can be repeated. Title patterns use case-sensitive Python regular expressions by default. Use `(?i)` for a case-insensitive search.
 * Displays event type, title, services, start/end time, and duration in a table
 
 
@@ -54,8 +55,9 @@ Monitors the Infomaniak status page for open events and incidents. Alerts when a
 ## Help
 
 ```text
-usage: infomaniak-events [-h] [-V] [--always-ok] [--ignore-regex IGNORE_REGEX]
-                         [--insecure] [--no-perfdata] [--no-proxy]
+usage: infomaniak-events [-h] [-V] [--always-ok] [--ignore IGNORE]
+                         [--ignore-regex IGNORE_REGEX] [--insecure]
+                         [--match MATCH] [--no-perfdata] [--no-proxy]
                          [--proxy PROXY] [--service SERVICE]
                          [--timeout TIMEOUT] --token TOKEN
 
@@ -66,12 +68,21 @@ options:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
+  --ignore IGNORE       Exclude events whose English title matches this Python
+                        regular expression. Case-sensitive by default. Can be
+                        specified multiple times. Exclusions override matches.
+                        Examples: `--ignore=Acronis` and
+                        `--ignore='(?i)acronis'`.
   --ignore-regex IGNORE_REGEX
                         Any English event title matching this Python regex
                         will be ignored. Can be specified multiple times.
                         Example: `--ignore-regex "(?i)linuxfabrik"`.
   --insecure            This option explicitly allows insecure SSL
                         connections.
+  --match MATCH         Select events whose English title matches this Python
+                        regular expression. Case-sensitive by default. Can be
+                        specified multiple times. Exclusions override matches.
+                        Examples: `--match=Mail` and `--match='(?i)mail'`.
   --no-perfdata         Suppress the performance data section from the output.
                         The status message and the exit code are unaffected,
                         so alerting keeps working while trending data is
@@ -102,35 +113,42 @@ https://linuxfabrik.github.io/monitoring-plugins/check-plugins/infomaniak-events
 
 ## Usage Examples
 
+Select Swiss Backup incidents and exclude titles containing Acronis in any letter case.
+
 ```bash
-./infomaniak-events --token=TOKEN --service=public_cloud --service=swiss_backup --ignore-regex='(?i)acronis'
+./infomaniak-events --token=linuxfabrik --service=swiss_backup --match='^Swiss Backup' --ignore='(?i)acronis'
 ```
 
-Output:
+If the only matching event concerns Acronis, the result is OK.
 
 ```text
-information: Wave of fraudulent e-mails () - see https://infomaniakstatus.com/en/
-
-Type        ! Title                            ! Services     ! Start               ! End                             ! Duration
-------------+----------------------------------+--------------+---------------------+---------------------------------+----------
-impacting   ! Public Cloud: service disruption ! public_cloud ! 2023-05-10 19:30:15 ! 2023-05-10 20:12:02 (1M 3W ago) ! 41m 47s
+Everything is ok.|'event'=0;;;0
 ```
+
+To include events with titles beginning with Mail or containing webmail in any letter case, repeat `--match`.
+
+```bash
+./infomaniak-events --token=linuxfabrik --match='^Mail' --match='(?i)webmail'
+```
+
+
+Both patterns apply to the same event list. An event that matches both appears once.
 
 
 ## States
 
-* OK if all events are in state "terminated".
-* WARN if an active event is reported (type is not "critical").
-* CRIT if an active event of type "critical" is reported.
-* UNKNOWN on invalid `--ignore-regex` patterns or invalid command-line arguments.
-* `--always-ok` suppresses all alerts and always returns OK.
+* OK if no selected event is active.
+* WARN for an active non-critical event.
+* CRIT for an active critical event.
+* UNKNOWN for an invalid regular expression or missing required arguments.
+* `--always-ok` suppresses event alerts. Invalid filters still return UNKNOWN.
 
 
 ## Perfdata / Metrics
 
 | Name | Type | Description |
 |----|----|----|
-| event | Number | 0 = no active event, 1 = at least one active event in progress. |
+| event | Number | 1 if any selected event is active, otherwise 0. |
 
 
 ## Credits, License
