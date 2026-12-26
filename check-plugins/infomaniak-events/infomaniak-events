@@ -12,7 +12,6 @@
 
 import argparse
 import json
-import re
 import sys
 
 import lib.args
@@ -25,7 +24,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122201'
+__version__ = '2026122601'
 
 DESCRIPTION = """Monitors the Infomaniak status page for open events and incidents. Alerts when active
 events are reported."""
@@ -57,6 +56,15 @@ def parse_args():
         default=False,
     )
     parser.add_argument(
+        '--ignore',
+        help='Exclude events whose English title matches this Python regular expression. '
+        'Case-sensitive by default. Can be specified multiple times. '
+        'Exclusions override matches. '
+        "Examples: `--ignore=Acronis` and `--ignore='(?i)acronis'`.",
+        action='append',
+        dest='IGNORE',
+    )
+    parser.add_argument(
         '--ignore-regex',
         help='Any English event title matching this Python regex will be ignored. '
         'Can be specified multiple times. '
@@ -71,6 +79,15 @@ def parse_args():
         dest='INSECURE',
         action='store_true',
         default=DEFAULT_INSECURE,
+    )
+    parser.add_argument(
+        '--match',
+        help='Select events whose English title matches this Python regular expression. '
+        'Case-sensitive by default. Can be specified multiple times. '
+        'Exclusions override matches. '
+        "Examples: `--match=Mail` and `--match='(?i)mail'`.",
+        action='append',
+        dest='MATCH',
     )
     parser.add_argument(
         '--no-perfdata',
@@ -136,9 +153,20 @@ def main():
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
 
-    # set default values for append parameters that were not specified
-    if args.IGNORE_REGEX is None:
-        args.IGNORE_REGEX = []
+    # Validate all filters before contacting the API. Keep the original option
+    # name in diagnostics when both forms of the exclusion filter are used.
+    match = [
+        lib.base.coe(item)
+        for item in lib.txt.compile_regex(args.MATCH or [], '--match')
+    ]
+    ignore = [
+        lib.base.coe(item)
+        for item in lib.txt.compile_regex(args.IGNORE or [], '--ignore')
+    ]
+    ignore.extend(
+        lib.base.coe(item)
+        for item in lib.txt.compile_regex(args.IGNORE_REGEX or [], '--ignore-regex')
+    )
 
     # fetch data
     if args.TEST is None:
@@ -164,11 +192,6 @@ def main():
         0,
         _min=0,
     )
-    try:
-        compiled_ignore_regex = [re.compile(item) for item in args.IGNORE_REGEX]
-    except Exception:
-        lib.base.cu('Unable to compile regex.')
-
     table_data = []
 
     # analyze data
@@ -184,14 +207,9 @@ def main():
             event.get('description').get('title'),
         )
 
-        # a filter for ``--service`` is applied before the ``--ignore-regex`` parameter
-        if args.SERVICE and not services:
-            # we got a filter for a service category, but an uncategorized event message - skip
-            continue
         if args.SERVICE and not set(services).intersection(args.SERVICE):
-            # is there any intersection (services wanted)? if not, continue
             continue
-        if not lib.txt.is_wanted(title, ignore=compiled_ignore_regex):
+        if not lib.txt.is_wanted(title, match, ignore):
             continue
 
         services = ', '.join(services)

@@ -16,7 +16,7 @@ sys.path.insert(0, '..')
 import unittest
 
 import lib.lftest
-from lib.globals import STATE_OK, STATE_WARN
+from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 # The expected timestamps below are local times in Europe/Zurich, and the plugin
 # prints local time. Pin the zone so the result does not depend on the host the
@@ -25,9 +25,111 @@ os.environ['TZ'] = 'Europe/Zurich'
 
 TESTS = [
     {
+        'id': 'fallback-original-title',
+        'test': 'stdout/untitled-translation,,0',
+        'params': '--token=linuxfabrik --match=stockage --ignore=Wartungsarbeiten',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['Maintenance du stockage', "'event'=1"],
+    },
+    {
+        'id': 'no-category-with-service-filter',
+        'test': 'stdout/untitled-translation,,0',
+        'params': '--token=linuxfabrik --match=stockage --service=hosting',
+        'assert-retc': STATE_OK,
+        'assert-in': ["'event'=0"],
+        'assert-not-in': ['Maintenance du stockage'],
+    },
+    {
+        'id': 'legacy-case-sensitive',
+        'test': 'stdout/acronis-swiss-backup,,0',
+        'params': '--token=linuxfabrik --service=swiss_backup --ignore-regex=acronis',
+        'assert-retc': STATE_CRIT,
+        'assert-in': ['Acronis', "'event'=1"],
+    },
+    {
+        'id': 'case-sensitive',
+        'test': 'stdout/acronis-swiss-backup,,0',
+        'params': '--token=linuxfabrik --match=^swiss',
+        'assert-retc': STATE_OK,
+        'assert-in': ['Everything is ok.', "'event'=0"],
+        'assert-not-in': ['Acronis'],
+    },
+    {
+        'id': 'case-insensitive',
+        'test': 'stdout/acronis-swiss-backup,,0',
+        'params': '--token=linuxfabrik --match=(?i)^swiss',
+        'assert-retc': STATE_CRIT,
+        'assert-in': ['Swiss Backup - Acronis', "'event'=1"],
+        'assert-not-in': ['Wave of email scams'],
+    },
+    {
+        'id': 'any-match',
+        'test': 'stdout/acronis-swiss-backup,,0',
+        'params': '--token=linuxfabrik --match=^Missing --match=^Wave',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['Wave of email scams', "'event'=1"],
+        'assert-not-in': ['Acronis'],
+    },
+    {
+        'id': 'ignore-wins',
+        'test': 'stdout/acronis-swiss-backup,,0',
+        'params': '--token=linuxfabrik --match=^Swiss --ignore=^Missing --ignore=(?i)acronis',
+        'assert-retc': STATE_OK,
+        'assert-in': ["'event'=0"],
+        'assert-not-in': ['Acronis', 'Wave of email scams'],
+    },
+    {
+        'id': 'legacy-and-new',
+        'test': 'stdout/acronis-swiss-backup,,0',
+        'params': '--token=linuxfabrik --ignore-regex=^Swiss --ignore=^Wave',
+        'assert-retc': STATE_OK,
+        'assert-in': ["'event'=0"],
+        'assert-not-in': ['Acronis', 'Wave of email scams'],
+    },
+    {
+        'id': 'service-first',
+        'test': 'stdout/acronis-swiss-backup,,0',
+        'params': '--token=linuxfabrik --service=swiss_backup --match=^Wave',
+        'assert-retc': STATE_OK,
+        'assert-in': ["'event'=0"],
+        'assert-not-in': ['Acronis', 'Wave of email scams'],
+    },
+    {
+        'id': 'suppressed',
+        'test': 'stdout/acronis-swiss-backup,,0',
+        'params': '--token=linuxfabrik --match=^Swiss --always-ok --no-perfdata',
+        'assert-retc': STATE_OK,
+        'assert-in': ['Acronis', '(always ok)'],
+        'assert-not-in': ["'event'="],
+    },
+    {
+        'id': 'invalid-match',
+        'test': 'stdout/acronis-swiss-backup,,0',
+        'params': '--token=linuxfabrik --match=[',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['--match'],
+        'assert-not-in': ['Traceback'],
+    },
+    {
+        'id': 'invalid-ignore',
+        'test': 'stdout/acronis-swiss-backup,,0',
+        'params': '--token=linuxfabrik --ignore=[',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['--ignore'],
+        'assert-not-in': ['Traceback'],
+    },
+    {
+        'id': 'invalid-ignore-regex',
+        'test': 'stdout/acronis-swiss-backup,,0',
+        'params': '--token=linuxfabrik --ignore-regex=[',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['--ignore-regex'],
+        'assert-not-in': ['Traceback'],
+    },
+    {
         'id': 'ok-enhancement-network-maintenance',
         'test': 'stdout/enhancement-network-maintenance,,0',
-        'params': '--token=TOKEN',
+        'params': '--token=linuxfabrik',
         'assert-retc': STATE_OK,
         'assert-in': [
             'Everything is ok.',
@@ -39,7 +141,7 @@ TESTS = [
     {
         'id': 'ok-impacting-mail-completed',
         'test': 'stdout/impacting-mail-completed,,0',
-        'params': '--token=TOKEN',
+        'params': '--token=linuxfabrik',
         'assert-retc': STATE_OK,
         'assert-in': [
             'Everything is ok.',
@@ -51,7 +153,7 @@ TESTS = [
     {
         'id': 'warn-impacting-in-progress',
         'test': 'stdout/impacting-in-progress,,0',
-        'params': '--token=TOKEN',
+        'params': '--token=linuxfabrik',
         'assert-retc': STATE_WARN,
         'assert-in': [
             'impacting: Access slowness and instability (email_hosting, webmail)',
@@ -63,7 +165,7 @@ TESTS = [
     {
         'id': 'ok-acronis-swiss-backup-ignored',
         'test': 'stdout/acronis-swiss-backup,,0',
-        'params': "--token=TOKEN --service public_cloud --service swiss_backup --ignore-regex='(?i)acronis'",
+        'params': "--token=linuxfabrik --service public_cloud --service swiss_backup --ignore-regex='(?i)acronis'",
         'assert-retc': STATE_OK,
         'assert-in': ['Everything is ok.'],
     },
