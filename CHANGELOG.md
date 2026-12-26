@@ -164,6 +164,7 @@ Monitoring Plugins:
 * dmesg: Ignores `SMBus base address uninitialized` on Intel hosts too.
 * grassfish-players, grassfish-screens: The age of the last access or update is no longer off by the UTC offset of the host.
 * graylog-version: No longer times out right after a reboot on RHEL 8.
+* icingaweb2-module-updates: `--token-file` works. Until now every request to GitHub was rejected, so no module was compared ([#1687](https://github.com/Linuxfabrik/monitoring-plugins/issues/1687)).
 * librenms-alerts, librenms-health: `--device-type` accepts every device type, including those of current LibreNMS releases such as `security`.
 * librenms-alerts: A device in several device groups is counted once, and so are its alerts.
 * librenms-health: Sensors of one device that share a name are all reported, and the age of a reading no longer depends on time zones.
