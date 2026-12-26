@@ -1,0 +1,186 @@
+{
+    "Command": {
+        "cmd-check-disk-smart-health": {
+            "arguments": {
+                "--always-ok": {
+                    "set_if": "$disk_smart_health_always_ok$"
+                },
+                "--brief": {
+                    "set_if": "$disk_smart_health_brief$"
+                },
+                "--ignore": {
+                    "value": "$disk_smart_health_ignore$",
+                    "repeat_key": true
+                },
+                "--match": {
+                    "value": "$disk_smart_health_match$",
+                    "repeat_key": true
+                },
+                "--no-perfdata": {
+                    "set_if": "$disk_smart_health_no_perfdata$"
+                },
+                "--timeout": {
+                    "value": "$disk_smart_health_timeout$"
+                }
+            },
+            "command": "/usr/bin/sudo /usr/lib64/nagios/plugins/disk-smart-health",
+            "disabled": false,
+            "fields": [
+                {
+                    "datafield_id": 1,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 2,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 3,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 4,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 5,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 6,
+                    "is_required": "n",
+                    "var_filter": null
+                }
+            ],
+            "imports": [],
+            "is_string": null,
+            "methods_execute": "PluginCheck",
+            "object_name": "cmd-check-disk-smart-health",
+            "object_type": "object",
+            "timeout": "10",
+            "vars": {},
+            "zone": null,
+            "uuid": "8ca90425-8c67-42f1-b2b5-fecffd3acdcc"
+        }
+    },
+    "ServiceTemplate": {
+        "tpl-service-disk-smart-health": {
+            "action_url": null,
+            "apply_for": null,
+            "assign_filter": null,
+            "check_command": "cmd-check-disk-smart-health",
+            "check_interval": 28800,
+            "check_period": null,
+            "check_timeout": null,
+            "command_endpoint": null,
+            "disabled": false,
+            "display_name": null,
+            "enable_active_checks": null,
+            "enable_event_handler": null,
+            "enable_flapping": null,
+            "enable_notifications": true,
+            "enable_passive_checks": null,
+            "enable_perfdata": true,
+            "event_command": null,
+            "fields": [],
+            "flapping_threshold_high": null,
+            "flapping_threshold_low": null,
+            "groups": [],
+            "host": null,
+            "icon_image": "disk-smart-health.svg",
+            "icon_image_alt": null,
+            "imports": [
+                "tpl-service-generic"
+            ],
+            "max_check_attempts": 5,
+            "notes": "Checks the overall SMART health assessment and NVMe critical warning flags. Alerts when a drive fails its assessment or sets a critical warning bit. Requires root or sudo.",
+            "notes_url": "https://linuxfabrik.github.io/monitoring-plugins/check-plugins/disk-smart-health/",
+            "object_name": "tpl-service-disk-smart-health",
+            "object_type": "template",
+            "retry_interval": 60,
+            "service_set": null,
+            "template_choice": null,
+            "use_agent": null,
+            "use_var_overrides": null,
+            "vars": {
+                "criticality": "A",
+                "disk_smart_health_always_ok": false,
+                "disk_smart_health_brief": false,
+                "disk_smart_health_ignore": [],
+                "disk_smart_health_match": [],
+                "disk_smart_health_no_perfdata": false,
+                "disk_smart_health_timeout": 8
+            },
+            "volatile": null,
+            "zone": null,
+            "uuid": "b096e7eb-79c1-443a-aeda-5386cfe07f01"
+        }
+    },
+    "Datafield": {
+        "1": {
+            "varname": "disk_smart_health_always_ok",
+            "caption": "Disk SMART Health: Always OK?",
+            "description": "Always returns OK.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "7110a45b-fccb-4ca9-b8d1-2c0cf1608d40"
+        },
+        "2": {
+            "varname": "disk_smart_health_brief",
+            "caption": "Disk SMART Health: Brief?",
+            "description": "Hide the rows that are within the thresholds and show only those in a WARN or CRIT state. Perfdata and alerting are unaffected: every item still emits performance data and still drives the overall check state, so this is safe to leave on.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "bc2b44de-543f-4bd5-8474-1f103d9f4fc3"
+        },
+        "3": {
+            "varname": "disk_smart_health_ignore",
+            "caption": "Disk SMART Health: Ignore",
+            "description": "Any item matching this Python regex will be ignored. Can be specified multiple times. Example: `(?i)linuxfabrik` for a case-insensitive match.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeArray",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "87236377-251b-4e13-87db-a50f14c7c217"
+        },
+        "4": {
+            "varname": "disk_smart_health_match",
+            "caption": "Disk SMART Health: Match",
+            "description": "Filter by this Python regular expression. Case-sensitive by default; use `(?i)` for case-insensitive matching. Can be specified multiple times. If both `--match` and `--ignore` are given, an item must match `--match` AND not match `--ignore` to be reported (include first, exclude second). Examples: `(?i)example` to match \"example\" regardless of case. `^(?!.*example).*$` to match any string except \"example\" (negative lookahead).",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeArray",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "7f23d957-9919-4b5f-8646-19c1d8f26b39"
+        },
+        "5": {
+            "varname": "disk_smart_health_no_perfdata",
+            "caption": "Disk SMART Health: No Perfdata?",
+            "description": "Suppress the performance data section from the output. The status message and the exit code are unaffected, so alerting keeps working while trending data is dropped.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "33acdb6a-641f-4ae1-9218-96f3b2102384"
+        },
+        "6": {
+            "varname": "disk_smart_health_timeout",
+            "caption": "Disk SMART Health: Timeout",
+            "description": "Total smartctl timeout in seconds (1-3600).",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "aa126263-2777-49d4-9746-1ab41b5f51b9"
+        }
+    }
+}

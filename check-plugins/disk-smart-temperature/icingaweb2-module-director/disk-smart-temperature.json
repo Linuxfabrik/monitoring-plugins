@@ -1,0 +1,226 @@
+{
+    "Command": {
+        "cmd-check-disk-smart-temperature": {
+            "arguments": {
+                "--always-ok": {
+                    "set_if": "$disk_smart_temperature_always_ok$"
+                },
+                "--brief": {
+                    "set_if": "$disk_smart_temperature_brief$"
+                },
+                "--ignore": {
+                    "value": "$disk_smart_temperature_ignore$",
+                    "repeat_key": true
+                },
+                "--match": {
+                    "value": "$disk_smart_temperature_match$",
+                    "repeat_key": true
+                },
+                "--no-perfdata": {
+                    "set_if": "$disk_smart_temperature_no_perfdata$"
+                },
+                "--timeout": {
+                    "value": "$disk_smart_temperature_timeout$"
+                },
+                "--critical": {
+                    "value": "$disk_smart_temperature_critical$"
+                },
+                "--warning": {
+                    "value": "$disk_smart_temperature_warning$"
+                }
+            },
+            "command": "/usr/bin/sudo /usr/lib64/nagios/plugins/disk-smart-temperature",
+            "disabled": false,
+            "fields": [
+                {
+                    "datafield_id": 1,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 2,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 3,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 4,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 5,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 6,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 7,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 8,
+                    "is_required": "n",
+                    "var_filter": null
+                }
+            ],
+            "imports": [],
+            "is_string": null,
+            "methods_execute": "PluginCheck",
+            "object_name": "cmd-check-disk-smart-temperature",
+            "object_type": "object",
+            "timeout": "10",
+            "vars": {},
+            "zone": null,
+            "uuid": "0a76efb0-6eaa-4caf-ac9d-d2602d627461"
+        }
+    },
+    "ServiceTemplate": {
+        "tpl-service-disk-smart-temperature": {
+            "action_url": null,
+            "apply_for": null,
+            "assign_filter": null,
+            "check_command": "cmd-check-disk-smart-temperature",
+            "check_interval": 28800,
+            "check_period": null,
+            "check_timeout": null,
+            "command_endpoint": null,
+            "disabled": false,
+            "display_name": null,
+            "enable_active_checks": null,
+            "enable_event_handler": null,
+            "enable_flapping": null,
+            "enable_notifications": true,
+            "enable_passive_checks": null,
+            "enable_perfdata": true,
+            "event_command": null,
+            "fields": [],
+            "flapping_threshold_high": null,
+            "flapping_threshold_low": null,
+            "groups": [],
+            "host": null,
+            "icon_image": "disk-smart-temperature.svg",
+            "icon_image_alt": null,
+            "imports": [
+                "tpl-service-generic"
+            ],
+            "max_check_attempts": 5,
+            "notes": "Checks disk temperatures including individual NVMe sensors. Alerts when a sensor crosses a threshold or the drive reports thermal excursions. Requires root or sudo.",
+            "notes_url": "https://linuxfabrik.github.io/monitoring-plugins/check-plugins/disk-smart-temperature/",
+            "object_name": "tpl-service-disk-smart-temperature",
+            "object_type": "template",
+            "retry_interval": 60,
+            "service_set": null,
+            "template_choice": null,
+            "use_agent": null,
+            "use_var_overrides": null,
+            "vars": {
+                "criticality": "A",
+                "disk_smart_temperature_always_ok": false,
+                "disk_smart_temperature_brief": false,
+                "disk_smart_temperature_ignore": [],
+                "disk_smart_temperature_match": [],
+                "disk_smart_temperature_no_perfdata": false,
+                "disk_smart_temperature_timeout": 8,
+                "disk_smart_temperature_critical": "60",
+                "disk_smart_temperature_warning": "50"
+            },
+            "volatile": null,
+            "zone": null,
+            "uuid": "796e61c5-57b0-4f90-89f3-9b0ea01cbfa1"
+        }
+    },
+    "Datafield": {
+        "1": {
+            "varname": "disk_smart_temperature_always_ok",
+            "caption": "Disk SMART Temperature: Always OK?",
+            "description": "Always returns OK.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "98ee685a-fc89-42a9-98ee-d91106af6260"
+        },
+        "2": {
+            "varname": "disk_smart_temperature_brief",
+            "caption": "Disk SMART Temperature: Brief?",
+            "description": "Hide the rows that are within the thresholds and show only those in a WARN or CRIT state. Perfdata and alerting are unaffected: every item still emits performance data and still drives the overall check state, so this is safe to leave on.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "3f390e23-cd26-4e01-a695-64f5d14e5b13"
+        },
+        "3": {
+            "varname": "disk_smart_temperature_ignore",
+            "caption": "Disk SMART Temperature: Ignore",
+            "description": "Any item matching this Python regex will be ignored. Can be specified multiple times. Example: `(?i)linuxfabrik` for a case-insensitive match.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeArray",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "5c052e76-6c63-48e5-a113-b286ad693763"
+        },
+        "4": {
+            "varname": "disk_smart_temperature_match",
+            "caption": "Disk SMART Temperature: Match",
+            "description": "Filter by this Python regular expression. Case-sensitive by default; use `(?i)` for case-insensitive matching. Can be specified multiple times. If both `--match` and `--ignore` are given, an item must match `--match` AND not match `--ignore` to be reported (include first, exclude second). Examples: `(?i)example` to match \"example\" regardless of case. `^(?!.*example).*$` to match any string except \"example\" (negative lookahead).",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeArray",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "af466d0e-b863-45ea-8c89-41b0d02bf81e"
+        },
+        "5": {
+            "varname": "disk_smart_temperature_no_perfdata",
+            "caption": "Disk SMART Temperature: No Perfdata?",
+            "description": "Suppress the performance data section from the output. The status message and the exit code are unaffected, so alerting keeps working while trending data is dropped.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "e04caddc-959a-48da-8374-f2df793b7071"
+        },
+        "6": {
+            "varname": "disk_smart_temperature_timeout",
+            "caption": "Disk SMART Temperature: Timeout",
+            "description": "Total smartctl timeout in seconds (1-3600).",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "8a6c4e35-ce39-4548-8f2b-8c20f35630dd"
+        },
+        "7": {
+            "varname": "disk_smart_temperature_critical",
+            "caption": "Disk SMART Temperature: Critical",
+            "description": "CRIT threshold in degrees Celsius. Supports Nagios ranges.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "a61621ba-270f-45d7-8381-b09dbc0edc90"
+        },
+        "8": {
+            "varname": "disk_smart_temperature_warning",
+            "caption": "Disk SMART Temperature: Warning",
+            "description": "WARN threshold in degrees Celsius. Supports Nagios ranges.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "596faa19-e76c-4d98-bffc-61a2abaf202e"
+        }
+    }
+}

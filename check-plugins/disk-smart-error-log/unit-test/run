@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""Exercise disk-smart-error-log using JSON and text snapshots."""
+
+import sys
+import unittest
+
+sys.path.insert(0, '..')
+
+import lib.lftest
+from lib.globals import STATE_OK, STATE_WARN
+
+TESTS = [
+    {
+        'id': 'ok-independent-check',
+        'test': 'stdout/nvme',
+        'assert-retc': STATE_OK,
+        'assert-in': ['(Example SSD)', 'sda_'],
+        'assert-not-in': ['None', '(,'],
+    },
+    {
+        'id': 'warn-text',
+        'test': 'stdout/text',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['errors: 3'],
+    },
+    {
+        'id': 'warn-nvme',
+        'test': 'stdout/degraded',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['media errors: 1'],
+    },
+    {
+        'id': 'ok-override-retains-diagnostic',
+        'test': 'stdout/degraded',
+        'params': '--always-ok --brief --no-perfdata',
+        'assert-retc': STATE_OK,
+        'assert-in': ['media errors: 1'],
+        'assert-not-in': ['|'],
+    },
+    {
+        'id': 'warn-malformed-output',
+        'test': 'unreadable',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['No SMART readings'],
+    },
+]
+
+
+class TestCheck(unittest.TestCase):
+    check = '../disk-smart-error-log'
+
+
+lib.lftest.attach_tests(TestCheck, TESTS)
+
+if __name__ == '__main__':
+    unittest.main()

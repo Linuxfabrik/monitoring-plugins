@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""Exercise disk-smart-attributes using JSON and text snapshots."""
+
+import os
+import shutil
+import subprocess  # nosec B404 - only the six local checks run against a fixture
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, '..')
+
+import lib.lftest
+from lib.globals import STATE_CRIT, STATE_OK, STATE_WARN
+
+TESTS = [
+    {
+        'id': 'crit-firmware-limit-and-normalized-endurance',
+        'test': 'stdout/worn-ssd',
+        'assert-retc': STATE_CRIT,
+        'assert-in': [
+            'Vendor_Counter',
+            'value 10 <= threshold 10',
+            'percentage used: 91%',
+        ],
+    },
+    {
+        'id': 'crit-ata-threshold-failure',
+        'test': 'stdout/text,,16',
+        'assert-retc': STATE_CRIT,
+        'assert-in': ['Pre-failure attribute', 'program failures'],
+    },
+    {
+        'id': 'ok-independent-check',
+        'test': 'stdout/nvme',
+        'assert-retc': STATE_OK,
+        'assert-in': ['(Example SSD)', 'sda_'],
+        'assert-not-in': ['None', '(,'],
+    },
+    {
+        'id': 'warn-text',
+        'test': 'stdout/text',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['program failures'],
+    },
+    {
+        'id': 'crit-nvme',
+        'test': 'stdout/degraded',
+        'assert-retc': STATE_CRIT,
+        'assert-in': ['available spare: 9%'],
+    },
+    {
+        'id': 'ok-override-retains-diagnostic',
+        'test': 'stdout/degraded',
+        'params': '--always-ok --brief --no-perfdata',
+        'assert-retc': STATE_OK,
+        'assert-in': ['available spare: 9%'],
+        'assert-not-in': ['|'],
+    },
+    {
+        'id': 'warn-malformed-output',
+        'test': 'unreadable',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['No SMART readings'],
+    },
+]
+
+
+class TestCheck(unittest.TestCase):
+    check = '../disk-smart-attributes'
+
+    def test_split_checks_share_snapshot(self):
+        with tempfile.TemporaryDirectory() as directory:
+            env = dict(os.environ, TMPDIR=directory)
+            env['PATH'] = str(Path('fixtures').resolve()) + os.pathsep + env['PATH']
+            self.assertEqual(
+                shutil.which('smartctl', path=env['PATH']),
+                str(Path('fixtures/smartctl').resolve()),
+            )
+            for suffix in (
+                'attributes',
+                'error-log',
+                'health',
+                'self-tests',
+                'stats',
+                'temperature',
+            ):
+                name = 'disk-smart-' + suffix
+                result = subprocess.run(  # nosec B603 - fixed plugin names, no shell
+                    [sys.executable, f'../../{name}/{name}'],
+                    capture_output=True,
+                    check=False,
+                    env=env,
+                    text=True,
+                    timeout=15,
+                )
+                self.assertEqual(
+                    result.returncode, STATE_OK, result.stdout + result.stderr
+                )
+                self.assertIn('Example SSD', result.stdout)
+            self.assertEqual(
+                (Path(directory) / 'calls').read_text().splitlines(),
+                ['--scan-open', '--xall --json --device=nvme /dev/nvme0'],
+            )
+
+
+lib.lftest.attach_tests(TestCheck, TESTS)
+
+if __name__ == '__main__':
+    unittest.main()

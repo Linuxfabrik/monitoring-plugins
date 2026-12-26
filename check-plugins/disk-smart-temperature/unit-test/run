@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""Exercise disk-smart-temperature using JSON and text snapshots."""
+
+import sys
+import unittest
+
+sys.path.insert(0, '..')
+
+import lib.lftest
+from lib.globals import STATE_CRIT, STATE_OK, STATE_WARN
+
+TESTS = [
+    {
+        'id': 'ok-independent-check',
+        'test': 'stdout/nvme',
+        'assert-retc': STATE_OK,
+        'assert-in': ['(Example SSD)', 'sda_'],
+        'assert-not-in': ['None', '(,'],
+    },
+    {
+        'id': 'crit-text',
+        'test': 'stdout/text',
+        'assert-retc': STATE_CRIT,
+        'assert-in': ['sensor 1: 61C'],
+    },
+    {
+        'id': 'warn-nvme',
+        'test': 'stdout/degraded',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['warning temp time: 3min'],
+    },
+    {
+        'id': 'ok-override-retains-diagnostic',
+        'test': 'stdout/degraded',
+        'params': '--always-ok --brief --no-perfdata',
+        'assert-retc': STATE_OK,
+        'assert-in': ['warning temp time: 3min'],
+        'assert-not-in': ['|'],
+    },
+    {
+        'id': 'warn-malformed-output',
+        'test': 'unreadable',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['No SMART readings'],
+    },
+    {
+        'id': 'warn-range-boundary',
+        'test': 'stdout/nvme',
+        'params': '--warning=0:38 --critical=0:39',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['sensor 2: 39C [WARNING]'],
+    },
+]
+
+
+class TestCheck(unittest.TestCase):
+    check = '../disk-smart-temperature'
+
+
+lib.lftest.attach_tests(TestCheck, TESTS)
+
+if __name__ == '__main__':
+    unittest.main()

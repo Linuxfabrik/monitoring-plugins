@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Exercise disk-smart-health using JSON and text snapshots."""
+
+import sys
+import unittest
+
+sys.path.insert(0, '..')
+
+import lib.lftest
+from lib.globals import STATE_CRIT, STATE_OK, STATE_WARN
+
+TESTS = [
+    {
+        'id': 'ok-independent-check',
+        'test': 'stdout/nvme',
+        'assert-retc': STATE_OK,
+        'assert-in': ['(Example SSD)', 'sda_'],
+        'assert-not-in': ['None', '(,'],
+    },
+    {
+        'id': 'crit-text',
+        'test': 'stdout/text',
+        'assert-retc': STATE_CRIT,
+        'assert-in': ['health failed: 1'],
+    },
+    {
+        'id': 'crit-nvme',
+        'test': 'stdout/degraded',
+        'assert-retc': STATE_CRIT,
+        'assert-in': ['Read-only media'],
+    },
+    {
+        'id': 'ok-override-retains-diagnostic',
+        'test': 'stdout/degraded',
+        'params': '--always-ok --brief --no-perfdata',
+        'assert-retc': STATE_OK,
+        'assert-in': ['Read-only media'],
+        'assert-not-in': ['|'],
+    },
+    {
+        'id': 'warn-malformed-output',
+        'test': 'unreadable',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['No SMART readings'],
+    },
+    {
+        'id': 'warn-open-failure',
+        'test': 'Permission denied,,2',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['Permission denied'],
+    },
+    {
+        'id': 'ok-error-and-test-bits-are-independent',
+        'test': 'stdout/nvme,,192',
+        'assert-retc': STATE_OK,
+        'assert-in': ['health failed: 0'],
+    },
+    {
+        'id': 'crit-health-exit-bit',
+        'test': 'stdout/nvme,,8',
+        'assert-retc': STATE_CRIT,
+        'assert-in': ['health failed: 1'],
+    },
+    {
+        'id': 'ok-ignore-drive',
+        'test': 'stdout/degraded',
+        'params': '--match=sda --ignore=Example',
+        'assert-retc': STATE_OK,
+        'assert-in': ['Nothing checked.'],
+    },
+]
+
+
+class TestCheck(unittest.TestCase):
+    check = '../disk-smart-health'
+
+
+lib.lftest.attach_tests(TestCheck, TESTS)
+
+if __name__ == '__main__':
+    unittest.main()

@@ -21,6 +21,7 @@ Monitoring Plugins:
 
 Monitoring Plugins:
 
+* Monitor SMART health, attributes, error logs, self-tests, statistics and temperatures independently, including NVMe: `disk-smart-*` ([#1050](https://github.com/Linuxfabrik/monitoring-plugins/issues/1050)).
 * bitwarden-version: Warns when a self-hosted Bitwarden server runs an older version than the latest release.
 * blocky-logfile: Warns when blocky failed to start, uses deprecated options, cannot download a list or gets no answer upstream.
 * blocky-stats: Reports what blocky blocks and fails to resolve, and warns when blocking is off or its lists are stale.

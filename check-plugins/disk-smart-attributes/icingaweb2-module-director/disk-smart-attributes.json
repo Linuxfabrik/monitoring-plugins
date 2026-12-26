@@ -1,0 +1,186 @@
+{
+    "Command": {
+        "cmd-check-disk-smart-attributes": {
+            "arguments": {
+                "--always-ok": {
+                    "set_if": "$disk_smart_attributes_always_ok$"
+                },
+                "--brief": {
+                    "set_if": "$disk_smart_attributes_brief$"
+                },
+                "--ignore": {
+                    "value": "$disk_smart_attributes_ignore$",
+                    "repeat_key": true
+                },
+                "--match": {
+                    "value": "$disk_smart_attributes_match$",
+                    "repeat_key": true
+                },
+                "--no-perfdata": {
+                    "set_if": "$disk_smart_attributes_no_perfdata$"
+                },
+                "--timeout": {
+                    "value": "$disk_smart_attributes_timeout$"
+                }
+            },
+            "command": "/usr/bin/sudo /usr/lib64/nagios/plugins/disk-smart-attributes",
+            "disabled": false,
+            "fields": [
+                {
+                    "datafield_id": 1,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 2,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 3,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 4,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 5,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 6,
+                    "is_required": "n",
+                    "var_filter": null
+                }
+            ],
+            "imports": [],
+            "is_string": null,
+            "methods_execute": "PluginCheck",
+            "object_name": "cmd-check-disk-smart-attributes",
+            "object_type": "object",
+            "timeout": "10",
+            "vars": {},
+            "zone": null,
+            "uuid": "b0f7cc83-c503-4590-b690-dde2b5e2673f"
+        }
+    },
+    "ServiceTemplate": {
+        "tpl-service-disk-smart-attributes": {
+            "action_url": null,
+            "apply_for": null,
+            "assign_filter": null,
+            "check_command": "cmd-check-disk-smart-attributes",
+            "check_interval": 28800,
+            "check_period": null,
+            "check_timeout": null,
+            "command_endpoint": null,
+            "disabled": false,
+            "display_name": null,
+            "enable_active_checks": null,
+            "enable_event_handler": null,
+            "enable_flapping": null,
+            "enable_notifications": true,
+            "enable_passive_checks": null,
+            "enable_perfdata": true,
+            "event_command": null,
+            "fields": [],
+            "flapping_threshold_high": null,
+            "flapping_threshold_low": null,
+            "groups": [],
+            "host": null,
+            "icon_image": "disk-smart-attributes.svg",
+            "icon_image_alt": null,
+            "imports": [
+                "tpl-service-generic"
+            ],
+            "max_check_attempts": 5,
+            "notes": "Checks ATA attributes and NVMe endurance and spare capacity. Alerts when attributes fail, wear reaches 90% or spare capacity falls below its limit. Requires root or sudo.",
+            "notes_url": "https://linuxfabrik.github.io/monitoring-plugins/check-plugins/disk-smart-attributes/",
+            "object_name": "tpl-service-disk-smart-attributes",
+            "object_type": "template",
+            "retry_interval": 60,
+            "service_set": null,
+            "template_choice": null,
+            "use_agent": null,
+            "use_var_overrides": null,
+            "vars": {
+                "criticality": "A",
+                "disk_smart_attributes_always_ok": false,
+                "disk_smart_attributes_brief": false,
+                "disk_smart_attributes_ignore": [],
+                "disk_smart_attributes_match": [],
+                "disk_smart_attributes_no_perfdata": false,
+                "disk_smart_attributes_timeout": 8
+            },
+            "volatile": null,
+            "zone": null,
+            "uuid": "fc15e1b3-07ae-48ad-add6-4e8d1e43cef4"
+        }
+    },
+    "Datafield": {
+        "1": {
+            "varname": "disk_smart_attributes_always_ok",
+            "caption": "Disk SMART Attributes: Always OK?",
+            "description": "Always returns OK.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "edf37127-6515-41c7-ac6d-e8f3e62565fd"
+        },
+        "2": {
+            "varname": "disk_smart_attributes_brief",
+            "caption": "Disk SMART Attributes: Brief?",
+            "description": "Hide the rows that are within the thresholds and show only those in a WARN or CRIT state. Perfdata and alerting are unaffected: every item still emits performance data and still drives the overall check state, so this is safe to leave on.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "41b45185-6159-4828-be34-682779e39560"
+        },
+        "3": {
+            "varname": "disk_smart_attributes_ignore",
+            "caption": "Disk SMART Attributes: Ignore",
+            "description": "Any item matching this Python regex will be ignored. Can be specified multiple times. Example: `(?i)linuxfabrik` for a case-insensitive match.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeArray",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "86fd1152-1a68-4e88-8c41-9830499827c9"
+        },
+        "4": {
+            "varname": "disk_smart_attributes_match",
+            "caption": "Disk SMART Attributes: Match",
+            "description": "Filter by this Python regular expression. Case-sensitive by default; use `(?i)` for case-insensitive matching. Can be specified multiple times. If both `--match` and `--ignore` are given, an item must match `--match` AND not match `--ignore` to be reported (include first, exclude second). Examples: `(?i)example` to match \"example\" regardless of case. `^(?!.*example).*$` to match any string except \"example\" (negative lookahead).",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeArray",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "1b3f4d93-d719-4b07-a801-c89b9aa626dc"
+        },
+        "5": {
+            "varname": "disk_smart_attributes_no_perfdata",
+            "caption": "Disk SMART Attributes: No Perfdata?",
+            "description": "Suppress the performance data section from the output. The status message and the exit code are unaffected, so alerting keeps working while trending data is dropped.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "cab9eaae-1160-4ffd-a898-2e4e530d59cf"
+        },
+        "6": {
+            "varname": "disk_smart_attributes_timeout",
+            "caption": "Disk SMART Attributes: Timeout",
+            "description": "Total smartctl timeout in seconds (1-3600).",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "33273f09-9ab0-471a-9cf7-d62cd0bbf540"
+        }
+    }
+}

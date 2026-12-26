@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""See the check's README for more details."""
+
+import lib.disk_smart
+from lib.disk_smart import Reading
+from lib.globals import STATE_OK, STATE_WARN
+
+__version__ = '2026122601'
+
+DESCRIPTION = """Reports disk power-on hours, power cycles and NVMe unsafe shutdowns.
+Alerts when the drive reports unsafe shutdowns or ATA device statistics record errors.
+Requires root or sudo."""
+
+
+def parse_args():
+    """Parse command line arguments."""
+    cli = lib.disk_smart.parser(DESCRIPTION, __file__, __version__)
+    return cli.parse_known_args()[0]
+
+
+def evaluate(data, options):
+    """Yield findings and measurements for one drive."""
+    for key in (
+        'power_on_hours',
+        'power_cycles',
+        'unsafe_shutdowns',
+        'interface_crc_errors',
+        'mechanical_start_failures',
+        'pending_errors',
+        'reallocated_sectors',
+        'uncorrectable_errors',
+    ):
+        if key in data:
+            value = data[key]
+            warn = key not in ('power_cycles', 'power_on_hours') and value > 0
+            yield Reading(
+                key.replace('_', ' '), value, STATE_WARN if warn else STATE_OK
+            )
+
+
+if __name__ == '__main__':
+    lib.disk_smart.run(parse_args, evaluate)

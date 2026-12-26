@@ -1,0 +1,71 @@
+apiVersion: grizzly.grafana.com/v1alpha1
+kind: Dashboard
+metadata:
+  folder: linuxfabrik-monitoring-plugins
+  name: disk-smart-health
+spec:
+  schemaVersion: 42
+  tags:
+    - Linuxfabrik
+    - Grizzly
+  time:
+    from: now-90d
+    to: now
+  timepicker:
+    hidden: false
+    refresh_intervals:
+    - 1m
+  timezone: browser
+  title: Disk SMART Health
+  editable: true
+  liveNow: true
+  refresh: 1m
+  templating:
+    list:
+    - label: Command
+      name: command
+      query: SHOW MEASUREMENTS WITH MEASUREMENT =~ /.*disk-smart-health.*/
+      current:
+        text: cmd-check-disk-smart-health
+        value: cmd-check-disk-smart-health
+      refresh: 1
+      sort: 1
+      type: query
+    - label: Hostname
+      name: hostname
+      query: SHOW TAG VALUES FROM "$command" WITH KEY = "hostname"
+      refresh: 1
+      sort: 1
+      type: query
+    - label: Service
+      name: service
+      query: SHOW TAG VALUES FROM "$command" WITH KEY = "service" WHERE hostname = '$hostname'
+      refresh: 1
+      sort: 1
+      type: query
+
+  panels:
+  - id: 1
+    title: Disk SMART Health
+    type: timeseries
+    gridPos: {h: 10, w: 24, x: 0, y: 0}
+    fieldConfig:
+      defaults:
+        custom:
+          spanNulls: 86400000
+    options:
+      legend:
+        calcs: [firstNotNull, min, max, lastNotNull]
+        displayMode: table
+        placement: bottom
+        showLegend: true
+    targets:
+    - alias: $tag_metric
+      rawQuery: true
+      query: >
+        SELECT last("value") FROM "$command"
+        WHERE "hostname" = '$hostname' AND "service" = '$service' AND $timeFilter
+        GROUP BY time($__interval), "metric" fill(null)
+      refId: A
+      resultFormat: time_series
+  uid: disk-smart-health
