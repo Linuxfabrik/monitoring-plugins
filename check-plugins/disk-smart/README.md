@@ -15,6 +15,7 @@ Queries SMART (Self-Monitoring, Analysis, and Reporting Technology) data from ha
 **Data Collection:**
 
 * Runs `smartctl --scan-open` to discover all available drives, then runs `smartctl --xall` against each drive
+* Each drive is listed by device path, followed by the model information and serial number available from `smartctl`. If neither is available, the path identifies the drive.
 * The device type reported by the drive scan (`-d sat`, `-d nvme`, `-d megaraid,0`, ...) is passed on to `smartctl --xall`, which is what makes external USB drives and drives behind a hardware RAID controller readable
 * `smartctl` comments out the devices it was unable to open. Such a device is reported as inaccessible together with the reason and does not abort the check, so the remaining drives are still inspected
 * Parses drive health status, SMART attributes (pre-fail and old-age), error logs, self-test results, temperatures, power-on hours, and remaining lifetime

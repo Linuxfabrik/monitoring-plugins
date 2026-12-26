@@ -23,7 +23,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122201'
+__version__ = '2026122601'
 
 DESCRIPTION = """Queries SMART (Self-Monitoring, Analysis, and Reporting Technology) data from hard
 disks and solid-state drives using smartctl. Inspects drive health attributes,
@@ -443,7 +443,7 @@ def parse_section_info(section):
     #
     p = {}  # property
     p['model'] = ''
-    p['device_model'] = 'Unknown model'
+    p['device_model'] = None
     p['serial_number'] = None
     p['w'] = 'none'
     p['msg'] = ''
@@ -1263,7 +1263,13 @@ def main():
 
         disk_report = parse_sections(smartctl)
         disk_count += 1
-        serial_number = disk_report['general']['serial_number']
+        general = disk_report['general']
+        serial_number = general['serial_number']
+        # Keep metric labels stable when smartctl omits Device Model.
+        device_model = general['device_model']
+        if device_model is None:
+            device_model = 'Unknown model'
+        device_model = device_model.replace(' ', '_')
 
         for item in disk_report.values():
             if item['w'] != 'none':
@@ -1273,9 +1279,6 @@ def main():
                 )
             if item.get('perfdata'):
                 for sensor_name, sensor_value in item['perfdata'].items():
-                    device_model = disk_report['general']['device_model'].replace(
-                        ' ', '_'
-                    )
                     perfdata += lib.base.get_perfdata(
                         f'{device["name"]}--{device_model}--{serial_number}'
                         f'--{sensor_name}',
@@ -1283,13 +1286,15 @@ def main():
                         _min=0,
                     )
 
+        details = [
+            value for value in (general['model'], general['device_model']) if value
+        ]
+        if serial_number:
+            details.append(f'SerNo {serial_number}')
+        identity = f' ({", ".join(details)})' if details else ''
         msg_body += (
-            f'* {device["name"]}'
-            f' ({disk_report["general"]["model"]}'
-            f', {disk_report["general"]["device_model"]}'
-            f', SerNo {disk_report["general"]["serial_number"]})'
-            f'{lib.base.state2str(disk_state, prefix=" ")}'
-            f'\n'
+            f'* {device["name"]}{identity}'
+            f'{lib.base.state2str(disk_state, prefix=" ")}\n'
         )
         msg_body += smart_msg
         msg_body += disk_msg

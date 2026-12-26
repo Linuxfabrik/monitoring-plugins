@@ -99,6 +99,61 @@ FIXTURES = [
 # else falls back to a single ATA device. `all-devices-inaccessible` has no `--xall`
 # half on purpose: the plugin never gets to run smartctl against a device it cannot
 # open, so only the scan half of that pair exists.
+IDENTITY_TESTS = [
+    {
+        'id': 'identity-failing-without-details',
+        'test': 'stdout/no-identity,,8',
+        'assert-retc': STATE_CRIT,
+        'assert-in': ['* /dev/sda [CRITICAL]', 'DISK FAILING'],
+    },
+    {
+        'id': 'identity-no-family',
+        'test': 'stdout/smartctl-v6-text-sk-hynix-sc311-512gb,,0',
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            '* /dev/sda (SK hynix SC311 SATA 512GB, SerNo LINUXFABRIK205R1U)'
+        ],
+        'assert-not-in': ['Unknown model', 'SerNo None', '(,', '()'],
+    },
+    {
+        'id': 'identity-nvme',
+        'test': 'stdout/smartctl-v6-text-nvme-2b2qexe7,,0',
+        'assert-retc': STATE_OK,
+        'assert-in': ['* /dev/sda (Samsung SSD 970 EVO 1TB, SerNo LINUXFABRIK377P)'],
+        'assert-not-in': ['Unknown model', 'SerNo None', '(,', '()'],
+    },
+    {
+        'id': 'identity-product',
+        'test': 'stdout/smartctl-v6-text-empty-output-v1,,0',
+        'assert-retc': STATE_OK,
+        'assert-in': ['* /dev/sda (EG1200JEMDA, SerNo LINUXFABRIK0C7363MH6)'],
+        'assert-not-in': ['Unknown model', 'SerNo None', '(,', '()'],
+    },
+    {
+        'id': 'identity-complete',
+        'test': 'stdout/smartctl-v6-text-samsung-sm841-256gb,,0',
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            '* /dev/sda (Samsung based SSDs, SAMSUNG SSD SM841 2.5" 7mm 256GB, SerNo LINUXFABRIK477)'
+        ],
+        'assert-not-in': ['Unknown model', 'SerNo None', '(,', '()'],
+    },
+    {
+        'id': 'identity-no-serial',
+        'test': 'stdout/no-serial,,0',
+        'assert-retc': STATE_OK,
+        'assert-in': ['* /dev/sda (Example SSD)'],
+        'assert-not-in': ['Unknown model', 'SerNo None', '(,', '()'],
+    },
+    {
+        'id': 'identity-no-identity',
+        'test': 'stdout/no-identity,,0',
+        'assert-retc': STATE_OK,
+        'assert-in': ['* /dev/sda'],
+        'assert-not-in': ['Unknown model', 'SerNo None', '(,', '()', '* /dev/sda ('],
+    },
+]
+
 SCAN_TESTS = [
     {
         'id': 'unknown-all-devices-inaccessible',
@@ -180,7 +235,7 @@ SCAN_TESTS = [
 ]
 
 
-TESTS = [tc for fx in FIXTURES for tc in _pair(*fx)] + SCAN_TESTS
+TESTS = [tc for fx in FIXTURES for tc in _pair(*fx)] + IDENTITY_TESTS + SCAN_TESTS
 
 
 class TestCheck(unittest.TestCase):
