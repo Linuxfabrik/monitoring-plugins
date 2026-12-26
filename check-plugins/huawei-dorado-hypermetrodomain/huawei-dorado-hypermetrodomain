@@ -65,6 +65,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '--cache-expire',
         help=lib.args.help('--cache-expire') + ' Default: %(default)s',
         dest='CACHE_EXPIRE',
@@ -294,6 +302,7 @@ def main():
         # icon, which shifts everything to the right of it, so a second one mid-row
         # would break the table. What decided it stays readable in the column in
         # front of it.
+        hypermetrodomain['row_state'] = running_state
         hypermetrodomain['state'] = lib.base.state2str(running_state, empty_ok=False)
         hypermetrodomain['CPTYPE'] = lib.huawei_dorado.get_cp_type(
             hypermetrodomain.get('CPTYPE')
@@ -339,8 +348,11 @@ def main():
         keys = ['UUID', 'NAME', 'CPSNAME', 'CPTYPE', 'running', 'state']
         headers = ['UUID', 'Name', 'QuorumSrv', 'QuorumType', 'Running', 'State']
 
+        display_rows = table_data
+        if args.BRIEF:
+            display_rows = [row for row in table_data if row['row_state'] != STATE_OK]
         msg += lib.base.get_table(
-            table_data, keys, header=headers, missing='--', hide_empty=True
+            display_rows, keys, header=headers, missing='--', hide_empty=True
         )
 
     if args.VERBOSE:

@@ -5,6 +5,9 @@
                 "--always-ok": {
                     "set_if": "$wildfly_deployment_status_always_ok$"
                 },
+                "--brief": {
+                    "set_if": "$wildfly_deployment_status_brief$"
+                },
                 "--deployment": {
                     "value": "$wildfly_deployment_status_deployment$",
                     "repeat_key": true
@@ -88,12 +91,12 @@
                 },
                 {
                     "datafield_id": 9,
-                    "is_required": "y",
+                    "is_required": "n",
                     "var_filter": null
                 },
                 {
                     "datafield_id": 10,
-                    "is_required": "n",
+                    "is_required": "y",
                     "var_filter": null
                 },
                 {
@@ -108,6 +111,11 @@
                 },
                 {
                     "datafield_id": 13,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 14,
                     "is_required": "y",
                     "var_filter": null
                 }
@@ -165,6 +173,7 @@
             "vars": {
                 "criticality": "A",
                 "wildfly_deployment_status_always_ok": false,
+                "wildfly_deployment_status_brief": false,
                 "wildfly_deployment_status_deployment": [],
                 "wildfly_deployment_status_insecure": false,
                 "wildfly_deployment_status_mode": "standalone",
@@ -211,6 +220,15 @@
             "uuid": "cebadc5c-bbfb-4f9c-b0c2-90dc08e8a3c4"
         },
         "2": {
+            "varname": "wildfly_deployment_status_brief",
+            "caption": "Wildfly Deployment Status: Brief?",
+            "description": "Hide the rows that are within the thresholds and show only those in a WARN or CRIT state. Perfdata and alerting are unaffected: every item still emits performance data and still drives the overall check state, so this is safe to leave on.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "e82bde48-2b82-4110-bf6b-f8dceb6ab244"
+        },
+        "3": {
             "varname": "wildfly_deployment_status_deployment",
             "caption": "Wildfly Deployment Status: Deployment",
             "description": "Application deployment name to check. Can be specified multiple times. If not specified, all deployments are checked.",
@@ -221,7 +239,7 @@
             },
             "uuid": "45372d22-4bc7-4832-8732-54b05b41b99a"
         },
-        "3": {
+        "4": {
             "varname": "wildfly_deployment_status_insecure",
             "caption": "Wildfly Deployment Status: Insecure?",
             "description": "This option explicitly allows insecure SSL connections.",
@@ -230,7 +248,7 @@
             "settings": {},
             "uuid": "0236f511-a989-4878-ac7c-88eb39ae1dea"
         },
-        "4": {
+        "5": {
             "varname": "wildfly_deployment_status_instance",
             "caption": "Wildfly Deployment Status: Instance",
             "description": "WildFly instance (server-config) to check when running in domain mode.",
@@ -241,7 +259,7 @@
             },
             "uuid": "3aa140d0-76eb-43e9-ac6c-84d8430030e1"
         },
-        "5": {
+        "6": {
             "varname": "wildfly_deployment_status_mode",
             "caption": "Wildfly Deployment Status: Mode",
             "description": "WildFly server mode.",
@@ -254,7 +272,7 @@
             },
             "uuid": "bfc759fd-2053-420d-a5c1-1446cc9ac612"
         },
-        "6": {
+        "7": {
             "varname": "wildfly_deployment_status_no_perfdata",
             "caption": "Wildfly Deployment Status: No Perfdata?",
             "description": "Suppress the performance data section from the output. The status message and the exit code are unaffected, so alerting keeps working while trending data is dropped.",
@@ -263,7 +281,7 @@
             "settings": {},
             "uuid": "be53a355-5eb2-4cb3-926b-337680642fb1"
         },
-        "7": {
+        "8": {
             "varname": "wildfly_deployment_status_no_proxy",
             "caption": "Wildfly Deployment Status: No Proxy?",
             "description": "Do not use a proxy, not even one the environment names. Overrides `--proxy`.",
@@ -272,7 +290,7 @@
             "settings": {},
             "uuid": "6e0ceaa4-9331-40a5-9507-2f94260711b9"
         },
-        "8": {
+        "9": {
             "varname": "wildfly_deployment_status_node",
             "caption": "Wildfly Deployment Status: Node",
             "description": "WildFly node (host) when running in domain mode.",
@@ -283,7 +301,7 @@
             },
             "uuid": "0d652e36-cc75-4a1b-9123-0b77951a5939"
         },
-        "9": {
+        "10": {
             "varname": "wildfly_deployment_status_password",
             "caption": "Wildfly Deployment Status: Password",
             "description": "WildFly management API password.",
@@ -294,7 +312,7 @@
             },
             "uuid": "12ea6088-fa1a-49d5-8881-08a9df6f66f6"
         },
-        "10": {
+        "11": {
             "varname": "wildfly_deployment_status_proxy",
             "caption": "Wildfly Deployment Status: Proxy",
             "description": "Proxy to reach the target through. The scheme defaults to `http` when omitted. Overrides the proxy the environment names (`http_proxy`, `https_proxy`, `all_proxy`) together with the exceptions it lists in `no_proxy`, and is itself overridden by `--no-proxy`. Without either parameter the environment applies. Credentials belong into the environment variable rather than here, because a command-line argument is visible to every user on the host. Example: `--proxy=http://proxy.example.com:3128`.",
@@ -305,7 +323,7 @@
             },
             "uuid": "1f98df2a-6d4e-4cdc-955e-88e60802392b"
         },
-        "11": {
+        "12": {
             "varname": "wildfly_deployment_status_timeout",
             "caption": "Wildfly Deployment Status: Timeout",
             "description": "Network timeout in seconds.",
@@ -316,7 +334,7 @@
             },
             "uuid": "c0d6d702-7918-459c-8c52-6d594387fa7e"
         },
-        "12": {
+        "13": {
             "varname": "wildfly_deployment_status_url",
             "caption": "Wildfly Deployment Status: URL",
             "description": "WildFly management API URL.",
@@ -327,7 +345,7 @@
             },
             "uuid": "d121e620-ff66-407f-9aa4-6bce694a80a0"
         },
-        "13": {
+        "14": {
             "varname": "wildfly_deployment_status_username",
             "caption": "Wildfly Deployment Status: Username",
             "description": "WildFly management API username.",

@@ -66,6 +66,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '-H',
         '--hostname',
         help='Grassfish hostname.',
@@ -192,16 +200,17 @@ def main():
             lic_state = STATE_OK
 
         state = lib.base.get_worst(state, lic_state)
-        table_data.append(
-            {
-                'type': lic['Type'],
-                'usage': (
-                    f'{used}/{lic["TotalCount"]}'
-                    f' ({lic["AvailableCount"]} available'
-                    f'{lib.base.state2str(lic_state, prefix=" ")})'
-                ),
-            }
-        )
+        if not args.BRIEF or lic_state != STATE_OK:
+            table_data.append(
+                {
+                    'type': lic['Type'],
+                    'usage': (
+                        f'{used}/{lic["TotalCount"]}'
+                        f' ({lic["AvailableCount"]} available'
+                        f'{lib.base.state2str(lic_state, prefix=" ")})'
+                    ),
+                }
+            )
         perfdata += lib.base.get_perfdata(
             f'grassfish_lic_{lic["Type"].lower()}_used',
             used,

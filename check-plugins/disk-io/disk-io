@@ -140,6 +140,14 @@ def parse_args():
         default=None,
     )
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '--count',
         help='Number of check runs the period averages (R15, W15) and the await '
         'average cover; the thresholds apply to these averages. '
@@ -817,7 +825,8 @@ def main():
             row['await'] = f'{await_ms:.1f}ms' + lib.base.state2str(
                 await_state, prefix=' '
             )
-        table_values.append(row)
+        if not args.BRIEF or disk_state != STATE_OK:
+            table_values.append(row)
 
         # perfdata: emit per-second rates as gauges, never the raw cumulative
         # counters. "throughput" is read + write per second; its _15 average
@@ -956,7 +965,8 @@ def main():
         msg += lib.base.get_table(table_values, keys, header=headers)
 
     # Top X processes that generated the most I/O traffic
-    msg += top(args.TOP)
+    if not args.BRIEF or table_values:
+        msg += top(args.TOP)
 
     # over and out
     lib.base.oao(

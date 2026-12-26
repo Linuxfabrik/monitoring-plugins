@@ -56,7 +56,7 @@ Two files word their verdict differently, and the check reads both. `itlb_multih
 ## Help
 
 ```text
-usage: cpu-vulnerabilities [-h] [-V] [--always-ok] [--ignore IGNORE]
+usage: cpu-vulnerabilities [-h] [-V] [--always-ok] [--brief] [--ignore IGNORE]
                            [--match MATCH]
                            [--no-match-severity {ok,warn,crit,unknown}]
                            [--no-perfdata] [--severity {ok,warn,crit,unknown}]
@@ -78,6 +78,11 @@ options:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
+  --brief               Hide the rows that are within the thresholds and show
+                        only those in a WARN or CRIT state. Perfdata and
+                        alerting are unaffected: every item still emits
+                        performance data and still drives the overall check
+                        state, so this is safe to leave on.
   --ignore IGNORE       Any item matching this Python regex will be ignored.
                         Can be specified multiple times. Example:
                         `(?i)linuxfabrik` for a case-insensitive match.

@@ -9,6 +9,7 @@ For static pools, alerts when pool saturation (active processes / total processe
 
 **Important Notes:**
 
+* `--brief` hides healthy pools and their process tables. The summary and metrics still cover all pools.
 * The first check run (and the first run after an FPM restart) captures a baseline for slow-request and request-rate deltas. During that run the delta metrics are shown as `-`; the saturation metric is already alerted on immediately.
 * The plugin keeps per-URL state between runs in a small local SQLite database (`linuxfabrik-monitoring-plugins-php-fpm-status.db` in the system temp directory). Removing the file forces a fresh baseline.
 
@@ -113,7 +114,7 @@ The overall state is the worst of all pools. Perfdata labels are prefixed with t
 ## Help
 
 ```text
-usage: php-fpm-status [-h] [-V] [--always-ok] [-c CRIT]
+usage: php-fpm-status [-h] [-V] [--always-ok] [--brief] [-c CRIT]
                       [--critical-slowreq CRIT_SLOW_REQUESTS] [--insecure]
                       [--lengthy] [--no-perfdata] [--no-proxy]
                       [--password-file PASSWORD_FILE] [--proxy PROXY]
@@ -144,6 +145,11 @@ options:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
+  --brief               Hide the rows that are within the thresholds and show
+                        only those in a WARN or CRIT state. Perfdata and
+                        alerting are unaffected: every item still emits
+                        performance data and still drives the overall check
+                        state, so this is safe to leave on.
   -c, --critical CRIT   CRIT threshold for pool saturation (active processes /
                         total processes), in percent. Applies to static pools
                         only - on dynamic and ondemand pools, `total

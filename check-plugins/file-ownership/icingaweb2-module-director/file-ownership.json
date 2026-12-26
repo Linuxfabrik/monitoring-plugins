@@ -5,6 +5,9 @@
                 "--always-ok": {
                     "set_if": "$file_ownership_always_ok$"
                 },
+                "--brief": {
+                    "set_if": "$file_ownership_brief$"
+                },
                 "--filename": {
                     "value": "$file_ownership_filename$",
                     "repeat_key": true
@@ -28,6 +31,11 @@
                 },
                 {
                     "datafield_id": 3,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 4,
                     "is_required": "n",
                     "var_filter": null
                 }
@@ -85,6 +93,7 @@
             "vars": {
                 "criticality": "C",
                 "file_ownership_always_ok": false,
+                "file_ownership_brief": false,
                 "file_ownership_filename": [],
                 "file_ownership_no_default_files": false
             },
@@ -104,6 +113,15 @@
             "uuid": "00578005-23c2-4941-adeb-1129a1eb8a64"
         },
         "2": {
+            "varname": "file_ownership_brief",
+            "caption": "File Ownership: Brief?",
+            "description": "Hide the rows that are within the thresholds and show only those in a WARN or CRIT state. Perfdata and alerting are unaffected: every item still emits performance data and still drives the overall check state, so this is safe to leave on.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "976aba13-b13c-4a2e-835b-8cbf76c271e7"
+        },
+        "3": {
             "varname": "file_ownership_filename",
             "caption": "File Ownership: Filename",
             "description": "File to be checked. Format: `owner:group,path`. Can be specified multiple times. User-supplied entries are merged with the default file list. If the same path appears in both, the user-supplied entry wins. Example: `--filename root:root,/etc/passwd`.",
@@ -114,7 +132,7 @@
             },
             "uuid": "2a0ff480-14e2-4a3f-8ee7-2ac5af6a9c7a"
         },
-        "3": {
+        "4": {
             "varname": "file_ownership_no_default_files",
             "caption": "File Ownership: No Default Files?",
             "description": "Only check files specified via `--filename`, skip the built-in default file list.",

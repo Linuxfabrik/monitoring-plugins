@@ -26,8 +26,9 @@ Monitors the GitHub status page for service disruptions. Reports the overall sta
 ## Help
 
 ```text
-usage: githubstatus [-h] [-V] [--always-ok] [--insecure] [--no-perfdata]
-                    [--no-proxy] [--proxy PROXY] [--timeout TIMEOUT]
+usage: githubstatus [-h] [-V] [--always-ok] [--brief] [--insecure]
+                    [--no-perfdata] [--no-proxy] [--proxy PROXY]
+                    [--timeout TIMEOUT]
 
 Monitors the GitHub status page for service disruptions. Reports the overall
 status indicator, individual component states, and any unresolved incidents.
@@ -37,6 +38,11 @@ options:
   -h, --help         show this help message and exit
   -V, --version      show program's version number and exit
   --always-ok        Always returns OK.
+  --brief            Hide the rows that are within the thresholds and show
+                     only those in a WARN or CRIT state. Perfdata and alerting
+                     are unaffected: every item still emits performance data
+                     and still drives the overall check state, so this is safe
+                     to leave on.
   --insecure         This option explicitly allows insecure SSL connections.
   --no-perfdata      Suppress the performance data section from the output.
                      The status message and the exit code are unaffected, so

@@ -70,6 +70,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '-c',
         '--critical',
         help='Minimum number of pending security updates to trigger a CRITICAL. '
@@ -351,7 +359,7 @@ def main():
     critical_state = lib.base.get_state(due_critical_count, None, args.CRIT)
     state = lib.base.get_worst(updates_state, critical_state)
 
-    def row_state(row):
+    def row_status(row):
         # The sentence above the list only carries totals, and the number that
         # drives the state is the number of due updates, not the number
         # available. Naming per package the state it feeds traces the check's
@@ -364,11 +372,11 @@ def main():
         # has run out its grace period reads the same way.
         if not is_due(row):
             left = grace_of(row) - ages.get(package_name(row['package']), 0)
-            return f'due in {lib.human.seconds2human(left)}'
+            return STATE_OK, f'due in {lib.human.seconds2human(left)}'
         worst = updates_state
         if row['critical']:
             worst = lib.base.get_worst(worst, critical_state)
-        return f'overdue{lib.base.state2str(worst, prefix=" ")}'
+        return worst, f'overdue{lib.base.state2str(worst, prefix=" ")}'
 
     # build the message
     query_hint = f' (query: {args.QUERY})' if args.QUERY != DEFAULT_QUERY else ''
@@ -390,10 +398,10 @@ def main():
                 f' (updates: {args.GRACE_UPDATES}, security: {args.GRACE_SECURITY}).'
             )
         msg += lib.base.state2str(state, prefix=' ')
-        msg += '\n* '
-        msg += '\n* '.join(
-            [f'{row["package"]} {row_state(row)}'.rstrip() for row in result]
-        )
+        for row in result:
+            row_state, status = row_status(row)
+            if not args.BRIEF or row_state != STATE_OK:
+                msg += f'\n* {row["package"]} {status}'
     perfdata += lib.base.get_perfdata(
         'updates',
         len(result),

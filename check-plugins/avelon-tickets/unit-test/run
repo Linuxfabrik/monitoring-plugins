@@ -42,6 +42,21 @@ CREDENTIALS = (
 
 TESTS = [
     {
+        'id': 'warn-brief-retains-open-and-acknowledged-tickets',
+        'test': 'stdout/open-acknowledged-closed,,0',
+        'params': CREDENTIALS + ' --closed-ticket --brief --lengthy',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['OPEN [WARNING]', 'ACKNOWLEDGED [WARNING]', 'Modified'],
+        'assert-not-in': ['CLOSED'],
+    },
+    {
+        'id': 'ok-brief-summary-only',
+        'test': 'stdout/closed-only,,0',
+        'params': CREDENTIALS + ' --closed-ticket --brief',
+        'assert-retc': STATE_OK,
+        'assert-regex': r'^[^\n]+$',
+    },
+    {
         'id': 'ok-no-tickets',
         'test': 'stdout/empty,,0',
         'params': CREDENTIALS,

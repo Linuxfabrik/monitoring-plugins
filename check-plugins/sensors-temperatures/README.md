@@ -31,7 +31,8 @@ Reports hardware temperature sensor readings (CPU, disk, chipset, etc.) in Celsi
 ## Help
 
 ```text
-usage: sensors-temperatures [-h] [-V] [--always-ok] [--ignore IGNORE]
+usage: sensors-temperatures [-h] [-V] [--always-ok] [--brief]
+                            [--ignore IGNORE]
                             [--no-match-severity {ok,warn,crit,unknown}]
                             [--no-perfdata]
 
@@ -44,6 +45,11 @@ options:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
+  --brief               Hide the rows that are within the thresholds and show
+                        only those in a WARN or CRIT state. Perfdata and
+                        alerting are unaffected: every item still emits
+                        performance data and still drives the overall check
+                        state, so this is safe to leave on.
   --ignore IGNORE       Ignore sensors matching this Python regular expression
                         on the sensor name or label. Can be specified multiple
                         times. Example: `--ignore="iwlwifi_1"` or

@@ -35,7 +35,7 @@ Checks the health and running status of all expansion boards on a Huawei OceanSt
 ## Help
 
 ```text
-usage: huawei-dorado-expboard [-h] [-V] [--always-ok]
+usage: huawei-dorado-expboard [-h] [-V] [--always-ok] [--brief]
                               [--cache-expire CACHE_EXPIRE]
                               [--device-id DEVICE_ID] [--ignore IGNORE]
                               [--insecure] [--match MATCH] [--no-insecure]
@@ -54,6 +54,11 @@ options:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
+  --brief               Hide the rows that are within the thresholds and show
+                        only those in a WARN or CRIT state. Perfdata and
+                        alerting are unaffected: every item still emits
+                        performance data and still drives the overall check
+                        state, so this is safe to leave on.
   --cache-expire CACHE_EXPIRE
                         The amount of time after which the credential/data
                         cache expires, in minutes. Default: 15

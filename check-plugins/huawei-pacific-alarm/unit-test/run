@@ -19,6 +19,18 @@ from lib.globals import STATE_CRIT, STATE_OK, STATE_WARN
 
 TESTS = [
     {
+        'id': 'warn-brief-counts-informational-alarms-without-listing-them',
+        'test': 'stdout/major-and-informational,,0',
+        'params': '--password=linuxfabrik --url=https://example.com --username=admin --brief',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            'Disk Predicted To Fail',
+            '[WARNING]',
+            "'informational_alarms'=1",
+        ],
+        'assert-not-in': ['Maintenance Completed', '[OK]'],
+    },
+    {
         'id': 'ok-no-alarms',
         'test': 'stdout/alarms-none,,0',
         'params': '--password=linuxfabrik --url=https://localhost --username=admin',

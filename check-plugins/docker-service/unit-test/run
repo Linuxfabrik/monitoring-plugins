@@ -35,6 +35,13 @@ from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 # live 2-node swarm counterpart lives in the container-based test.
 TESTS = [
     {
+        'id': 'ok-brief-summary-only',
+        'test': 'stdout/svc-a-distributed,,0',
+        'params': '--service=web=2 --check-distribution --brief',
+        'assert-retc': STATE_OK,
+        'assert-regex': r'^[^\n]+$',
+    },
+    {
         # a check that may not talk to the engine says nothing about the swarm:
         # it is deployed wrong, not broken, so it must not raise a false alarm
         'id': 'unknown-no-permission',

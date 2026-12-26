@@ -71,6 +71,14 @@ def parse_args():
         default=False,
     )
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '--cache-expire',
         help=lib.args.help('--cache-expire')
         + ' `0` disables the cache. '
@@ -321,38 +329,44 @@ def main():
             if slot_data.get('usage_last_check') is None:
                 slot_data['usage_last_check'] = 0
 
-            table_data.append(
-                {
-                    'activate_notifications': slot_data.get('activate_notifications'),
-                    'connection_type': slot_data.get('connection_type'),
-                    'created_at': slot_data.get('created_at'),
-                    'customer_name': slot_data.get('customer_name'),
-                    'id': slot_data.get('id'),
-                    'lang': slot_data.get('lang'),
-                    'locked': (
-                        f'{slot_data.get("locked", False)}'
-                        f'{lib.base.state2str(locked_state, prefix=" ")}'
-                    ),
-                    'product_customer_name': slot.get('product_customer_name'),
-                    'product_tags': ', '.join(
-                        [i['name'] for i in slot.get('product_tags')]
-                    ),
-                    'subtype': slot_data.get('subtype'),
-                    'type': slot_data.get('type'),
-                    'unit_admin': slot_data.get('unit_admin'),
-                    'usage_last_check': (
-                        f'{lib.human.seconds2human(lib.time.now(as_type="epoch") - slot_data["usage_last_check"])}'
-                        f' ago'
-                    ),
-                    'used': (
-                        f'{lib.human.bytes2human(slot_data.get("storage_used"))}'
-                        f' / '
-                        f'{lib.human.bytes2human(slot_data.get("size"))}'
-                    ),
-                    'used_percent': f'{used}%{lib.base.state2str(used_state, prefix=" ")}',
-                    'username': slot_data.get('username'),
-                }
-            )
+            if (
+                not args.BRIEF
+                or lib.base.get_worst(locked_state, used_state) != STATE_OK
+            ):
+                table_data.append(
+                    {
+                        'activate_notifications': slot_data.get(
+                            'activate_notifications'
+                        ),
+                        'connection_type': slot_data.get('connection_type'),
+                        'created_at': slot_data.get('created_at'),
+                        'customer_name': slot_data.get('customer_name'),
+                        'id': slot_data.get('id'),
+                        'lang': slot_data.get('lang'),
+                        'locked': (
+                            f'{slot_data.get("locked", False)}'
+                            f'{lib.base.state2str(locked_state, prefix=" ")}'
+                        ),
+                        'product_customer_name': slot.get('product_customer_name'),
+                        'product_tags': ', '.join(
+                            [i['name'] for i in slot.get('product_tags')]
+                        ),
+                        'subtype': slot_data.get('subtype'),
+                        'type': slot_data.get('type'),
+                        'unit_admin': slot_data.get('unit_admin'),
+                        'usage_last_check': (
+                            f'{lib.human.seconds2human(lib.time.now(as_type="epoch") - slot_data["usage_last_check"])}'
+                            f' ago'
+                        ),
+                        'used': (
+                            f'{lib.human.bytes2human(slot_data.get("storage_used"))}'
+                            f' / '
+                            f'{lib.human.bytes2human(slot_data.get("size"))}'
+                        ),
+                        'used_percent': f'{used}%{lib.base.state2str(used_state, prefix=" ")}',
+                        'username': slot_data.get('username'),
+                    }
+                )
 
     # build the message
     if table_data:

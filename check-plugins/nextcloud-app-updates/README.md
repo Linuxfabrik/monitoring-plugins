@@ -36,7 +36,7 @@ Checks a Nextcloud installation for available app updates from the configured ap
 ## Help
 
 ```text
-usage: nextcloud-app-updates [-h] [-V] [--always-ok] [-c CRIT]
+usage: nextcloud-app-updates [-h] [-V] [--always-ok] [--brief] [-c CRIT]
                              [--ignore IGNORE] [--match MATCH]
                              [--no-match-severity {ok,warn,crit,unknown}]
                              [--no-perfdata] [--path PATH] [--timeout TIMEOUT]
@@ -53,6 +53,11 @@ options:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
+  --brief               Hide the rows that are within the thresholds and show
+                        only those in a WARN or CRIT state. Perfdata and
+                        alerting are unaffected: every item still emits
+                        performance data and still drives the overall check
+                        state, so this is safe to leave on.
   -c, --critical CRIT   CRIT threshold for how long an app update may stay
                         available, in hours. Supports Nagios ranges. Default:
                         no critical threshold

@@ -81,6 +81,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '-c',
         '--critical',
         help='Minimum number of pending security updates to trigger a CRITICAL. '
@@ -801,11 +809,13 @@ def main():
     for row in table_data:
         if not is_due(row):
             left = grace_of(row) - ages.get(row['package'], 0)
+            row['row_state'] = STATE_OK
             row['state'] = f'due in {lib.human.seconds2human(left)}'
             continue
         row_state = updates_state
         if 'S' in row['type']:
             row_state = lib.base.get_worst(row_state, critical_state)
+        row['row_state'] = row_state
         row['state'] = f'overdue{lib.base.state2str(row_state, prefix=" ")}'
 
     # build the message
@@ -828,8 +838,11 @@ def main():
             )
         msg += lib.base.state2str(state, prefix=' ')
         msg += '\n\n'
+        display_rows = table_data
+        if args.BRIEF:
+            display_rows = [row for row in table_data if row['row_state'] != STATE_OK]
         msg += lib.base.get_table(
-            table_data,
+            display_rows,
             ['package', 'version_installed', 'version_upgrade', 'type', 'state'],
             header=['Package', 'Installed', 'Upgrade to', 'Type', 'State'],
         )

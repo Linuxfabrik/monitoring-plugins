@@ -48,7 +48,7 @@ A ticket moves through these statuses. The check lists every unclosed ticket and
 ## Help
 
 ```text
-usage: avelon-tickets [-h] [-V] [--always-ok] --client-id CLIENT_ID
+usage: avelon-tickets [-h] [-V] [--always-ok] [--brief] --client-id CLIENT_ID
                       --client-secret CLIENT_SECRET [--closed-ticket]
                       [-c {ACKNOWLEDGED,ACKNOWLEDGED_AND_GONE,EVENT,GONE,OPEN,REOPENED,SUPPRESSED,none}]
                       [--extend-type {ALARM,BUILDING,SYSTEM_MONITOR}]
@@ -70,6 +70,11 @@ options:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
+  --brief               Hide the rows that are within the thresholds and show
+                        only those in a WARN or CRIT state. Perfdata and
+                        alerting are unaffected: every item still emits
+                        performance data and still drives the overall check
+                        state, so this is safe to leave on.
   --client-id CLIENT_ID
                         Client ID of the Avelon Public API. Shown in Avelon
                         under Settings > General > Public API.

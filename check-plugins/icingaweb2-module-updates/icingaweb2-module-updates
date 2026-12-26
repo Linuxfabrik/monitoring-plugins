@@ -151,6 +151,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '--cache-expire',
         help=lib.args.help('--cache-expire') + ' Default: %(default)s',
         dest='CACHE_EXPIRE',
@@ -454,6 +462,7 @@ def report(table_data, row, module_state, latest='-', source='-', origin='-'):
     row['latest'] = latest
     row['source'] = source
     row['origin'] = origin
+    row['row_state'] = module_state
     row['status'] = lib.base.state2str(module_state, empty_ok=False)
     table_data.append(row)
 
@@ -803,7 +812,10 @@ def main():
         headers += ['Origin', 'Directory']
     keys.append('status')
     headers.append('Status')
-    msg += '\n\n' + lib.base.get_table(table_data, keys, header=headers)
+    display_rows = table_data
+    if args.BRIEF:
+        display_rows = [row for row in table_data if row['row_state'] != STATE_OK]
+    msg += '\n\n' + lib.base.get_table(display_rows, keys, header=headers)
 
     # Why GitHub could not answer belongs under the table, once. It is usually the same
     # reason for every module, and repeating a sentence like the rate limit hint in each

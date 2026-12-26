@@ -39,8 +39,8 @@ Checks the certificates that certmonger tracks and renews on this host, for exam
 ## Help
 
 ```text
-usage: certmonger-status [-h] [-V] [--always-ok] [-c CRIT] [--ignore IGNORE]
-                         [--lengthy] [--match MATCH]
+usage: certmonger-status [-h] [-V] [--always-ok] [--brief] [-c CRIT]
+                         [--ignore IGNORE] [--lengthy] [--match MATCH]
                          [--no-match-severity {ok,warn,crit,unknown}]
                          [--no-perfdata] [--timeout TIMEOUT] [-w WARN]
 
@@ -56,6 +56,11 @@ options:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
+  --brief               Hide the rows that are within the thresholds and show
+                        only those in a WARN or CRIT state. Perfdata and
+                        alerting are unaffected: every item still emits
+                        performance data and still drives the overall check
+                        state, so this is safe to leave on.
   -c, --critical CRIT   CRIT threshold for the number of days a certificate
                         has left. Supports Nagios ranges. Default: 7:
   --ignore IGNORE       Any item matching this Python regex will be ignored.

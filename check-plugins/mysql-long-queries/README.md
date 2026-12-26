@@ -35,7 +35,7 @@ Checks for in-flight MySQL/MariaDB queries that have been running longer than `-
 ## Help
 
 ```text
-usage: mysql-long-queries [-h] [-V] [--always-ok] [-c CRIT]
+usage: mysql-long-queries [-h] [-V] [--always-ok] [--brief] [-c CRIT]
                           [--defaults-file DEFAULTS_FILE]
                           [--defaults-group DEFAULTS_GROUP] [--ignore IGNORE]
                           [--lengthy] [--no-perfdata] [--timeout TIMEOUT]
@@ -58,6 +58,11 @@ options:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
+  --brief               Hide the rows that are within the thresholds and show
+                        only those in a WARN or CRIT state. Perfdata and
+                        alerting are unaffected: every item still emits
+                        performance data and still drives the overall check
+                        state, so this is safe to leave on.
   -c, --critical CRIT   Query runtime in seconds that triggers CRIT. Supports
                         Nagios ranges. Example: `--critical=60`. Default: 300
   --defaults-file DEFAULTS_FILE

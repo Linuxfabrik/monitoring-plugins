@@ -49,7 +49,7 @@ Checks for available RPM package updates on RHEL, CentOS, Fedora, and compatible
 ## Help
 
 ```text
-usage: rpm-updates [-h] [-V] [--always-ok] [-c CRIT]
+usage: rpm-updates [-h] [-V] [--always-ok] [--brief] [-c CRIT]
                    [--grace-security GRACE_SECURITY]
                    [--grace-updates GRACE_UPDATES] [--no-perfdata]
                    [--only-critical] [--query QUERY] [--timeout TIMEOUT]
@@ -69,6 +69,11 @@ options:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
+  --brief               Hide the rows that are within the thresholds and show
+                        only those in a WARN or CRIT state. Perfdata and
+                        alerting are unaffected: every item still emits
+                        performance data and still drives the overall check
+                        state, so this is safe to leave on.
   -c, --critical CRIT   Minimum number of pending security updates to trigger
                         a CRITICAL. Counts the updates carrying a security
                         advisory or coming from the Rocky Linux `security`

@@ -7,6 +7,7 @@ Monitors HAProxy performance and health via the stats endpoint. Reports frontend
 
 **Important Notes:**
 
+* `--brief` keeps a row if its status, queue, session usage or rate raises an alert. Combine it with `--lengthy` to see the queue and rate limits on those rows.
 * HAProxy with `stats enable` directive or Unix socket configured
 * To use Unix socket access (the default), HAProxy must be configured with a `stats socket` directive in its `global` section:
 
@@ -55,8 +56,9 @@ Monitors HAProxy performance and health via the stats endpoint. Reports frontend
 ## Help
 
 ```text
-usage: haproxy-status [-h] [-V] [--always-ok] [-c CRIT] [--ignore IGNORE]
-                      [--insecure] [--lengthy] [--no-perfdata] [--no-proxy]
+usage: haproxy-status [-h] [-V] [--always-ok] [--brief] [-c CRIT]
+                      [--ignore IGNORE] [--insecure] [--lengthy]
+                      [--no-perfdata] [--no-proxy]
                       [--password-file PASSWORD_FILE] [--proxy PROXY]
                       [--timeout TIMEOUT] [-u URL] [-w WARN]
 
@@ -77,6 +79,11 @@ options:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
+  --brief               Hide the rows that are within the thresholds and show
+                        only those in a WARN or CRIT state. Perfdata and
+                        alerting are unaffected: every item still emits
+                        performance data and still drives the overall check
+                        state, so this is safe to leave on.
   -c, --critical CRIT   CRIT threshold in percent. Default: >= 95
   --ignore IGNORE       Ignore proxies, frontends, backends or servers
                         matching this Python regular expression on the

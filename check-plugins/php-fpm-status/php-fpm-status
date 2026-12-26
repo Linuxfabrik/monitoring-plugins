@@ -86,6 +86,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '-c',
         '--critical',
         help='CRIT threshold for pool saturation '
@@ -774,6 +782,8 @@ PROCESS_TABLE_HEADERS_LENGTHY = [
 
 def format_single_pool(result, args):
     """Return the message body for the single-pool case."""
+    if args.BRIEF and result['state'] == STATE_OK:
+        return result['header']
     msg = result['header'] + '\n\n'
 
     if result['pool_row']:
@@ -835,6 +845,10 @@ def format_multi_pool(results, args):
     if non_ok_parts:
         summary += ', ' + ', '.join(non_ok_parts)
 
+    if args.BRIEF:
+        results = [r for r in results if r['state'] != STATE_OK]
+        if not results:
+            return summary
     msg = summary + '\n\n'
 
     # pool-level overview table: one row per pool (ok or unreachable alike)

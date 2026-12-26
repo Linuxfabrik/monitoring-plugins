@@ -5,6 +5,9 @@
                 "--always-ok": {
                     "set_if": "$fail2ban_always_ok$"
                 },
+                "--brief": {
+                    "set_if": "$fail2ban_brief$"
+                },
                 "--critical": {
                     "value": "$fail2ban_critical$"
                 },
@@ -79,6 +82,11 @@
                     "datafield_id": 9,
                     "is_required": "n",
                     "var_filter": null
+                },
+                {
+                    "datafield_id": 10,
+                    "is_required": "n",
+                    "var_filter": null
                 }
             ],
             "imports": [],
@@ -134,6 +142,7 @@
             "vars": {
                 "criticality": "C",
                 "fail2ban_always_ok": false,
+                "fail2ban_brief": false,
                 "fail2ban_critical": "10000",
                 "fail2ban_ignore": [],
                 "fail2ban_no_match_severity": "ok",
@@ -191,6 +200,15 @@
             "uuid": "fc4647f1-c1e0-46c4-9667-86452089dd69"
         },
         "2": {
+            "varname": "fail2ban_brief",
+            "caption": "Fail2ban: Brief?",
+            "description": "Hide the rows that are within the thresholds and show only those in a WARN or CRIT state. Perfdata and alerting are unaffected: every item still emits performance data and still drives the overall check state, so this is safe to leave on.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "95fa965d-3506-4af2-9a4a-f305009ea732"
+        },
+        "3": {
             "varname": "fail2ban_critical",
             "caption": "Fail2ban: Critical",
             "description": "CRIT threshold for the number of banned IPs per jail. Supports Nagios ranges.",
@@ -201,7 +219,7 @@
             },
             "uuid": "e6fb221a-0a24-4c72-b50b-5da6429f4cc5"
         },
-        "3": {
+        "4": {
             "varname": "fail2ban_ignore",
             "caption": "Fail2ban: Ignore",
             "description": "Exclude jails whose name matches this Python regular expression. Case-sensitive by default; use `(?i)` for case-insensitive matching. Can be specified multiple times. Example: `--ignore=\"^recidive$\"`.",
@@ -212,7 +230,7 @@
             },
             "uuid": "ce1c6979-3a3a-4ca2-b7a8-7ca155865146"
         },
-        "4": {
+        "5": {
             "varname": "fail2ban_no_match_severity",
             "caption": "Fail2ban: No Match Severity",
             "description": "State to report when no item matches the filters and nothing is checked.",
@@ -225,7 +243,7 @@
             },
             "uuid": "f21adf9e-0567-4daf-8764-a30e4b7c5b58"
         },
-        "5": {
+        "6": {
             "varname": "fail2ban_no_perfdata",
             "caption": "Fail2ban: No Perfdata?",
             "description": "Suppress the performance data section from the output. The status message and the exit code are unaffected, so alerting keeps working while trending data is dropped.",
@@ -234,7 +252,7 @@
             "settings": {},
             "uuid": "b31a5d34-32cf-4619-8ea4-4f912694015b"
         },
-        "6": {
+        "7": {
             "varname": "fail2ban_socket",
             "caption": "Fail2ban: Socket",
             "description": "Path to the fail2ban server Unix socket. Passed to `fail2ban-client --socket`. Must resolve within /run or /var/run, and nobody but root may be able to replace it.",
@@ -245,7 +263,7 @@
             },
             "uuid": "20ee9d17-3fbb-4401-b040-5947c0d7e20a"
         },
-        "7": {
+        "8": {
             "varname": "fail2ban_timeout",
             "caption": "Fail2ban: Timeout",
             "description": "Network timeout in seconds.",
@@ -256,7 +274,7 @@
             },
             "uuid": "e55cd7c9-d1dd-42ce-ac25-5c7019495d45"
         },
-        "8": {
+        "9": {
             "varname": "fail2ban_trusted_ip",
             "caption": "Fail2ban: Trusted Ip",
             "description": "IP address or network that fail2ban must never ban, such as a reverse proxy in front of this host. Alerts with CRIT if a jail bans it. IPv4 or IPv6, a single address or a network in CIDR notation. Can be specified multiple times. Example: `--trusted-ip=192.0.2.10 --trusted-ip=2001:db8::/64`",
@@ -267,7 +285,7 @@
             },
             "uuid": "e4985532-19d8-4ee1-a381-798756601de5"
         },
-        "9": {
+        "10": {
             "varname": "fail2ban_warning",
             "caption": "Fail2ban: Warning",
             "description": "WARN threshold for the number of banned IPs per jail. Supports Nagios ranges.",

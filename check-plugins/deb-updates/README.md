@@ -51,7 +51,7 @@ bind9-dnsutils/stable,stable-security 1:9.18.33-1~deb12u2 amd64 [upgradable from
 ## Help
 
 ```text
-usage: deb-updates [-h] [-V] [--always-ok] [-c CRIT]
+usage: deb-updates [-h] [-V] [--always-ok] [--brief] [-c CRIT]
                    [--critical-pattern CRITICAL_PATTERN]
                    [--grace-security GRACE_SECURITY]
                    [--grace-updates GRACE_UPDATES] [--no-perfdata]
@@ -69,6 +69,11 @@ options:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
+  --brief               Hide the rows that are within the thresholds and show
+                        only those in a WARN or CRIT state. Perfdata and
+                        alerting are unaffected: every item still emits
+                        performance data and still drives the overall check
+                        state, so this is safe to leave on.
   -c, --critical CRIT   Minimum number of pending security updates to trigger
                         a CRITICAL. Counts the updates matching `--critical-
                         pattern`, within the scope of `--query`. Unset by

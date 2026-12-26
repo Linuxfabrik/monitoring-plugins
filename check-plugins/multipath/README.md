@@ -57,7 +57,7 @@ Every path carries two states at once, and the check takes both. The *checker* s
 ## Help
 
 ```text
-usage: multipath [-h] [-V] [--always-ok] [-c CRIT]
+usage: multipath [-h] [-V] [--always-ok] [--brief] [-c CRIT]
                  [--expected-paths EXPECTED_PATHS] [--ignore IGNORE]
                  [--lengthy] [--map MAP]
                  [--marginal-severity {ok,warn,crit,unknown}]
@@ -81,6 +81,11 @@ options:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
+  --brief               Hide the rows that are within the thresholds and show
+                        only those in a WARN or CRIT state. Perfdata and
+                        alerting are unaffected: every item still emits
+                        performance data and still drives the overall check
+                        state, so this is safe to leave on.
   -c, --critical CRIT   CRIT threshold for the percentage of the expected
                         paths that are usable, compared as a Nagios range.
                         Supports Nagios ranges. Example: `--critical=1:`

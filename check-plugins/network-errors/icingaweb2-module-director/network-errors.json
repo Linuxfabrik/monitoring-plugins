@@ -5,6 +5,9 @@
                 "--always-ok": {
                     "set_if": "$network_errors_always_ok$"
                 },
+                "--brief": {
+                    "set_if": "$network_errors_brief$"
+                },
                 "--critical": {
                     "value": "$network_errors_critical$"
                 },
@@ -63,6 +66,11 @@
                     "datafield_id": 7,
                     "is_required": "n",
                     "var_filter": null
+                },
+                {
+                    "datafield_id": 8,
+                    "is_required": "n",
+                    "var_filter": null
                 }
             ],
             "imports": [],
@@ -79,6 +87,9 @@
             "arguments": {
                 "--always-ok": {
                     "set_if": "$network_errors_windows_always_ok$"
+                },
+                "--brief": {
+                    "set_if": "$network_errors_windows_brief$"
                 },
                 "--critical": {
                     "value": "$network_errors_windows_critical$"
@@ -104,11 +115,6 @@
             "command": "C:\\Program Files\\icinga2\\sbin\\linuxfabrik\\network-errors.exe",
             "disabled": false,
             "fields": [
-                {
-                    "datafield_id": 8,
-                    "is_required": "n",
-                    "var_filter": null
-                },
                 {
                     "datafield_id": 9,
                     "is_required": "n",
@@ -136,6 +142,16 @@
                 },
                 {
                     "datafield_id": 14,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 15,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 16,
                     "is_required": "n",
                     "var_filter": null
                 }
@@ -193,6 +209,7 @@
             "vars": {
                 "criticality": "C",
                 "network_errors_always_ok": false,
+                "network_errors_brief": false,
                 "network_errors_ignore": [],
                 "network_errors_match": [],
                 "network_errors_no_match_severity": "ok",
@@ -244,6 +261,7 @@
             "vars": {
                 "criticality": "C",
                 "network_errors_windows_always_ok": false,
+                "network_errors_windows_brief": false,
                 "network_errors_windows_ignore": [],
                 "network_errors_windows_match": [],
                 "network_errors_windows_no_match_severity": "ok",
@@ -330,6 +348,15 @@
             "uuid": "ae4a22f2-b83f-4b43-ab5d-4ce9f103fc08"
         },
         "2": {
+            "varname": "network_errors_brief",
+            "caption": "Network Errors: Brief?",
+            "description": "Hide the rows that are within the thresholds and show only those in a WARN or CRIT state. Perfdata and alerting are unaffected: every item still emits performance data and still drives the overall check state, so this is safe to leave on.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "b87b6a1c-8081-4dc7-a8f0-0a46860032ae"
+        },
+        "3": {
             "varname": "network_errors_critical",
             "caption": "Network Errors: Critical",
             "description": "CRIT threshold for the combined per-second error rate of an interface. Supports Nagios ranges. Default: no critical threshold",
@@ -340,7 +367,7 @@
             },
             "uuid": "889046ab-9939-4bce-bc11-ca2d94d0f6d8"
         },
-        "3": {
+        "4": {
             "varname": "network_errors_ignore",
             "caption": "Network Errors: Ignore",
             "description": "Ignore items whose name matches this Python regular expression. Case-sensitive by default; use `(?i)` for case-insensitive matching. Can be specified multiple times.",
@@ -351,7 +378,7 @@
             },
             "uuid": "db829401-a727-4378-9e5b-1397dca99512"
         },
-        "4": {
+        "5": {
             "varname": "network_errors_match",
             "caption": "Network Errors: Match",
             "description": "Only check items whose name matches this Python regular expression. Case-sensitive by default; use `(?i)` for case-insensitive matching. Can be specified multiple times. If both `--match` and `--ignore` are given, an item must match `--match` AND not match `--ignore` to be reported (include first, exclude second).",
@@ -362,7 +389,7 @@
             },
             "uuid": "415c634c-6930-410f-b690-b20324bb3b8b"
         },
-        "5": {
+        "6": {
             "varname": "network_errors_no_match_severity",
             "caption": "Network Errors: No Match Severity",
             "description": "State to report when no item matches the filters and nothing is checked.",
@@ -375,7 +402,7 @@
             },
             "uuid": "13509c77-576b-4750-a0b6-7fd5ddeccf13"
         },
-        "6": {
+        "7": {
             "varname": "network_errors_no_perfdata",
             "caption": "Network Errors: No Perfdata?",
             "description": "Suppress the performance data section from the output. The status message and the exit code are unaffected, so alerting keeps working while trending data is dropped.",
@@ -384,7 +411,7 @@
             "settings": {},
             "uuid": "33c3c7c2-34c4-4d14-8b09-d6ed709ef743"
         },
-        "7": {
+        "8": {
             "varname": "network_errors_warning",
             "caption": "Network Errors: Warning",
             "description": "WARN threshold for the combined per-second error rate of an interface. Supports Nagios ranges.",
@@ -395,7 +422,7 @@
             },
             "uuid": "037777e2-3c27-4bd5-9443-8dffbae1460c"
         },
-        "8": {
+        "9": {
             "varname": "network_errors_windows_always_ok",
             "caption": "Network Errors: Always OK?",
             "description": "Always returns OK.",
@@ -404,7 +431,16 @@
             "settings": {},
             "uuid": "3e8620c4-d8f7-4593-b228-5eda9c7d8642"
         },
-        "9": {
+        "10": {
+            "varname": "network_errors_windows_brief",
+            "caption": "Network Errors: Brief?",
+            "description": "Hide the rows that are within the thresholds and show only those in a WARN or CRIT state. Perfdata and alerting are unaffected: every item still emits performance data and still drives the overall check state, so this is safe to leave on.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "86704056-db6e-423f-99a7-166413c7ea1d"
+        },
+        "11": {
             "varname": "network_errors_windows_critical",
             "caption": "Network Errors: Critical",
             "description": "CRIT threshold for the combined per-second error rate of an interface. Supports Nagios ranges. Default: no critical threshold",
@@ -415,7 +451,7 @@
             },
             "uuid": "aebb071b-8c94-4159-8e5e-8c76eab5f553"
         },
-        "10": {
+        "12": {
             "varname": "network_errors_windows_ignore",
             "caption": "Network Errors: Ignore",
             "description": "Ignore items whose name matches this Python regular expression. Case-sensitive by default; use `(?i)` for case-insensitive matching. Can be specified multiple times.",
@@ -426,7 +462,7 @@
             },
             "uuid": "57b186f2-88ec-4900-b301-a8accf83a0e3"
         },
-        "11": {
+        "13": {
             "varname": "network_errors_windows_match",
             "caption": "Network Errors: Match",
             "description": "Only check items whose name matches this Python regular expression. Case-sensitive by default; use `(?i)` for case-insensitive matching. Can be specified multiple times. If both `--match` and `--ignore` are given, an item must match `--match` AND not match `--ignore` to be reported (include first, exclude second).",
@@ -437,7 +473,7 @@
             },
             "uuid": "a9aa437d-c00b-480f-a4f5-2e88ec05fc61"
         },
-        "12": {
+        "14": {
             "varname": "network_errors_windows_no_match_severity",
             "caption": "Network Errors: No Match Severity",
             "description": "State to report when no item matches the filters and nothing is checked.",
@@ -450,7 +486,7 @@
             },
             "uuid": "3a228c22-1440-4b88-b162-993a7a548a48"
         },
-        "13": {
+        "15": {
             "varname": "network_errors_windows_no_perfdata",
             "caption": "Network Errors: No Perfdata?",
             "description": "Suppress the performance data section from the output. The status message and the exit code are unaffected, so alerting keeps working while trending data is dropped.",
@@ -459,7 +495,7 @@
             "settings": {},
             "uuid": "57c7ae9a-7adc-4145-87a4-9ae936e429d5"
         },
-        "14": {
+        "16": {
             "varname": "network_errors_windows_warning",
             "caption": "Network Errors: Warning",
             "description": "WARN threshold for the combined per-second error rate of an interface. Supports Nagios ranges.",

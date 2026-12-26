@@ -49,6 +49,23 @@ def row(name, days, state, warn=None, crit=None):
 
 
 TESTS = [
+    {
+        'id': 'warn-brief-keeps-lengthy-alert-and-healthy-metric',
+        'test': NO_FIXTURE,
+        'params': f'--input="Contract, {in_days(500)}, 50, 30" '
+        f'--input="License, {in_days(40)}, 50, 30" --brief --lengthy',
+        'assert-retc': STATE_WARN,
+        'assert-regex': row('License', 40, 'WARNING', '50', '30'),
+        'assert-in': ["'contract_days_left'=500"],
+        'assert-not-in': ['Contract'],
+    },
+    {
+        'id': 'ok-brief-summary-only',
+        'test': NO_FIXTURE,
+        'params': f'--input="Contract, {in_days(500)}, 50, 30" --brief',
+        'assert-retc': STATE_OK,
+        'assert-regex': r'^[^\n]+$',
+    },
     # The state matrix, driven by the distance to today against the same 50/30
     # thresholds.
     {

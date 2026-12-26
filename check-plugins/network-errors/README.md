@@ -44,8 +44,8 @@ The receive and transmit error types are not symmetric, because the underlying h
 ## Help
 
 ```text
-usage: network-errors [-h] [-V] [--always-ok] [-c CRIT] [--ignore IGNORE]
-                      [--match MATCH]
+usage: network-errors [-h] [-V] [--always-ok] [--brief] [-c CRIT]
+                      [--ignore IGNORE] [--match MATCH]
                       [--no-match-severity {ok,warn,crit,unknown}]
                       [--no-perfdata] [-w WARN]
 
@@ -62,6 +62,11 @@ options:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
+  --brief               Hide the rows that are within the thresholds and show
+                        only those in a WARN or CRIT state. Perfdata and
+                        alerting are unaffected: every item still emits
+                        performance data and still drives the overall check
+                        state, so this is safe to leave on.
   -c, --critical CRIT   CRIT threshold for the combined per-second error rate
                         of an interface. Supports Nagios ranges. Default: no
                         critical threshold

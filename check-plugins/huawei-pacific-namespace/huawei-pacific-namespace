@@ -90,6 +90,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '--cache-expire',
         help=lib.args.help('--cache-expire') + ' Default: %(default)s',
         dest='CACHE_EXPIRE',
@@ -545,8 +553,9 @@ def main():
     else:
         keys = ['name', 'used', 'files', 'access', 'status', 'state']
         headers = ['Name', 'Used', 'Files', 'Access', 'Status', 'State']
+    display_rows = unhealthy if args.BRIEF else table_data
     msg += '\n\n' + lib.base.get_table(
-        table_data, keys, header=headers, missing='--', hide_empty=True
+        display_rows, keys, header=headers, missing='--', hide_empty=True
     )
 
     if args.VERBOSE:

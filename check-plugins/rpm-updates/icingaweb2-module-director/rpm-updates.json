@@ -5,6 +5,9 @@
                 "--always-ok": {
                     "set_if": "$rpm_updates_always_ok$"
                 },
+                "--brief": {
+                    "set_if": "$rpm_updates_brief$"
+                },
                 "--critical": {
                     "value": "$rpm_updates_critical$"
                 },
@@ -75,6 +78,11 @@
                 },
                 {
                     "datafield_id": 9,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 10,
                     "is_required": "n",
                     "var_filter": null
                 }
@@ -149,6 +157,7 @@
             "vars": {
                 "criticality": "B",
                 "rpm_updates_always_ok": false,
+                "rpm_updates_brief": false,
                 "rpm_updates_grace_security": "30h",
                 "rpm_updates_grace_updates": "8D",
                 "rpm_updates_no_perfdata": false,
@@ -216,6 +225,15 @@
             "uuid": "58daef4a-6c3d-41d1-96e4-87f62af56d57"
         },
         "2": {
+            "varname": "rpm_updates_brief",
+            "caption": "RPM Updates: Brief?",
+            "description": "Hide the rows that are within the thresholds and show only those in a WARN or CRIT state. Perfdata and alerting are unaffected: every item still emits performance data and still drives the overall check state, so this is safe to leave on.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "8e2e89db-fbd7-44b0-b62e-027371fdbe27"
+        },
+        "3": {
             "varname": "rpm_updates_critical",
             "caption": "RPM Updates: Critical",
             "description": "Minimum number of pending security updates to trigger a CRITICAL. Counts the updates carrying a security advisory or coming from the Rocky Linux `security` repository (if enabled), within the scope of `--query`. Unset by default, so security updates raise a WARNING like any other update until a threshold is given. Example: `--critical=1`",
@@ -226,7 +244,7 @@
             },
             "uuid": "3af1f847-68f3-41c8-aab6-8d599fdfb1ef"
         },
-        "3": {
+        "4": {
             "varname": "rpm_updates_grace_security",
             "caption": "RPM Updates: Grace Security",
             "description": "How long a pending security update is tolerated before it counts towards the thresholds. Starts when the update is first seen, and starts over if the package drops off the list and comes back. A duration such as `12h`, `8D` or `2W`; `0D` disables the grace period.",
@@ -237,7 +255,7 @@
             },
             "uuid": "bc482990-82e6-442f-af8e-d4dbd333940b"
         },
-        "4": {
+        "5": {
             "varname": "rpm_updates_grace_updates",
             "caption": "RPM Updates: Grace Updates",
             "description": "How long a pending update is tolerated before it counts towards the thresholds. Set this to cover the interval between two patch windows, so a host stays quiet about updates it has had no chance to install yet. Starts when the update is first seen, and starts over if the package drops off the list and comes back. A duration such as `12h`, `8D` or `2W`; `0D` disables the grace period.",
@@ -248,7 +266,7 @@
             },
             "uuid": "5c595621-2be0-4fba-9300-07a1d4fef5cc"
         },
-        "5": {
+        "6": {
             "varname": "rpm_updates_no_perfdata",
             "caption": "RPM Updates: No Perfdata?",
             "description": "Suppress the performance data section from the output. The status message and the exit code are unaffected, so alerting keeps working while trending data is dropped.",
@@ -257,7 +275,7 @@
             "settings": {},
             "uuid": "6b251aa8-b6a7-4b7c-8539-2c20d16cfd7b"
         },
-        "6": {
+        "7": {
             "varname": "rpm_updates_only_critical",
             "caption": "RPM Updates: Only Critical?",
             "description": "Only report security updates and upgrades.",
@@ -266,7 +284,7 @@
             "settings": {},
             "uuid": "70ad3640-3806-48d1-a788-db5e59a09fb2"
         },
-        "7": {
+        "8": {
             "varname": "rpm_updates_query",
             "caption": "RPM Updates: Query",
             "description": "SQL WHERE clause to filter the list of available updates. Supports regular expressions via a REGEXP statement. See the README for a list of available columns. If specified, a list of matching updates is printed. Example: `--query='package like \"bind9-%\"'`.",
@@ -277,7 +295,7 @@
             },
             "uuid": "56eaeee2-8988-47b3-9057-cf363f67da41"
         },
-        "8": {
+        "9": {
             "varname": "rpm_updates_timeout",
             "caption": "RPM Updates: Timeout",
             "description": "Network timeout in seconds.",
@@ -288,7 +306,7 @@
             },
             "uuid": "88935be0-efc5-411b-816c-a99de02da48d"
         },
-        "9": {
+        "10": {
             "varname": "rpm_updates_warning",
             "caption": "RPM Updates: Warning",
             "description": "Minimum number of pending updates to trigger a WARNING.",

@@ -5,6 +5,9 @@
                 "--always-ok": {
                     "set_if": "$huawei_dorado_fan_always_ok$"
                 },
+                "--brief": {
+                    "set_if": "$huawei_dorado_fan_brief$"
+                },
                 "--cache-expire": {
                     "value": "$huawei_dorado_fan_cache_expire$"
                 },
@@ -139,7 +142,7 @@
                 },
                 {
                     "datafield_id": 16,
-                    "is_required": "y",
+                    "is_required": "n",
                     "var_filter": null
                 },
                 {
@@ -149,6 +152,11 @@
                 },
                 {
                     "datafield_id": 18,
+                    "is_required": "y",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 19,
                     "is_required": "n",
                     "var_filter": null
                 }
@@ -206,6 +214,7 @@
             "vars": {
                 "criticality": "A",
                 "huawei_dorado_fan_always_ok": false,
+                "huawei_dorado_fan_brief": false,
                 "huawei_dorado_fan_cache_expire": 15,
                 "huawei_dorado_fan_device_id": "",
                 "huawei_dorado_fan_ignore": [],
@@ -267,6 +276,15 @@
             "uuid": "c402e209-8046-4bcf-9287-b1a6be81dc57"
         },
         "2": {
+            "varname": "huawei_dorado_fan_brief",
+            "caption": "Huawei Dorado Fan: Brief?",
+            "description": "Hide the rows that are within the thresholds and show only those in a WARN or CRIT state. Perfdata and alerting are unaffected: every item still emits performance data and still drives the overall check state, so this is safe to leave on.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "e9ae2c6c-9998-4fa3-aaf2-d74856ebe6a9"
+        },
+        "3": {
             "varname": "huawei_dorado_fan_cache_expire",
             "caption": "Huawei Dorado Fan: Cache Expire",
             "description": "The amount of time after which the credential/data cache expires, in minutes.",
@@ -277,7 +295,7 @@
             },
             "uuid": "26912b07-a1a1-480c-9223-9af1aebed02c"
         },
-        "3": {
+        "4": {
             "varname": "huawei_dorado_fan_device_id",
             "caption": "Huawei Dorado Fan: Device ID",
             "description": "Huawei OceanStor Dorado API device ID. Optional: the appliance reports its own at login, so this is only needed to override that answer.",
@@ -288,7 +306,7 @@
             },
             "uuid": "91ec8e2f-4451-420a-aa18-ea21c052be6f"
         },
-        "4": {
+        "5": {
             "varname": "huawei_dorado_fan_ignore",
             "caption": "Huawei Dorado Fan: Ignore",
             "description": "Skip fans. Any item matching this Python regex will be ignored. Can be specified multiple times. Example: `(?i)linuxfabrik` for a case-insensitive match. The regex is anchored at the start of the string (Python `re.match`) and is matched against `UUID`, `LOCATION`, so prefix with `.*` to match anywhere.",
@@ -299,7 +317,7 @@
             },
             "uuid": "806b692f-4867-4767-8224-d565925c1ae0"
         },
-        "5": {
+        "6": {
             "varname": "huawei_dorado_fan_insecure",
             "caption": "Huawei Dorado Fan: Insecure?",
             "description": "This option explicitly allows insecure SSL connections.",
@@ -308,7 +326,7 @@
             "settings": {},
             "uuid": "29d37520-f992-40b6-b963-810f57f361a3"
         },
-        "6": {
+        "7": {
             "varname": "huawei_dorado_fan_match",
             "caption": "Huawei Dorado Fan: Match",
             "description": "Limit to fans. Filter by this Python regular expression. Case-sensitive by default; use `(?i)` for case-insensitive matching. Can be specified multiple times. If both `--match` and `--ignore` are given, an item must match `--match` AND not match `--ignore` to be reported (include first, exclude second). Examples: `(?i)example` to match \"example\" regardless of case. `^(?!.*example).*$` to match any string except \"example\" (negative lookahead). The regex is anchored at the start of the string (Python `re.match`) and is matched against `UUID`, `LOCATION`, so prefix with `.*` to match anywhere.",
@@ -319,7 +337,7 @@
             },
             "uuid": "0a9cbe3a-642c-4aa4-8b28-67b215bb22b1"
         },
-        "7": {
+        "8": {
             "varname": "huawei_dorado_fan_no_insecure",
             "caption": "Huawei Dorado Fan: No Insecure?",
             "description": "Verify the TLS certificate against the system trust store, overriding the insecure default of this check. Use it once the endpoint presents a publicly trusted certificate, or once its CA has been added to the system trust store.",
@@ -328,7 +346,7 @@
             "settings": {},
             "uuid": "183d0fda-d1ce-4800-b813-7df28de74048"
         },
-        "8": {
+        "9": {
             "varname": "huawei_dorado_fan_no_match_severity",
             "caption": "Huawei Dorado Fan: No Match Severity",
             "description": "State to report when no item matches the filters and nothing is checked.",
@@ -341,7 +359,7 @@
             },
             "uuid": "854a76b0-b2d1-4892-ba0a-c3cee348829f"
         },
-        "9": {
+        "10": {
             "varname": "huawei_dorado_fan_no_perfdata",
             "caption": "Huawei Dorado Fan: No Perfdata?",
             "description": "Suppress the performance data section from the output. The status message and the exit code are unaffected, so alerting keeps working while trending data is dropped.",
@@ -350,7 +368,7 @@
             "settings": {},
             "uuid": "a756c2c8-20b7-473e-a25d-cdfa68d3100b"
         },
-        "10": {
+        "11": {
             "varname": "huawei_dorado_fan_no_proxy",
             "caption": "Huawei Dorado Fan: No Proxy?",
             "description": "Do not use a proxy, not even one the environment names. Overrides `--proxy`.",
@@ -359,7 +377,7 @@
             "settings": {},
             "uuid": "65c96995-ebeb-409d-aeeb-dc881d14dfa6"
         },
-        "11": {
+        "12": {
             "varname": "huawei_dorado_fan_password",
             "caption": "Huawei Dorado Fan: Password",
             "description": "Huawei OceanStor Dorado API password.",
@@ -370,7 +388,7 @@
             },
             "uuid": "08e37f90-703e-4623-aff7-0d037c850395"
         },
-        "12": {
+        "13": {
             "varname": "huawei_dorado_fan_password_file",
             "caption": "Huawei Dorado Fan: Password File",
             "description": "Path to a file holding the password, read from its first line. Keeps the password out of the process list, where a command-line argument is visible to every user on the host. Takes precedence over `--password`. Keep the file readable only by the monitoring user. Example: `--password-file=/etc/icinga2/secrets/storage`.",
@@ -381,7 +399,7 @@
             },
             "uuid": "93da95ce-02d0-45b2-9ce2-74284e7623e2"
         },
-        "13": {
+        "14": {
             "varname": "huawei_dorado_fan_proxy",
             "caption": "Huawei Dorado Fan: Proxy",
             "description": "Proxy to reach the target through. The scheme defaults to `http` when omitted. Overrides the proxy the environment names (`http_proxy`, `https_proxy`, `all_proxy`) together with the exceptions it lists in `no_proxy`, and is itself overridden by `--no-proxy`. Without either parameter the environment applies. Credentials belong into the environment variable rather than here, because a command-line argument is visible to every user on the host. Example: `--proxy=http://proxy.example.com:3128`.",
@@ -392,7 +410,7 @@
             },
             "uuid": "241a40df-4c60-499c-b80a-02d75ea1249b"
         },
-        "14": {
+        "15": {
             "varname": "huawei_dorado_fan_scope",
             "caption": "Huawei Dorado Fan: Scope",
             "description": "Huawei OceanStor Dorado API scope.",
@@ -403,7 +421,7 @@
             },
             "uuid": "9dba22cb-7d76-4ce1-a77e-71f01098f335"
         },
-        "15": {
+        "16": {
             "varname": "huawei_dorado_fan_timeout",
             "caption": "Huawei Dorado Fan: Timeout",
             "description": "Network timeout in seconds.",
@@ -414,7 +432,7 @@
             },
             "uuid": "fb2844ef-bdfd-4710-be35-958ee9d9c4f4"
         },
-        "16": {
+        "17": {
             "varname": "huawei_dorado_fan_url",
             "caption": "Huawei Dorado Fan: URL",
             "description": "Huawei OceanStor Dorado API URL.",
@@ -425,7 +443,7 @@
             },
             "uuid": "6ce43af2-48ac-4ff2-8b4c-f1b71956cf6e"
         },
-        "17": {
+        "18": {
             "varname": "huawei_dorado_fan_username",
             "caption": "Huawei Dorado Fan: Username",
             "description": "Huawei OceanStor Dorado API username.",
@@ -436,7 +454,7 @@
             },
             "uuid": "b921bbd5-20c0-40b8-9c9f-2cc906c1d45d"
         },
-        "18": {
+        "19": {
             "varname": "huawei_dorado_fan_verbose",
             "caption": "Huawei Dorado Fan: Verbose?",
             "description": "Makes this plugin verbose during the operation. Useful for debugging and seeing what is going on under the hood. Appends what every API request returned, so the appliance's own answers can be read while working out how it reports something. Session tokens are redacted. The output is as long as those answers are, so this is a debugging aid rather than something to leave switched on.",

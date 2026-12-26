@@ -57,6 +57,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '--insecure',
         help=lib.args.help('--insecure'),
         dest='INSECURE',
@@ -191,13 +199,14 @@ def main():
     for item in monitors:
         item_state = uptimerobotstate2state(item['statusClass'])
         state = lib.base.get_worst(state, item_state)
-        table_data.append(
-            {
-                'name': item['name'],
-                'type': item['type'],
-                'state_hr': lib.base.state2str(item_state, empty_ok=False),
-            }
-        )
+        if not args.BRIEF or item_state != STATE_OK:
+            table_data.append(
+                {
+                    'name': item['name'],
+                    'type': item['type'],
+                    'state_hr': lib.base.state2str(item_state, empty_ok=False),
+                }
+            )
 
     # build the message
     msg += f'{cnt_down}/{cnt_paused}/{cnt_up} of {cnt_monitors} monitors are down/paused/up'

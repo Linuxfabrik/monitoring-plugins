@@ -57,6 +57,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '--insecure',
         help=lib.args.help('--insecure'),
         dest='INSECURE',
@@ -159,6 +167,8 @@ def main():
         if component.get('status') != 'operational':
             state = STATE_WARN
             components += 1
+        elif args.BRIEF:
+            continue
 
         table_data.append(
             {

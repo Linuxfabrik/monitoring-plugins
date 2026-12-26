@@ -31,7 +31,7 @@ Monitors a [StatusIQ](https://www.site24x7.com/statusiq/) (by Site24x7) status p
 ## Help
 
 ```text
-usage: statusiq [-h] [-V] [--always-ok] [--insecure] [--no-perfdata]
+usage: statusiq [-h] [-V] [--always-ok] [--brief] [--insecure] [--no-perfdata]
                 [--no-proxy] [--proxy PROXY] [--retries RETRIES]
                 [--timeout TIMEOUT] [--url URL]
 
@@ -43,6 +43,11 @@ options:
   -h, --help         show this help message and exit
   -V, --version      show program's version number and exit
   --always-ok        Always returns OK.
+  --brief            Hide the rows that are within the thresholds and show
+                     only those in a WARN or CRIT state. Perfdata and alerting
+                     are unaffected: every item still emits performance data
+                     and still drives the overall check state, so this is safe
+                     to leave on.
   --insecure         This option explicitly allows insecure SSL connections.
   --no-perfdata      Suppress the performance data section from the output.
                      The status message and the exit code are unaffected, so

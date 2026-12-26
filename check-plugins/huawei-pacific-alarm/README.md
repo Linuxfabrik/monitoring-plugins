@@ -34,7 +34,7 @@ Lists active (unrecovered) alarms on a Huawei OceanStor Pacific storage system v
 ## Help
 
 ```text
-usage: huawei-pacific-alarm [-h] [-V] [--always-ok]
+usage: huawei-pacific-alarm [-h] [-V] [--always-ok] [--brief]
                             [--cache-expire CACHE_EXPIRE] [--ignore IGNORE]
                             [--insecure] [--match MATCH] [--no-insecure]
                             [--no-match-severity {ok,warn,crit,unknown}]
@@ -52,6 +52,11 @@ options:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
+  --brief               Hide the rows that are within the thresholds and show
+                        only those in a WARN or CRIT state. Perfdata and
+                        alerting are unaffected: every item still emits
+                        performance data and still drives the overall check
+                        state, so this is safe to leave on.
   --cache-expire CACHE_EXPIRE
                         The amount of time after which the credential/data
                         cache expires, in minutes. Default: 15

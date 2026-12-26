@@ -32,7 +32,7 @@ Monitors a [Spring Boot Actuator](https://docs.spring.io/spring-boot/api/rest/ac
 ## Help
 
 ```text
-usage: spring-boot-actuator-health [-h] [-V] [--always-ok]
+usage: spring-boot-actuator-health [-h] [-V] [--always-ok] [--brief]
                                    [--component-severity COMPONENT_NAME,API_STATUS,NAGIOS_STATE]
                                    [--detail-severity COMPONENT_NAME,DETAIL_NAME,WARN,CRIT]
                                    [--insecure] [--no-perfdata] [--no-proxy]
@@ -49,6 +49,11 @@ options:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
+  --brief               Hide the rows that are within the thresholds and show
+                        only those in a WARN or CRIT state. Perfdata and
+                        alerting are unaffected: every item still emits
+                        performance data and still drives the overall check
+                        state, so this is safe to leave on.
   --component-severity COMPONENT_NAME,API_STATUS,NAGIOS_STATE
                         Map an API status (`UP`, `DEGRADED`, `DOWN`) for a
                         specific component to a Nagios state (`ok`, `warn`,

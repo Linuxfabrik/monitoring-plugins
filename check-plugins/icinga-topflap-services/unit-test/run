@@ -43,6 +43,14 @@ from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 #   laid onto the event shape of the export.
 TESTS = [
     {
+        'id': 'ok-brief-hides-services-below-threshold',
+        'test': 'stdout/past-downtime,,0',
+        'params': '--lookback=259200 --brief',
+        'assert-retc': STATE_OK,
+        'assert-in': ['Everything is ok.', 'warn=20 crit=50'],
+        'assert-not-in': ['Service', 'Uptime'],
+    },
+    {
         'id': 'ok-past-downtime-not-counted',
         'test': 'stdout/past-downtime,,0',
         'params': '--lookback=259200',

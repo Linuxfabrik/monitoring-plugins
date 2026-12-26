@@ -41,7 +41,7 @@ Typical subjects are hardware support contracts, insurance policies, domain regi
 ## Help
 
 ```text
-usage: countdown [-h] [-V] [--always-ok] --input INPUT [--lengthy]
+usage: countdown [-h] [-V] [--always-ok] [--brief] --input INPUT [--lengthy]
                  [--no-perfdata]
 
 Counts down to one or more user-defined expiration dates, such as certificate
@@ -54,6 +54,10 @@ options:
   -h, --help     show this help message and exit
   -V, --version  show program's version number and exit
   --always-ok    Always returns OK.
+  --brief        Hide the rows that are within the thresholds and show only
+                 those in a WARN or CRIT state. Perfdata and alerting are
+                 unaffected: every item still emits performance data and still
+                 drives the overall check state, so this is safe to leave on.
   --input INPUT  One date to count down to, in the format "Display Name, YYYY-
                  MM-DD, warn, crit". Both thresholds are a number of days left
                  and may be omitted; "none" switches one off, so that state is

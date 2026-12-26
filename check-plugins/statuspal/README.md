@@ -5,6 +5,8 @@
 
 Monitors a [Statuspal](https://www.statuspal.io/) status page, checking overall status, service states, active incidents, and scheduled maintenances.
 
+`--brief` hides healthy services and the maintenance tables. An ongoing maintenance still appears in the summary.
+
 List of public Statuspal sites - Europe:
 
 * <https://statuspal.eu/api/v2/status_pages/a/summary>
@@ -68,8 +70,9 @@ List of public Statuspal sites - USA:
 ## Help
 
 ```text
-usage: statuspal [-h] [-V] [--always-ok] [--insecure] [--no-perfdata]
-                 [--no-proxy] [--proxy PROXY] [--timeout TIMEOUT] [--url URL]
+usage: statuspal [-h] [-V] [--always-ok] [--brief] [--insecure]
+                 [--no-perfdata] [--no-proxy] [--proxy PROXY]
+                 [--timeout TIMEOUT] [--url URL]
 
 Monitors a Statuspal status page, including overall status, service states,
 active incidents, and scheduled maintenances. Alerts on degraded services,
@@ -79,6 +82,11 @@ options:
   -h, --help         show this help message and exit
   -V, --version      show program's version number and exit
   --always-ok        Always returns OK.
+  --brief            Hide the rows that are within the thresholds and show
+                     only those in a WARN or CRIT state. Perfdata and alerting
+                     are unaffected: every item still emits performance data
+                     and still drives the overall check state, so this is safe
+                     to leave on.
   --insecure         This option explicitly allows insecure SSL connections.
   --no-perfdata      Suppress the performance data section from the output.
                      The status message and the exit code are unaffected, so

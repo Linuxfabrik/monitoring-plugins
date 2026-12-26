@@ -821,6 +821,19 @@ class TestFileSource(unittest.TestCase):
         self.assertIn('leaf.example.com', result.stdout)
         self.assertIn('intermediate.example.com', result.stdout)
 
+    def test_brief_filters_bundle_and_lengthy_details(self):
+        healthy, _ = make_cert('healthy.example.com', days_valid=60)
+        expired, _ = make_cert('expired.example.com', days_valid=10, days_offset=-30)
+        path = self._write(healthy + expired)
+        args = ['--source', 'file', '--filename', path, '--lengthy']
+        full = run_plugin(*args)
+        brief = run_plugin(*args, '--brief')
+        self.assertEqual(brief.returncode, STATE_CRIT, brief.stdout)
+        self.assertIn('2 certificates in', brief.stdout)
+        self.assertIn('expired.example.com', brief.stdout)
+        self.assertNotIn('healthy.example.com', brief.stdout)
+        self.assertEqual(brief.stdout.partition('|')[2], full.stdout.partition('|')[2])
+
     def test_bundle_worst_state_drives_verdict(self):
         # leaf is fine, intermediate is expired. Worst-state aggregation across all certs
         # in a single bundle file must surface the expired intermediate as CRIT.

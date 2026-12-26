@@ -168,6 +168,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '--ca-file',
         help='Path to a CA bundle in PEM format, trusted for chain verification in addition '
         'to the system trust store. '
@@ -1358,6 +1366,7 @@ def main():
 
         summary_table.append(
             {
+                'row_state': item_state,
                 # shorten the path for the File column so long cert-directory paths stay
                 # readable in the table; the --lengthy block below keeps the full path
                 'label': lib.disk.shorten_path(item['label']),
@@ -1366,7 +1375,7 @@ def main():
                 'state': lib.base.state2str(item_state, empty_ok=False),
             }
         )
-        if args.LENGTHY:
+        if args.LENGTHY and (not args.BRIEF or item_state != STATE_OK):
             lengthy_blocks.append((item['label'], _build_lengthy_table(item, cert)))
 
     # the worst (soonest-expiring) certificate drives the headline and the perfdata
@@ -1436,8 +1445,13 @@ def main():
     # build table output
     if not single and summary_table:
         label_header = 'Target' if args.SOURCE == 'scan' else 'File'
+        display_rows = summary_table
+        if args.BRIEF:
+            display_rows = [
+                row for row in summary_table if row['row_state'] != STATE_OK
+            ]
         msg += '\n\n' + lib.base.get_table(
-            summary_table,
+            display_rows,
             ['label', 'subject_cn', 'days_left', 'state'],
             header=[label_header, 'Subject CN', 'Status', 'State'],
         )

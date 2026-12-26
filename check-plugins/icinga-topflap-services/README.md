@@ -44,8 +44,8 @@ Detects fast-flapping Icinga services by counting state changes per service with
 ## Help
 
 ```text
-usage: icinga-topflap-services [-h] [-V] [--always-ok] [-c CRIT] [--insecure]
-                               [--lookback LOOKBACK] [--no-proxy]
+usage: icinga-topflap-services [-h] [-V] [--always-ok] [--brief] [-c CRIT]
+                               [--insecure] [--lookback LOOKBACK] [--no-proxy]
                                [--password PASSWORD] [--proxy PROXY]
                                [--pwfile PWFILE] [--timeout TIMEOUT]
                                [--url URL] [--username USERNAME] [-w WARN]
@@ -59,6 +59,11 @@ options:
   -h, --help           show this help message and exit
   -V, --version        show program's version number and exit
   --always-ok          Always returns OK.
+  --brief              Hide the rows that are within the thresholds and show
+                       only those in a WARN or CRIT state. Perfdata and
+                       alerting are unaffected: every item still emits
+                       performance data and still drives the overall check
+                       state, so this is safe to leave on.
   -c, --critical CRIT  CRIT threshold for the number of state changes per
                        service within the lookback period. Supports Nagios
                        ranges. Default: 50

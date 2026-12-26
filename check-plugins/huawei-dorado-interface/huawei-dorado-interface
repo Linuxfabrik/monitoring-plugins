@@ -70,6 +70,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '--cache-expire',
         help=lib.args.help('--cache-expire') + ' Default: %(default)s',
         dest='CACHE_EXPIRE',
@@ -312,9 +320,9 @@ def main():
         # icon, which shifts everything to the right of it, so a second one mid-row
         # would break the table. What decided it stays readable in the two columns
         # in front of it.
-        iface['state'] = lib.base.state2str(
-            lib.base.get_worst(health_state, running_state), empty_ok=False
-        )
+        row_state = lib.base.get_worst(health_state, running_state)
+        iface['state'] = lib.base.state2str(row_state, empty_ok=False)
+        iface['row_state'] = row_state
         iface['MODEL'] = lib.huawei_dorado.get_interface_model(iface.get('MODEL'))
         iface['RUNMODE'] = lib.huawei_dorado.get_interface_runmode(iface.get('RUNMODE'))
         iface['LIGHTSTATUS'] = lib.huawei_dorado.get_led_status(
@@ -364,8 +372,11 @@ def main():
             'State',
         ]
 
+        display_rows = table_data
+        if args.BRIEF:
+            display_rows = [row for row in table_data if row['row_state'] != STATE_OK]
         msg += lib.base.get_table(
-            table_data, keys, header=headers, missing='--', hide_empty=True
+            display_rows, keys, header=headers, missing='--', hide_empty=True
         )
 
     if args.VERBOSE:

@@ -61,7 +61,7 @@ Below that, a redundant array reports how many members it wants and how many are
 ## Help
 
 ```text
-usage: md-raid [-h] [-V] [--always-ok] [--ignore IGNORE]
+usage: md-raid [-h] [-V] [--always-ok] [--brief] [--ignore IGNORE]
                [--journal-severity {ok,warn,crit,unknown}] [--lengthy]
                [--match MATCH] [--member-severity {ok,warn,crit,unknown}]
                [--mirror-mismatch-severity {ok,warn,crit,unknown}]
@@ -91,6 +91,11 @@ options:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
+  --brief               Hide the rows that are within the thresholds and show
+                        only those in a WARN or CRIT state. Perfdata and
+                        alerting are unaffected: every item still emits
+                        performance data and still drives the overall check
+                        state, so this is safe to leave on.
   --ignore IGNORE       Any item matching this Python regex will be ignored.
                         Can be specified multiple times. Example:
                         `(?i)linuxfabrik` for a case-insensitive match.

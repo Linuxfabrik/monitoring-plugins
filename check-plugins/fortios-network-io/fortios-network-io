@@ -64,6 +64,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '--count',
         help=lib.args.help('--count') + ' Default: %(default)s',
         dest='COUNT',
@@ -230,6 +238,7 @@ def main():
     )
 
     msg_link = ''
+    changed_links = set()
     state = STATE_OK
     timestamp = lib.time.now()
 
@@ -262,6 +271,7 @@ def main():
             # * speed rate changes from higher to lower value
             # * duplex mode changes from higher to lower value
             if data['link'] != first['link']:
+                changed_links.add(data['interface'])
                 msg_link += (
                     f'Link state for {data["interface"]} changed '
                     f'from {first["link"]} to {data["link"]} '
@@ -269,6 +279,7 @@ def main():
                 )
                 state = lib.base.get_worst(state, STATE_WARN)
             if data['speed'] != first['speed']:
+                changed_links.add(data['interface'])
                 msg_link += (
                     f'Speed rate for {data["interface"]} changed '
                     f'from {first["speed"]} to {data["speed"]} '
@@ -276,6 +287,7 @@ def main():
                 )
                 state = lib.base.get_worst(state, STATE_WARN)
             if data['duplex'] != first['duplex']:
+                changed_links.add(data['interface'])
                 msg_link += (
                     f'Duplex mode for {data["interface"]} changed '
                     f'from {first["duplex"]} to {data["duplex"]} '
@@ -309,7 +321,7 @@ def main():
         lib.base.oao('Waiting for more data.', STATE_OK)
 
     msg_saturation = ''
-    msg_header = ''
+    msg_header = 'Everything is ok.' if args.BRIEF else ''
     perfdata = ''
     table_data = []
     max_load = 0
@@ -383,6 +395,13 @@ def main():
             _min=0,
         )
 
+        state = lib.base.get_worst(state, sensor_state)
+        if (
+            args.BRIEF
+            and sensor_state == STATE_OK
+            and interface['interface'] not in changed_links
+        ):
+            continue
         table_data.append(
             {
                 'interface': (
@@ -395,7 +414,6 @@ def main():
                 f'tx{args.COUNT}': lib.human.bits2human(txnbps),
             }
         )
-        state = lib.base.get_worst(state, sensor_state)
 
     # get_table(data, keys, header=None, sort_by_key=None, sort_order_reverse=False):
     table = lib.base.get_table(

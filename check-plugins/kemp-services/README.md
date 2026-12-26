@@ -31,8 +31,8 @@ Monitors virtual services on a KEMP LoadMaster appliance via its REST API and al
 ## Help
 
 ```text
-usage: kemp-services [-h] [-V] [--always-ok] [--filter FILTER] -H HOSTNAME
-                     [--insecure] [--no-perfdata] [--no-proxy]
+usage: kemp-services [-h] [-V] [--always-ok] [--brief] [--filter FILTER] -H
+                     HOSTNAME [--insecure] [--no-perfdata] [--no-proxy]
                      --password PASSWORD [--port PORT] [--proxy PROXY]
                      [--severity {warn,crit}] [--timeout TIMEOUT] -u USERNAME
 
@@ -44,6 +44,11 @@ options:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
+  --brief               Hide the rows that are within the thresholds and show
+                        only those in a WARN or CRIT state. Perfdata and
+                        alerting are unaffected: every item still emits
+                        performance data and still drives the overall check
+                        state, so this is safe to leave on.
   --filter FILTER       Only check virtual services whose NickName contains
                         this string.
   -H, --hostname HOSTNAME

@@ -35,6 +35,27 @@ UNKNOWN_MSG = (
 
 TESTS = [
     {
+        'id': 'crit-brief-retains-failed-pending-and-unknown-pods',
+        'test': 'stdout/pods-mixed-states,,0',
+        'params': '--brief',
+        'assert-retc': STATE_CRIT,
+        'assert-in': [
+            'Failed [CRITICAL]',
+            'Pending [CRITICAL]',
+            'Unknown [UNKNOWN]',
+            "'running'=1",
+            "'succeeded'=1",
+        ],
+        'assert-not-in': ['lf-60eccae7', 'lf-fd905755'],
+    },
+    {
+        'id': 'ok-brief-summary-only',
+        'test': 'stdout/pods-mixed-states,,0',
+        'params': '--query="name = \'lf-60eccae7\'" --brief',
+        'assert-retc': STATE_OK,
+        'assert-regex': r'^[^\n]+$',
+    },
+    {
         'id': 'crit-all-namespaces',
         'test': 'stdout/pods-mixed-states,,0',
         'assert-retc': STATE_CRIT,

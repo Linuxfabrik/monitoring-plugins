@@ -5,6 +5,9 @@
                 "--always-ok": {
                     "set_if": "$md_raid_always_ok$"
                 },
+                "--brief": {
+                    "set_if": "$md_raid_brief$"
+                },
                 "--ignore": {
                     "value": "$md_raid_ignore$",
                     "repeat_key": true
@@ -128,6 +131,11 @@
                     "datafield_id": 15,
                     "is_required": "n",
                     "var_filter": null
+                },
+                {
+                    "datafield_id": 16,
+                    "is_required": "n",
+                    "var_filter": null
                 }
             ],
             "imports": [],
@@ -183,6 +191,7 @@
             "vars": {
                 "criticality": "A",
                 "md_raid_always_ok": false,
+                "md_raid_brief": false,
                 "md_raid_ignore": [],
                 "md_raid_journal_severity": "crit",
                 "md_raid_lengthy": true,
@@ -495,6 +504,15 @@
             "uuid": "36b47ff2-d68c-4e4c-8c29-f101b7f11875"
         },
         "2": {
+            "varname": "md_raid_brief",
+            "caption": "Md Raid: Brief?",
+            "description": "Hide the rows that are within the thresholds and show only those in a WARN or CRIT state. Perfdata and alerting are unaffected: every item still emits performance data and still drives the overall check state, so this is safe to leave on.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "0edf22c3-f631-473a-a10d-1e9fa4758a16"
+        },
+        "3": {
             "varname": "md_raid_ignore",
             "caption": "Md Raid: Ignore",
             "description": "Any item matching this Python regex will be ignored. Can be specified multiple times. Example: `(?i)linuxfabrik` for a case-insensitive match.",
@@ -505,7 +523,7 @@
             },
             "uuid": "2e02f253-09df-4834-8508-dce5a7f69aa7"
         },
-        "3": {
+        "4": {
             "varname": "md_raid_journal_severity",
             "caption": "Md Raid: Journal Severity",
             "description": "State to report when a parity array (RAID 4, RAID 5, RAID 6) that keeps a write journal has lost it. Such an array reports every member in sync and cannot be written to, and a buffered write to it is reported as having succeeded and then thrown away.",
@@ -518,7 +536,7 @@
             },
             "uuid": "65d49d70-1093-420d-8a40-5f93c9921856"
         },
-        "4": {
+        "5": {
             "varname": "md_raid_lengthy",
             "caption": "Md Raid: Lengthy?",
             "description": "Extended reporting.",
@@ -527,7 +545,7 @@
             "settings": {},
             "uuid": "d602ceb1-14a4-4277-8f17-d323dcd3cb8f"
         },
-        "5": {
+        "6": {
             "varname": "md_raid_match",
             "caption": "Md Raid: Match",
             "description": "Filter by this Python regular expression. Case-sensitive by default; use `(?i)` for case-insensitive matching. Can be specified multiple times. If both `--match` and `--ignore` are given, an item must match `--match` AND not match `--ignore` to be reported (include first, exclude second). Examples: `(?i)example` to match \"example\" regardless of case. `^(?!.*example).*$` to match any string except \"example\" (negative lookahead).",
@@ -538,7 +556,7 @@
             },
             "uuid": "fc0f9dbf-8dd6-4c73-81c1-ab7ec58a128c"
         },
-        "6": {
+        "7": {
             "varname": "md_raid_member_severity",
             "caption": "Md Raid: Member Severity",
             "description": "State to report when the kernel says a member device wants replacing, has seen a write error, or has bad blocks that are not acknowledged yet. None of the three reaches /proc/mdstat, so an array carrying one of them still reads as complete.",
@@ -551,7 +569,7 @@
             },
             "uuid": "c2820d7e-5faf-4354-bff4-ddc0f0c1fa1a"
         },
-        "7": {
+        "8": {
             "varname": "md_raid_mirror_mismatch_severity",
             "caption": "Md Raid: Mirror Mismatch Severity",
             "description": "State to report when a consistency check found inconsistent sectors on a mirrored array (RAID 1, RAID 10). A page written while the check reads it, and above all a swap area, produce differences between the copies that nothing ever reads back, which is why this defaults to not alerting.",
@@ -564,7 +582,7 @@
             },
             "uuid": "1378c2a7-450a-48b9-bf29-2a6ae6857b41"
         },
-        "8": {
+        "9": {
             "varname": "md_raid_mismatch_severity",
             "caption": "Md Raid: Mismatch Severity",
             "description": "State to report when a consistency check found inconsistent sectors on a parity array (RAID 4, RAID 5, RAID 6). On such an array the difference points at hardware rather than at the way the data was written.",
@@ -577,7 +595,7 @@
             },
             "uuid": "9345ce88-5638-4239-a936-3516bf853c0d"
         },
-        "9": {
+        "10": {
             "varname": "md_raid_no_arrays_severity",
             "caption": "Md Raid: No Arrays Severity",
             "description": "State to report when the host runs no software RAID array at all. An array is assembled from the superblocks on its members at every boot, so an array that used to be here and is gone is worth looking at.",
@@ -590,7 +608,7 @@
             },
             "uuid": "b29d7699-3aa3-4966-874a-75058e54967b"
         },
-        "10": {
+        "11": {
             "varname": "md_raid_no_match_severity",
             "caption": "Md Raid: No Match Severity",
             "description": "State to report when no item matches the filters and nothing is checked.",
@@ -603,7 +621,7 @@
             },
             "uuid": "1d9bf875-8a42-4b69-bffd-954414a71ea9"
         },
-        "11": {
+        "12": {
             "varname": "md_raid_no_perfdata",
             "caption": "Md Raid: No Perfdata?",
             "description": "Suppress the performance data section from the output. The status message and the exit code are unaffected, so alerting keeps working while trending data is dropped.",
@@ -612,7 +630,7 @@
             "settings": {},
             "uuid": "54cae3a6-233c-4afa-9e89-d0bbab454898"
         },
-        "12": {
+        "13": {
             "varname": "md_raid_not_running_severity",
             "caption": "Md Raid: Not Running Severity",
             "description": "State to report when an array listed in mdadm.conf is not running. mdadm assembles every listed array at boot from the members that turn up, so a listed array that is not running has lost members on the way, or was retired without being removed from mdadm.conf.",
@@ -625,7 +643,7 @@
             },
             "uuid": "462ccb24-2924-4d0b-be77-a88259ce9752"
         },
-        "13": {
+        "14": {
             "varname": "md_raid_severity",
             "caption": "Md Raid: Severity",
             "description": "Severity for alerting. Applies to an array that is running on fewer members than it was built for, so it has lost the redundancy it is meant to provide, and to a member the kernel threw out that is still attached to an array a spare has already brought back to its full width.",
@@ -638,7 +656,7 @@
             },
             "uuid": "0957ab0c-c6fd-44b0-8ca2-4f3ddc30c44d"
         },
-        "14": {
+        "15": {
             "varname": "md_raid_spares",
             "caption": "Md Raid: Spares",
             "description": "Number of spare devices an array is expected to hold. A bare count applies to every array, `array=count` pins one array and wins over the bare count. The array is named by its kernel device or by the name it was created under. Can be specified multiple times. Example: `--spares=1` on a host where every array carries one hot spare. Example: `--spares=md0=1 --spares=md1=0` where only the first one does.",
@@ -649,7 +667,7 @@
             },
             "uuid": "020e25bf-0864-40d0-ac87-01804ffede71"
         },
-        "15": {
+        "16": {
             "varname": "md_raid_spares_severity",
             "caption": "Md Raid: Spares Severity",
             "description": "State to report when an array holds fewer spare devices than --spares says it should. Without a spare the next member the kernel throws out leaves the array degraded until somebody puts a disk in.",

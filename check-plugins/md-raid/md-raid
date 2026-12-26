@@ -540,6 +540,14 @@ def parse_args():
     # hidden test hook: prefix every path the check reads, so a fixture tree can
     # stand in for the host's filesystem without touching the host
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '--config-root',
         help=argparse.SUPPRESS,
         dest='CONFIG_ROOT',
@@ -1432,6 +1440,7 @@ def main():
             syncing.append(report)
         table_data.append(
             {
+                'row_state': report['state'],
                 'array': name,
                 'devices': report['devices'],
                 'flagged': report['flagged'],
@@ -1713,7 +1722,10 @@ def main():
         else:
             keys = ['array', 'level', 'devices', 'state']
             headers = ['Array', 'Level', 'Devices', 'State']
-        msg += '\n\n' + lib.base.get_table(table_data, keys, header=headers)
+        display_rows = table_data
+        if args.BRIEF:
+            display_rows = [row for row in table_data if row['row_state'] != STATE_OK]
+        msg += '\n\n' + lib.base.get_table(display_rows, keys, header=headers)
 
     # over and out
     lib.base.oao(

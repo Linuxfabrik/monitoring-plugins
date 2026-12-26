@@ -60,6 +60,11 @@ class TestCheck(unittest.TestCase):
             )
             self.assertEqual(retc, STATE_OK, stdout)
             self.assertIn('Everything is ok.', stdout)
+            stdout, retc = self._run(
+                f'--filename={owner}:{group},{path}', '--no-default-files', '--brief'
+            )
+            self.assertEqual(retc, STATE_OK, stdout)
+            self.assertEqual(stdout.strip(), 'Everything is ok.')
 
     def test_warn_mismatching_owner(self):
         with tempfile.TemporaryDirectory() as tmpdir:

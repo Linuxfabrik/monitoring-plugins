@@ -5,6 +5,9 @@
                 "--always-ok": {
                     "set_if": "$huawei_dorado_expboard_always_ok$"
                 },
+                "--brief": {
+                    "set_if": "$huawei_dorado_expboard_brief$"
+                },
                 "--cache-expire": {
                     "value": "$huawei_dorado_expboard_cache_expire$"
                 },
@@ -139,7 +142,7 @@
                 },
                 {
                     "datafield_id": 16,
-                    "is_required": "y",
+                    "is_required": "n",
                     "var_filter": null
                 },
                 {
@@ -149,6 +152,11 @@
                 },
                 {
                     "datafield_id": 18,
+                    "is_required": "y",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 19,
                     "is_required": "n",
                     "var_filter": null
                 }
@@ -206,6 +214,7 @@
             "vars": {
                 "criticality": "A",
                 "huawei_dorado_expboard_always_ok": false,
+                "huawei_dorado_expboard_brief": false,
                 "huawei_dorado_expboard_cache_expire": 15,
                 "huawei_dorado_expboard_device_id": "",
                 "huawei_dorado_expboard_ignore": [],
@@ -267,6 +276,15 @@
             "uuid": "bb140fa0-d11d-4e46-9f49-96eb6b798826"
         },
         "2": {
+            "varname": "huawei_dorado_expboard_brief",
+            "caption": "Huawei Dorado Expboard: Brief?",
+            "description": "Hide the rows that are within the thresholds and show only those in a WARN or CRIT state. Perfdata and alerting are unaffected: every item still emits performance data and still drives the overall check state, so this is safe to leave on.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "41726cd3-786f-4209-b01e-a19f7306fe97"
+        },
+        "3": {
             "varname": "huawei_dorado_expboard_cache_expire",
             "caption": "Huawei Dorado Expboard: Cache Expire",
             "description": "The amount of time after which the credential/data cache expires, in minutes.",
@@ -277,7 +295,7 @@
             },
             "uuid": "d3a3476e-16d9-4d05-86b3-b4b35251517d"
         },
-        "3": {
+        "4": {
             "varname": "huawei_dorado_expboard_device_id",
             "caption": "Huawei Dorado Expboard: Device ID",
             "description": "Huawei OceanStor Dorado API device ID. Optional: the appliance reports its own at login, so this is only needed to override that answer.",
@@ -288,7 +306,7 @@
             },
             "uuid": "d998b9b6-7579-4d21-aa5b-5729f8732101"
         },
-        "4": {
+        "5": {
             "varname": "huawei_dorado_expboard_ignore",
             "caption": "Huawei Dorado Expboard: Ignore",
             "description": "Skip expansion boards. Any item matching this Python regex will be ignored. Can be specified multiple times. Example: `(?i)linuxfabrik` for a case-insensitive match. The regex is anchored at the start of the string (Python `re.match`) and is matched against `UUID`, `LOCATION`, so prefix with `.*` to match anywhere.",
@@ -299,7 +317,7 @@
             },
             "uuid": "a05167f9-9663-4651-a875-66557a4426d7"
         },
-        "5": {
+        "6": {
             "varname": "huawei_dorado_expboard_insecure",
             "caption": "Huawei Dorado Expboard: Insecure?",
             "description": "This option explicitly allows insecure SSL connections.",
@@ -308,7 +326,7 @@
             "settings": {},
             "uuid": "b9c3a5d9-317c-4387-b2fb-bd35124a0b0a"
         },
-        "6": {
+        "7": {
             "varname": "huawei_dorado_expboard_match",
             "caption": "Huawei Dorado Expboard: Match",
             "description": "Limit to expansion boards. Filter by this Python regular expression. Case-sensitive by default; use `(?i)` for case-insensitive matching. Can be specified multiple times. If both `--match` and `--ignore` are given, an item must match `--match` AND not match `--ignore` to be reported (include first, exclude second). Examples: `(?i)example` to match \"example\" regardless of case. `^(?!.*example).*$` to match any string except \"example\" (negative lookahead). The regex is anchored at the start of the string (Python `re.match`) and is matched against `UUID`, `LOCATION`, so prefix with `.*` to match anywhere.",
@@ -319,7 +337,7 @@
             },
             "uuid": "a9f80456-f04e-415f-915d-8e13f7bf64c9"
         },
-        "7": {
+        "8": {
             "varname": "huawei_dorado_expboard_no_insecure",
             "caption": "Huawei Dorado Expboard: No Insecure?",
             "description": "Verify the TLS certificate against the system trust store, overriding the insecure default of this check. Use it once the endpoint presents a publicly trusted certificate, or once its CA has been added to the system trust store.",
@@ -328,7 +346,7 @@
             "settings": {},
             "uuid": "39a39f33-a97e-42d2-ba08-e39661d5d7d0"
         },
-        "8": {
+        "9": {
             "varname": "huawei_dorado_expboard_no_match_severity",
             "caption": "Huawei Dorado Expboard: No Match Severity",
             "description": "State to report when no item matches the filters and nothing is checked.",
@@ -341,7 +359,7 @@
             },
             "uuid": "6fd102ae-b309-459a-801f-c1a1ef57d86c"
         },
-        "9": {
+        "10": {
             "varname": "huawei_dorado_expboard_no_perfdata",
             "caption": "Huawei Dorado Expboard: No Perfdata?",
             "description": "Suppress the performance data section from the output. The status message and the exit code are unaffected, so alerting keeps working while trending data is dropped.",
@@ -350,7 +368,7 @@
             "settings": {},
             "uuid": "8d309e14-ef7d-4bbc-9f65-380c9ad14663"
         },
-        "10": {
+        "11": {
             "varname": "huawei_dorado_expboard_no_proxy",
             "caption": "Huawei Dorado Expboard: No Proxy?",
             "description": "Do not use a proxy, not even one the environment names. Overrides `--proxy`.",
@@ -359,7 +377,7 @@
             "settings": {},
             "uuid": "549b67ce-6de6-4d6e-abb9-aab27d6c740d"
         },
-        "11": {
+        "12": {
             "varname": "huawei_dorado_expboard_password",
             "caption": "Huawei Dorado Expboard: Password",
             "description": "Huawei OceanStor Dorado API password.",
@@ -370,7 +388,7 @@
             },
             "uuid": "9b1f7e77-c46d-4b4f-858d-2f9c9f5a6d71"
         },
-        "12": {
+        "13": {
             "varname": "huawei_dorado_expboard_password_file",
             "caption": "Huawei Dorado Expboard: Password File",
             "description": "Path to a file holding the password, read from its first line. Keeps the password out of the process list, where a command-line argument is visible to every user on the host. Takes precedence over `--password`. Keep the file readable only by the monitoring user. Example: `--password-file=/etc/icinga2/secrets/storage`.",
@@ -381,7 +399,7 @@
             },
             "uuid": "f72ed9ba-5d1d-4395-aa9e-d4e105aa152e"
         },
-        "13": {
+        "14": {
             "varname": "huawei_dorado_expboard_proxy",
             "caption": "Huawei Dorado Expboard: Proxy",
             "description": "Proxy to reach the target through. The scheme defaults to `http` when omitted. Overrides the proxy the environment names (`http_proxy`, `https_proxy`, `all_proxy`) together with the exceptions it lists in `no_proxy`, and is itself overridden by `--no-proxy`. Without either parameter the environment applies. Credentials belong into the environment variable rather than here, because a command-line argument is visible to every user on the host. Example: `--proxy=http://proxy.example.com:3128`.",
@@ -392,7 +410,7 @@
             },
             "uuid": "cf85fde9-b7de-4268-b8b0-651f7d9b7764"
         },
-        "14": {
+        "15": {
             "varname": "huawei_dorado_expboard_scope",
             "caption": "Huawei Dorado Expboard: Scope",
             "description": "Huawei OceanStor Dorado API scope.",
@@ -403,7 +421,7 @@
             },
             "uuid": "df1b2532-d4ff-4d16-b6df-f53cd9b936dc"
         },
-        "15": {
+        "16": {
             "varname": "huawei_dorado_expboard_timeout",
             "caption": "Huawei Dorado Expboard: Timeout",
             "description": "Network timeout in seconds.",
@@ -414,7 +432,7 @@
             },
             "uuid": "e154ca58-8cec-40d0-a590-2e5f7eb8b53d"
         },
-        "16": {
+        "17": {
             "varname": "huawei_dorado_expboard_url",
             "caption": "Huawei Dorado Expboard: URL",
             "description": "Huawei OceanStor Dorado API URL.",
@@ -425,7 +443,7 @@
             },
             "uuid": "7bcd999b-5135-41b8-b27b-4fc94cd77ee2"
         },
-        "17": {
+        "18": {
             "varname": "huawei_dorado_expboard_username",
             "caption": "Huawei Dorado Expboard: Username",
             "description": "Huawei OceanStor Dorado API username.",
@@ -436,7 +454,7 @@
             },
             "uuid": "e6b9a2ab-4b5c-4929-a0a7-a68133114cd3"
         },
-        "18": {
+        "19": {
             "varname": "huawei_dorado_expboard_verbose",
             "caption": "Huawei Dorado Expboard: Verbose?",
             "description": "Makes this plugin verbose during the operation. Useful for debugging and seeing what is going on under the hood. Appends what every API request returned, so the appliance's own answers can be read while working out how it reports something. Session tokens are redacted. The output is as long as those answers are, so this is a debugging aid rather than something to leave switched on.",

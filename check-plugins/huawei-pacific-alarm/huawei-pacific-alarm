@@ -64,6 +64,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '--cache-expire',
         help=lib.args.help('--cache-expire') + ' Default: %(default)s',
         dest='CACHE_EXPIRE',
@@ -294,6 +302,7 @@ def main():
         alarm['severity'] = lib.huawei_pacific.get_alarm_severity(severity)
         # `create_time` is documented as UTC seconds, so it needs no timezone correction.
         alarm['create_time'] = lib.time.epoch2iso(alarm.get('create_time', 0))
+        alarm['row_state'] = alarm_state
         alarm['state'] = lib.base.state2str(alarm_state, empty_ok=False)
 
         table_data.append(alarm)
@@ -337,8 +346,11 @@ def main():
     if table_data:
         keys = ['alarm_id', 'create_time', 'severity', 'alarm_name', 'state']
         headers = ['Alarm ID', 'Time', 'Severity', 'Name', 'State']
+        display_rows = table_data
+        if args.BRIEF:
+            display_rows = [row for row in table_data if row['row_state'] != STATE_OK]
         msg += '\n\n' + lib.base.get_table(
-            table_data, keys, header=headers, missing='--', hide_empty=True
+            display_rows, keys, header=headers, missing='--', hide_empty=True
         )
 
     if args.VERBOSE:

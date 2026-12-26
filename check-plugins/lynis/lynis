@@ -150,6 +150,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '--configfile',
         help='SSH: Alternative per-user configuration file. If a configuration '
         'file is given on the command line, the system-wide '
@@ -1101,6 +1109,8 @@ def main():
         if report['warnings']:
             host_state = lib.base.get_worst(host_state, STATE_WARN)
         state = lib.base.get_worst(state, host_state)
+        if args.BRIEF and host_state == STATE_OK:
+            continue
         for row in lib.lynis.parse_findings(report['warnings']):
             warning_rows.append({'host': hostname, **row})
         for row in lib.lynis.parse_findings(report['suggestions']):

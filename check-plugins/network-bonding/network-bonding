@@ -56,6 +56,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '--no-perfdata',
         help=lib.args.help('--no-perfdata'),
         dest='NO_PERFDATA',
@@ -184,6 +192,8 @@ def main():
                 substate = state = STATE_WARN
 
         # build the message
+        if args.BRIEF and substate == STATE_OK:
+            continue
         msg += (
             f'* {lib.base.state2str(substate, suffix=" ")}'
             f'{bonding_interface} ({bonding_mode})\n' + submsg

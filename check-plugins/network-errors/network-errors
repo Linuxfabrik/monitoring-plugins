@@ -105,6 +105,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '-c',
         '--critical',
         help='CRIT threshold for the combined per-second error rate of an interface. '
@@ -339,7 +347,8 @@ def main():
         row['errors'] = (
             f'{round(total_rate, 4)}{lib.base.state2str(iface_state, prefix=" ")}'
         )
-        table_data.append(row)
+        if not args.BRIEF or iface_state != STATE_OK:
+            table_data.append(row)
 
     # build the message
     if state == STATE_OK:
@@ -362,7 +371,7 @@ def main():
         'Errors/s',
     ]
 
-    if table_data:
+    if analyzed:
         msg += '\n\n' + lib.base.get_table(table_data, keys, header=headers)
     else:
         msg = 'Nothing checked.'

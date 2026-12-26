@@ -116,6 +116,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '--filename',
         help='File to be checked. '
         'Format: `owner:group,path`. '
@@ -237,7 +245,7 @@ def main():
     for result in results:
         if result is None:
             continue
-        state = lib.base.get_worst(result.pop('state'), state)
+        state = lib.base.get_worst(result['state'], state)
         table_values.append(result)
 
     # build the message
@@ -248,8 +256,11 @@ def main():
         msg = 'Everything is ok.\n\n'
     else:
         msg = 'One or more problems with owners or groups.\n\n'
+    display_rows = table_values
+    if args.BRIEF:
+        display_rows = [row for row in table_values if row['state'] != STATE_OK]
     msg += lib.base.get_table(
-        table_values,
+        display_rows,
         ['file', 'expected', 'found'],
         header=['Path', 'Expected', 'Found'],
     )

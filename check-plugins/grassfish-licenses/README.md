@@ -32,7 +32,7 @@ Monitors available Grassfish digital signage licenses via the Grassfish API. Ale
 
 ```text
 usage: grassfish-licenses [-h] [-V] [--always-ok] [--api-version API_VERSION]
-                          -H HOSTNAME [--insecure] [--no-perfdata]
+                          [--brief] -H HOSTNAME [--insecure] [--no-perfdata]
                           [--no-proxy] [--port PORT] [--proxy PROXY]
                           [--timeout TIMEOUT] --token TOKEN [-u URL]
 
@@ -46,6 +46,11 @@ options:
   --always-ok           Always returns OK.
   --api-version API_VERSION
                         Grassfish API version. Default: 1.12
+  --brief               Hide the rows that are within the thresholds and show
+                        only those in a WARN or CRIT state. Perfdata and
+                        alerting are unaffected: every item still emits
+                        performance data and still drives the overall check
+                        state, so this is safe to leave on.
   -H, --hostname HOSTNAME
                         Grassfish hostname.
   --insecure            This option explicitly allows insecure SSL

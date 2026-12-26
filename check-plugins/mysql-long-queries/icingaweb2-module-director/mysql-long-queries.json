@@ -5,6 +5,9 @@
                 "--always-ok": {
                     "set_if": "$mysql_long_queries_always_ok$"
                 },
+                "--brief": {
+                    "set_if": "$mysql_long_queries_brief$"
+                },
                 "--critical": {
                     "value": "$mysql_long_queries_critical$"
                 },
@@ -78,6 +81,11 @@
                     "datafield_id": 9,
                     "is_required": "n",
                     "var_filter": null
+                },
+                {
+                    "datafield_id": 10,
+                    "is_required": "n",
+                    "var_filter": null
                 }
             ],
             "imports": [],
@@ -133,6 +141,7 @@
             "vars": {
                 "criticality": "C",
                 "mysql_long_queries_always_ok": false,
+                "mysql_long_queries_brief": false,
                 "mysql_long_queries_critical": "300",
                 "mysql_long_queries_defaults_file": "/var/spool/icinga2/.my.cnf",
                 "mysql_long_queries_defaults_group": "client",
@@ -158,6 +167,15 @@
             "uuid": "9d36be7a-68a4-401a-aeaf-206797eb0bd4"
         },
         "2": {
+            "varname": "mysql_long_queries_brief",
+            "caption": "MySQL Long Queries: Brief?",
+            "description": "Hide the rows that are within the thresholds and show only those in a WARN or CRIT state. Perfdata and alerting are unaffected: every item still emits performance data and still drives the overall check state, so this is safe to leave on.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "18642796-0e03-48a8-a57f-52917682edc1"
+        },
+        "3": {
             "varname": "mysql_long_queries_critical",
             "caption": "MySQL Long Queries: Critical",
             "description": "Query runtime in seconds that triggers CRIT. Supports Nagios ranges. Example: `--critical=60`.",
@@ -168,7 +186,7 @@
             },
             "uuid": "47c6d643-9bf6-44ad-8f99-1bfcdfd1de97"
         },
-        "3": {
+        "4": {
             "varname": "mysql_long_queries_defaults_file",
             "caption": "MySQL Long Queries: Defaults File",
             "description": "MySQL/MariaDB cnf file to read user, host and password from. Example: `--defaults-file=/var/spool/icinga2/.my.cnf`.",
@@ -179,7 +197,7 @@
             },
             "uuid": "034a4eb5-ade1-4334-83fa-eb39bfe2bd87"
         },
-        "4": {
+        "5": {
             "varname": "mysql_long_queries_defaults_group",
             "caption": "MySQL Long Queries: Defaults Group",
             "description": "Group/section to read from in the cnf file.",
@@ -190,7 +208,7 @@
             },
             "uuid": "55701559-2ca2-4838-a3f6-804dd3c327de"
         },
-        "5": {
+        "6": {
             "varname": "mysql_long_queries_ignore",
             "caption": "MySQL Long Queries: Ignore",
             "description": "Ignore a running query whose statement matches this pattern. Uses Python regular expressions. Case-insensitive. Can be specified multiple times. Example: `--ignore='^SELECT /\\*!40001 SQL_NO_CACHE \\*/'` skips the table reads of mysqldump and mydumper.",
@@ -201,7 +219,7 @@
             },
             "uuid": "e714b357-ccb2-4ba2-b5a6-30b21335c415"
         },
-        "6": {
+        "7": {
             "varname": "mysql_long_queries_lengthy",
             "caption": "MySQL Long Queries: Lengthy?",
             "description": "Extended reporting.",
@@ -210,7 +228,7 @@
             "settings": {},
             "uuid": "1d3d0fee-d9bc-41f0-bf48-bcb50493138e"
         },
-        "7": {
+        "8": {
             "varname": "mysql_long_queries_no_perfdata",
             "caption": "MySQL Long Queries: No Perfdata?",
             "description": "Suppress the performance data section from the output. The status message and the exit code are unaffected, so alerting keeps working while trending data is dropped.",
@@ -219,7 +237,7 @@
             "settings": {},
             "uuid": "11eebc42-1710-4ba1-acbf-5c9f813e322d"
         },
-        "8": {
+        "9": {
             "varname": "mysql_long_queries_timeout",
             "caption": "MySQL Long Queries: Timeout",
             "description": "Network timeout in seconds.",
@@ -230,7 +248,7 @@
             },
             "uuid": "99cf127b-a182-474a-8859-3d5d423be8d3"
         },
-        "9": {
+        "10": {
             "varname": "mysql_long_queries_warning",
             "caption": "MySQL Long Queries: Warning",
             "description": "Query runtime in seconds that triggers WARN. Supports Nagios ranges. Example: `--warning=15`.",

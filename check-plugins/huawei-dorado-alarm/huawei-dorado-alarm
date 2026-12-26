@@ -74,6 +74,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '--cache-expire',
         help=lib.args.help('--cache-expire') + ' Default: %(default)s',
         dest='CACHE_EXPIRE',
@@ -309,6 +317,7 @@ def main():
 
         alarm['level'] = lib.huawei_dorado.get_alarm_severity(alarm.get('level'))
         alarm['startTime'] = lib.time.epoch2iso(alarm.get('startTime', 0))
+        alarm['row_state'] = alarm_state
         alarm['state'] = lib.base.state2str(alarm_state, empty_ok=False)
 
         table_data.append(alarm)
@@ -353,8 +362,11 @@ def main():
     if table_data:
         keys = ['sequence', 'startTime', 'level', 'name', 'location', 'state']
         headers = ['Sequence', 'Time', 'Severity', 'Name', 'Location', 'State']
+        display_rows = table_data
+        if args.BRIEF:
+            display_rows = [row for row in table_data if row['row_state'] != STATE_OK]
         msg += '\n\n' + lib.base.get_table(
-            table_data, keys, header=headers, missing='--', hide_empty=True
+            display_rows, keys, header=headers, missing='--', hide_empty=True
         )
 
     if args.VERBOSE:

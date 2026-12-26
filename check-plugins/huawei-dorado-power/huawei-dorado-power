@@ -72,6 +72,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '--cache-expire',
         help=lib.args.help('--cache-expire') + ' Default: %(default)s',
         dest='CACHE_EXPIRE',
@@ -371,16 +379,15 @@ def main():
         # temperature sensor reports a placeholder rather than a reading, which is neither
         # compared against a threshold nor graphed.
         temperature = lib.huawei_dorado.as_temperature(power.get('TEMPERATURE'))
+        temperature_state = STATE_OK
         if temperature and (args.WARN_TEMPERATURE or args.CRIT_TEMPERATURE):
-            state = lib.base.get_worst(
-                state,
-                lib.base.get_state(
-                    temperature,
-                    args.WARN_TEMPERATURE or None,
-                    args.CRIT_TEMPERATURE or None,
-                    _operator='range',
-                ),
+            temperature_state = lib.base.get_state(
+                temperature,
+                args.WARN_TEMPERATURE or None,
+                args.CRIT_TEMPERATURE or None,
+                _operator='range',
             )
+            state = lib.base.get_worst(state, temperature_state)
 
         running_state = lib.huawei_dorado.get_running_status_state(
             power.get('RUNNINGSTATUS'), OK_RUNNING_STATUS
@@ -425,9 +432,9 @@ def main():
         # icon, which shifts everything to the right of it, so a second one mid-row
         # would break the table. What decided it stays readable in the two columns
         # in front of it.
-        power['state'] = lib.base.state2str(
-            lib.base.get_worst(health_state, running_state), empty_ok=False
-        )
+        row_state = lib.base.get_worst(health_state, running_state)
+        power['state'] = lib.base.state2str(row_state, empty_ok=False)
+        power['row_state'] = lib.base.get_worst(row_state, temperature_state)
         # The performance data is written above, so what is left here is the display
         # value. A missing reading prints a placeholder rather than a literal "None",
         # and a column no supply reports a reading for is left out of the table.
@@ -509,8 +516,11 @@ def main():
                 'State',
             ]
 
+        display_rows = table_data
+        if args.BRIEF:
+            display_rows = [row for row in table_data if row['row_state'] != STATE_OK]
         msg += lib.base.get_table(
-            table_data, keys, header=headers, missing='--', hide_empty=True
+            display_rows, keys, header=headers, missing='--', hide_empty=True
         )
 
     if args.VERBOSE:

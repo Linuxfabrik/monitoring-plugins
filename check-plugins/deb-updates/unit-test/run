@@ -29,6 +29,14 @@ from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 # with this distro's codename, repo pocket, and version format) - they
 # do NOT validate that a specific package is or is not listed.
 TESTS = [
+    {
+        'id': 'crit-brief-lists-only-security-updates-over-threshold',
+        'test': 'stdout/debian12,,0',
+        'params': '--warning=99999 --critical=1 --brief',
+        'assert-retc': STATE_CRIT,
+        'assert-in': ['libgnutls30/', 'overdue [CRITICAL]', "'updates'=37"],
+        'assert-not-in': ['base-files/', 'bash/'],
+    },
     # Debian
     {
         'id': 'warn-debian10',

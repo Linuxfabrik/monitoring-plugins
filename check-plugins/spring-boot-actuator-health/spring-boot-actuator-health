@@ -63,6 +63,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '--component-severity',
         dest='COMPONENT_SEVERITIES',
         type=lib.args.csv,
@@ -245,15 +253,16 @@ def main():
         else:
             local_state = api_status2nagios_state(component_status)
         state = lib.base.get_worst(state, local_state)
-        table_components.append(
-            {
-                'component': component,
-                'detail': f'{component_status} > {severity[2]}'
-                if severity and severity[1] == component_status
-                else component_status,
-                'state': lib.base.state2str(local_state, prefix='', empty_ok=False),
-            }
-        )
+        if not args.BRIEF or local_state != STATE_OK:
+            table_components.append(
+                {
+                    'component': component,
+                    'detail': f'{component_status} > {severity[2]}'
+                    if severity and severity[1] == component_status
+                    else component_status,
+                    'state': lib.base.state2str(local_state, prefix='', empty_ok=False),
+                }
+            )
         perfdata += lib.base.get_perfdata(
             component,
             local_state,
@@ -276,18 +285,21 @@ def main():
             else:
                 local_state = STATE_OK
             state = lib.base.get_worst(state, local_state)
-            table_details.append(
-                {
-                    'component': component,
-                    'detail': k,
-                    'value': f'{v} > '
-                    f'{severity[2] if severity[2] != "" else None},'
-                    f'{severity[3] if severity[3] != "" else None}'
-                    if severity
-                    else v,
-                    'state': lib.base.state2str(local_state, prefix='', empty_ok=False),
-                }
-            )
+            if not args.BRIEF or local_state != STATE_OK:
+                table_details.append(
+                    {
+                        'component': component,
+                        'detail': k,
+                        'value': f'{v} > '
+                        f'{severity[2] if severity[2] != "" else None},'
+                        f'{severity[3] if severity[3] != "" else None}'
+                        if severity
+                        else v,
+                        'state': lib.base.state2str(
+                            local_state, prefix='', empty_ok=False
+                        ),
+                    }
+                )
             if isinstance(v, (int, float)) and not isinstance(v, bool):
                 perfdata += lib.base.get_perfdata(
                     f'{component}_{k}',

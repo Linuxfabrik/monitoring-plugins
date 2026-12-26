@@ -86,6 +86,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '--cache-expire',
         help=lib.args.help('--cache-expire') + ' Default: %(default)s',
         dest='CACHE_EXPIRE',
@@ -553,13 +561,11 @@ def main():
         # icon, which shifts everything to the right of it, so a second one mid-row
         # would break the table. The capacity columns in front of it say whether it
         # was the fill level rather than the pool itself.
-        pool['state'] = lib.base.state2str(
-            lib.base.get_worst(
-                lib.base.get_worst(health_state, running_state),
-                lib.base.get_worst(usage_state, device_state),
-            ),
-            empty_ok=False,
+        row_state = lib.base.get_worst(
+            health_state, running_state, usage_state, device_state
         )
+        pool['state'] = lib.base.state2str(row_state, empty_ok=False)
+        pool['row_state'] = lib.base.get_worst(row_state, overprovisioning_state)
         pool['usage'] = (
             f'{usage_percent:.0f}%' if usage_percent is not None else 'not reported'
         )
@@ -679,8 +685,11 @@ def main():
                 'State',
             ]
 
+        display_rows = table_data
+        if args.BRIEF:
+            display_rows = [row for row in table_data if row['row_state'] != STATE_OK]
         msg += lib.base.get_table(
-            table_data, keys, header=headers, missing='--', hide_empty=True
+            display_rows, keys, header=headers, missing='--', hide_empty=True
         )
 
     if args.VERBOSE:

@@ -26,6 +26,27 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 TESTS = [
     {
+        'id': 'warn-brief-keeps-status-session-queue-and-rate-alerts',
+        'test': 'stdout/frontend-sessions-high,,0',
+        'params': '--brief --lengthy',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            'STOP [WARNING]',
+            '2666/3000',
+            'srvapp01    ! 8/10',
+            '8/10 ! 202',
+            "'rabbitmq-35671-5672_FRONTEND_bin'",
+        ],
+        'assert-not-in': ['rabbitmq-35671-5672 ! FRONTEND'],
+    },
+    {
+        'id': 'ok-brief-summary-only',
+        'test': 'stdout/all-backends-up,,0',
+        'params': '--brief',
+        'assert-retc': STATE_OK,
+        'assert-regex': r'^[^\n]+$',
+    },
+    {
         'id': 'warn-frontend-sessions-high',
         'test': 'stdout/frontend-sessions-high,,0',
         'assert-retc': STATE_WARN,

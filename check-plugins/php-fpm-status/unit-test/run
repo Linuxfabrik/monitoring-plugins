@@ -86,6 +86,13 @@ for platform in FIXTURE_PLATFORMS:
 
 # Extra declarative scenarios that are not part of the per-platform matrix.
 TESTS += [
+    {
+        'id': 'ok-brief-summary-only',
+        'test': 'stdout/static-pool-healthy,,',
+        'params': '--lengthy --brief',
+        'assert-retc': STATE_OK,
+        'assert-regex': r'^[^\n]+$',
+    },
     # malformed JSON → --severity warn (default) → STATE_WARN
     {
         'id': 'warn-malformed-json',
@@ -183,6 +190,14 @@ class TestCheck(unittest.TestCase):
         self.assertIn('2 pools checked, 1 OK, 1 CRIT (nextcloud)', stdout)
         self.assertIn('nextcloud_saturation', stdout)
         self.assertIn('wordpress_saturation', stdout)
+        brief, stderr, retc = lib.base.coe(lib.shell.shell_exec([*cmd, '--brief']))
+        self.assertEqual(stderr, '')
+        self.assertEqual(retc, STATE_CRIT)
+        message, _, metrics = brief.partition('|')
+        self.assertIn('2 pools checked, 1 OK, 1 CRIT (nextcloud)', message)
+        self.assertIn('[CRITICAL]', message)
+        self.assertNotIn('wordpress', message)
+        self.assertEqual(metrics, stdout.partition('|')[2])
 
     def test_multi_pool_both_unreachable_summary(self):
         """Two unreachable URLs: WARN by default (via --severity), both

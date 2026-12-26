@@ -34,8 +34,8 @@ Monitors network I/O and link states on all interfaces of FortiGate appliances r
 ## Help
 
 ```text
-usage: fortios-network-io [-h] [-V] [--always-ok] [--count COUNT] [-c CRIT]
-                          -H HOSTNAME [--insecure] [--no-perfdata]
+usage: fortios-network-io [-h] [-V] [--always-ok] [--brief] [--count COUNT]
+                          [-c CRIT] -H HOSTNAME [--insecure] [--no-perfdata]
                           [--no-proxy] --password PASSWORD [--proxy PROXY]
                           [--timeout TIMEOUT] [-w WARN]
 
@@ -49,6 +49,11 @@ options:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
+  --brief               Hide the rows that are within the thresholds and show
+                        only those in a WARN or CRIT state. Perfdata and
+                        alerting are unaffected: every item still emits
+                        performance data and still drives the overall check
+                        state, so this is safe to leave on.
   --count COUNT         Number of consecutive checks the threshold must be
                         exceeded before alerting. Default: 5
   -c, --critical CRIT   CRIT threshold for link bandwidth saturation in bits

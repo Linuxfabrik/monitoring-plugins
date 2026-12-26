@@ -75,6 +75,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '-c',
         '--critical',
         help=lib.args.help('--critical') + ' Default: >= %(default)s',
@@ -411,6 +419,8 @@ def main():
             msg_parts.append(f'{ha_pxname} {ha_svname}: {ha_status}, ')
             state = lib.base.get_worst(status_state, state)
 
+        q_state = r_state = s_state = STATE_OK
+
         # Queued connections
         if ha_qcur and ha_qlimit and float(ha_qlimit) != 0:
             q_percentage = round(float(ha_qcur) / float(ha_qlimit) * 100, 1)
@@ -445,29 +455,31 @@ def main():
                 state = lib.base.get_worst(r_state, state)
 
         # Build table entry
-        table_values.append(
-            {
-                'pxname': ha_pxname,
-                'svname': ha_svname,
-                'qcur': f'{ha_qcur}/{ha_qlimit}' if ha_qlimit else ha_qcur,
-                'scur': f'{ha_scur}/{ha_slim}' if ha_slim else ha_scur,
-                'bin': lib.human.bytes2human(int(ha_bin)) if ha_bin else '',
-                'bout': lib.human.bytes2human(int(ha_bout)) if ha_bout else '',
-                'status': f'{ha_status}{lib.base.state2str(status_state, prefix=" ")}',
-                'lbtot': ha_lbtot,
-                'rate': f'{ha_rate}/{ha_rate_lim}' if ha_rate_lim else ha_rate,
-                'hrsp_2xx': ha_hrsp_2xx,
-                'hrsp_4xx': ha_hrsp_4xx,
-                'hrsp_5xx': ha_hrsp_5xx,
-                'req_rate': ha_req_rate,
-                'lastsess': (
-                    lib.human.seconds2human(int(ha_lastsess))
-                    if ha_lastsess not in ('', '-1')
-                    else ''
-                ),
-                'ttime': ha_ttime,
-            }
-        )
+        row_state = lib.base.get_worst(status_state, q_state, s_state, r_state)
+        if not args.BRIEF or row_state != STATE_OK:
+            table_values.append(
+                {
+                    'pxname': ha_pxname,
+                    'svname': ha_svname,
+                    'qcur': f'{ha_qcur}/{ha_qlimit}' if ha_qlimit else ha_qcur,
+                    'scur': f'{ha_scur}/{ha_slim}' if ha_slim else ha_scur,
+                    'bin': lib.human.bytes2human(int(ha_bin)) if ha_bin else '',
+                    'bout': lib.human.bytes2human(int(ha_bout)) if ha_bout else '',
+                    'status': f'{ha_status}{lib.base.state2str(status_state, prefix=" ")}',
+                    'lbtot': ha_lbtot,
+                    'rate': f'{ha_rate}/{ha_rate_lim}' if ha_rate_lim else ha_rate,
+                    'hrsp_2xx': ha_hrsp_2xx,
+                    'hrsp_4xx': ha_hrsp_4xx,
+                    'hrsp_5xx': ha_hrsp_5xx,
+                    'req_rate': ha_req_rate,
+                    'lastsess': (
+                        lib.human.seconds2human(int(ha_lastsess))
+                        if ha_lastsess not in ('', '-1')
+                        else ''
+                    ),
+                    'ttime': ha_ttime,
+                }
+            )
 
         key = f'{ha_pxname}_{ha_svname}'
 

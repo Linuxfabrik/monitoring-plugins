@@ -59,6 +59,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '-c',
         '--critical',
         help='CRIT threshold for certificate expiration in days. Default: %(default)s',
@@ -154,15 +162,16 @@ def check_crts(conn, args, state):
             local_state = lib.base.get_state(
                 delta.days, args.WARN, args.CRIT, _operator='le'
             )
-            table_crts.append(
-                {
-                    'name': row[name],
-                    'ca': 'y' if row[ca] == 1 else 'n',
-                    'serial': row[serial],
-                    'state': lib.base.state2str(local_state, empty_ok=False),
-                    'timestr': f'{timestr}',
-                }
-            )
+            if not args.BRIEF or local_state != STATE_OK:
+                table_crts.append(
+                    {
+                        'name': row[name],
+                        'ca': 'y' if row[ca] == 1 else 'n',
+                        'serial': row[serial],
+                        'state': lib.base.state2str(local_state, empty_ok=False),
+                        'timestr': f'{timestr}',
+                    }
+                )
             if local_state != STATE_OK:
                 expiring_crts += 1
                 state = lib.base.get_worst(state, local_state)
@@ -204,13 +213,14 @@ def check_crls(conn, args, state):
             local_state = lib.base.get_state(
                 delta.days, args.WARN, args.CRIT, _operator='le'
             )
-            table_crls.append(
-                {
-                    'name': row[name],
-                    'state': lib.base.state2str(local_state, empty_ok=False),
-                    'timestr': f'{timestr}',
-                }
-            )
+            if not args.BRIEF or local_state != STATE_OK:
+                table_crls.append(
+                    {
+                        'name': row[name],
+                        'state': lib.base.state2str(local_state, empty_ok=False),
+                        'timestr': f'{timestr}',
+                    }
+                )
             if local_state != STATE_OK:
                 expiring_crls += 1
                 state = lib.base.get_worst(state, local_state)

@@ -33,7 +33,7 @@ Whether the bans keep the banned clients out, and why a ban action failed, shows
 ## Help
 
 ```text
-usage: fail2ban [-h] [-V] [--always-ok] [-c CRIT] [--ignore IGNORE]
+usage: fail2ban [-h] [-V] [--always-ok] [--brief] [-c CRIT] [--ignore IGNORE]
                 [--no-match-severity {ok,warn,crit,unknown}] [--no-perfdata]
                 [--socket SOCKET] [--timeout TIMEOUT]
                 [--trusted-ip TRUSTED_IP] [-w WARN]
@@ -52,6 +52,11 @@ options:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
+  --brief               Hide the rows that are within the thresholds and show
+                        only those in a WARN or CRIT state. Perfdata and
+                        alerting are unaffected: every item still emits
+                        performance data and still drives the overall check
+                        state, so this is safe to leave on.
   -c, --critical CRIT   CRIT threshold for the number of banned IPs per jail.
                         Supports Nagios ranges. Default: 10000
   --ignore IGNORE       Exclude jails whose name matches this Python regular

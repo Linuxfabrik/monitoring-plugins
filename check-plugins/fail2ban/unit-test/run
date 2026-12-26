@@ -27,6 +27,26 @@ from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 # other in stdout/.
 TESTS = [
     {
+        'id': 'warn-brief-keeps-count-and-metrics-for-healthy-jails',
+        'test': 'stdout/sshd-over-threshold,,0',
+        'params': '--brief',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            '5434 IPs banned',
+            'sshd ! 5432',
+            "'apache-dos'=2",
+            "'portscan'=0",
+        ],
+        'assert-not-in': ['[OK]'],
+    },
+    {
+        'id': 'ok-brief-summary-only',
+        'test': 'stdout/sshd-over-threshold,,0',
+        'params': '--ignore="^sshd$" --brief',
+        'assert-retc': STATE_OK,
+        'assert-regex': r'^[^\n]+$',
+    },
+    {
         'id': 'unknown-fail2ban-client-ping-failed',
         'test': 'stdout/sshd-over-threshold,,1',
         'assert-retc': STATE_UNKNOWN,

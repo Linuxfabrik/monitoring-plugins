@@ -70,6 +70,14 @@ def parse_args():
         default=False,
     )
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '--kubeconfig',
         help='Path to the kubeconfig file. Default: %(default)s',
         dest='KUBECONFIG',
@@ -245,14 +253,20 @@ def main():
         'Unknown': 0,
     }
     severity = lib.base.str2state(args.SEVERITY)
+    display_rows = []
     for item in result:
+        item_state = STATE_OK
         pod_states[item['status']] += 1
         if item['status'] in ['Pending', 'Failed']:
+            item_state = severity
             state = lib.base.get_worst(state, severity)
             item['status'] += lib.base.state2str(severity, prefix=' ')
         if item['status'] in ['Unknown']:
+            item_state = STATE_UNKNOWN
             state = lib.base.get_worst(state, STATE_UNKNOWN)
             item['status'] += lib.base.state2str(STATE_UNKNOWN, prefix=' ')
+        if not args.BRIEF or item_state != STATE_OK:
+            display_rows.append(item)
 
     # build the message
     if state == STATE_OK:
@@ -276,7 +290,7 @@ def main():
                 'system is pulling the image from a remote registry, there is insufficient '
                 'capacity in the cluster, or some other scheduling issue.\n'
             )
-    if result:
+    if display_rows:
         keys = [
             'namespace',
             'name',
@@ -295,7 +309,7 @@ def main():
             'IP',
             'STATUS',
         ]
-        msg += '\n' + lib.base.get_table(result, keys, header=headers)
+        msg += '\n' + lib.base.get_table(display_rows, keys, header=headers)
     for key, value in pod_states.items():
         perfdata += lib.base.get_perfdata(
             key.lower(),

@@ -44,7 +44,7 @@ Inspects X.509 certificates and alerts on days remaining until expiry, hostname 
 ## Help
 
 ```text
-usage: cert [-h] [-V] [--always-ok] [--ca-file CA_FILE]
+usage: cert [-h] [-V] [--always-ok] [--brief] [--ca-file CA_FILE]
             [--client-cert CLIENT_CERT] [--client-key CLIENT_KEY] [-c CRIT]
             [--exclude EXCLUDE] [--extend-ports EXTEND_PORTS]
             [--filename FILENAME] [-H HOST] [--insecure]
@@ -92,6 +92,11 @@ options:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
+  --brief               Hide the rows that are within the thresholds and show
+                        only those in a WARN or CRIT state. Perfdata and
+                        alerting are unaffected: every item still emits
+                        performance data and still drives the overall check
+                        state, so this is safe to leave on.
   --ca-file CA_FILE     Path to a CA bundle in PEM format, trusted for chain
                         verification in addition to the system trust store.
                         Can be specified multiple times to combine several

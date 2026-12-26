@@ -128,6 +128,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '-c',
         '--critical',
         help='CRIT threshold for the number of banned IPs per jail. '
@@ -798,8 +806,11 @@ def main():
     for section in sections:
         msg += f'\n\n{section.rstrip()}'
     msg += '\n\n'
+    display_rows = table_data
+    if args.BRIEF:
+        display_rows = [row for row in table_data if row['jail_state'] != STATE_OK]
     msg += lib.base.get_table(
-        table_data,
+        display_rows,
         ['jail', 'banned', 'firewall', 'state'],
         header=['Jail', 'Banned', 'Firewall', 'Status'],
         sort_by_key='banned',

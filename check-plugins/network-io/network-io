@@ -73,6 +73,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '--count',
         help=lib.args.help('--count') + ' Default: %(default)s',
         dest='COUNT',
@@ -433,18 +441,19 @@ def main():
         )
         state = lib.base.get_worst(interface_state, state)
 
-        table_values.append(
-            {
-                'name': interface,
-                'max': lib.human.bytes2human(throughput_max),
-                'rx1': lib.human.bytes2human(bytes_recv_per_second1),
-                'tx1': lib.human.bytes2human(bytes_sent_per_second1),
-                'rx15': lib.human.bytes2human(bytes_recv_per_second15),
-                'tx15': lib.human.bytes2human(bytes_sent_per_second15),
-                't15': lib.human.bytes2human(throughput15)
-                + lib.base.state2str(interface_state, prefix=' '),
-            }
-        )
+        if not args.BRIEF or interface_state != STATE_OK:
+            table_values.append(
+                {
+                    'name': interface,
+                    'max': lib.human.bytes2human(throughput_max),
+                    'rx1': lib.human.bytes2human(bytes_recv_per_second1),
+                    'tx1': lib.human.bytes2human(bytes_sent_per_second1),
+                    'rx15': lib.human.bytes2human(bytes_recv_per_second15),
+                    'tx15': lib.human.bytes2human(bytes_sent_per_second15),
+                    't15': lib.human.bytes2human(throughput15)
+                    + lib.base.state2str(interface_state, prefix=' '),
+                }
+            )
 
     lib.db_sqlite.close(conn)
 

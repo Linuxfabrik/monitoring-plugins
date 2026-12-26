@@ -70,6 +70,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '--identifier',
         help='WHMCS API identifier.',
         dest='IDENTIFIER',
@@ -287,6 +295,8 @@ def main():
 
     # build the message
     for item in failed_checks:
+        if args.BRIEF and item['severity'] == 'info':
+            continue
         prefix = f'{item["type"]}: ' if item['type'] else ''
         msg += f'* {prefix}{item["text"]}'
         msg += f' ({item["severity"]})'
@@ -295,7 +305,7 @@ def main():
             msg += lib.base.state2str(STATE_WARN, prefix=' ')
         msg += '\n'
 
-    if msg:
+    if failed_checks:
         msg_header = (
             f'There '
             f'{lib.txt.pluralize("", len(failed_checks), "is,are")} '

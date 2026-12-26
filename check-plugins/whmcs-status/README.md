@@ -72,10 +72,10 @@ Note the api_identifier and the api_secret. You will need both to configure this
 ## Help
 
 ```text
-usage: whmcs-status [-h] [-V] [--always-ok] --identifier IDENTIFIER
+usage: whmcs-status [-h] [-V] [--always-ok] [--brief] --identifier IDENTIFIER
                     [--insecure] [--no-perfdata] [--no-proxy] [-p PASSWORD]
-                    [--proxy PROXY] --secret SECRET [--timeout TIMEOUT]
-                    --url URL [--username USERNAME]
+                    [--proxy PROXY] --secret SECRET [--timeout TIMEOUT] --url
+                    URL [--username USERNAME]
 
 Monitors the health status of a WHMCS installation via its system status API,
 which reports on the WHMCS version, the PHP and database environment, cron
@@ -86,6 +86,11 @@ options:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
+  --brief               Hide the rows that are within the thresholds and show
+                        only those in a WARN or CRIT state. Perfdata and
+                        alerting are unaffected: every item still emits
+                        performance data and still drives the overall check
+                        state, so this is safe to leave on.
   --identifier IDENTIFIER
                         WHMCS API identifier.
   --insecure            This option explicitly allows insecure SSL

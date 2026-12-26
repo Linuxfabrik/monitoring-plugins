@@ -70,6 +70,14 @@ def parse_args():
         default=False,
     )
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '--cache-expire',
         help=lib.args.help('--cache-expire')
         + ' `0` disables the cache. '
@@ -297,6 +305,12 @@ def main():
             uom='B',
             _min=0,
         )
+
+        row_state = lib.base.get_worst(
+            busy_state, expired_at_state, locked_state, maintenance_state
+        )
+        if args.BRIEF and row_state == STATE_OK:
+            continue
 
         busy_val = product.get('has_operation_in_progress', False)
         locked_val = product.get('is_locked', False)

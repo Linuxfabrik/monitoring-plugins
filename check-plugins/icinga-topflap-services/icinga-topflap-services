@@ -72,6 +72,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '-c',
         '--critical',
         help='CRIT threshold for the number of state changes per service within the lookback period. '
@@ -434,6 +442,8 @@ def main():
         STATE_WARN: 'There are warnings.',
     }.get(state, 'Everything is ok.')
     msg += f' (lookback={lib.human.seconds2human(args.LOOKBACK)} warn={args.WARN} crit={args.CRIT})'
+    if args.BRIEF:
+        data = [row for row in data if row['state'] != STATE_OK]
     if data:
         msg += '\n\n' + lib.base.get_table(
             data,

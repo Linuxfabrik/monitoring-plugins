@@ -107,6 +107,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '--cache-expire',
         help=lib.args.help('--cache-expire') + ' Default: %(default)s',
         dest='CACHE_EXPIRE',
@@ -529,12 +537,11 @@ def main():
         # controller, so a row never reads [OK] while it raises the overall state. A
         # threshold that fired is also marked on the value that crossed it, the way
         # Health and Running name the code that decided them.
-        controller['state'] = lib.base.state2str(
-            lib.base.get_worst(
-                health_state, running_state, temperature_state, *usage_states.values()
-            ),
-            empty_ok=False,
+        row_state = lib.base.get_worst(
+            health_state, running_state, temperature_state, *usage_states.values()
         )
+        controller['state'] = lib.base.state2str(row_state, empty_ok=False)
+        controller['row_state'] = row_state
         for field, usage_state in usage_states.items():
             if usage_state != STATE_OK:
                 controller[field] = (
@@ -637,8 +644,11 @@ def main():
                 'State',
             ]
 
+        display_rows = table_data
+        if args.BRIEF:
+            display_rows = [row for row in table_data if row['row_state'] != STATE_OK]
         msg += lib.base.get_table(
-            table_data, keys, header=headers, missing='--', hide_empty=True
+            display_rows, keys, header=headers, missing='--', hide_empty=True
         )
 
     if args.VERBOSE:

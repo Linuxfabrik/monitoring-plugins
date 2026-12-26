@@ -5,6 +5,9 @@
                 "--always-ok": {
                     "set_if": "$cpu_vulnerabilities_always_ok$"
                 },
+                "--brief": {
+                    "set_if": "$cpu_vulnerabilities_brief$"
+                },
                 "--ignore": {
                     "value": "$cpu_vulnerabilities_ignore$",
                     "repeat_key": true
@@ -63,6 +66,11 @@
                     "datafield_id": 7,
                     "is_required": "n",
                     "var_filter": null
+                },
+                {
+                    "datafield_id": 8,
+                    "is_required": "n",
+                    "var_filter": null
                 }
             ],
             "imports": [],
@@ -118,6 +126,7 @@
             "vars": {
                 "criticality": "C",
                 "cpu_vulnerabilities_always_ok": false,
+                "cpu_vulnerabilities_brief": false,
                 "cpu_vulnerabilities_ignore": [],
                 "cpu_vulnerabilities_match": [],
                 "cpu_vulnerabilities_no_match_severity": "ok",
@@ -236,6 +245,15 @@
             "uuid": "72e305e6-7306-4fbd-b6c5-6edd135c24f2"
         },
         "2": {
+            "varname": "cpu_vulnerabilities_brief",
+            "caption": "CPU Vulnerabilities: Brief?",
+            "description": "Hide the rows that are within the thresholds and show only those in a WARN or CRIT state. Perfdata and alerting are unaffected: every item still emits performance data and still drives the overall check state, so this is safe to leave on.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "000bff02-3efb-41db-8019-e00598b69c6d"
+        },
+        "3": {
             "varname": "cpu_vulnerabilities_ignore",
             "caption": "CPU Vulnerabilities: Ignore",
             "description": "Any item matching this Python regex will be ignored. Can be specified multiple times. Example: `(?i)linuxfabrik` for a case-insensitive match.",
@@ -246,7 +264,7 @@
             },
             "uuid": "1c3826a8-bfc7-43e2-9b98-85e9218f1af2"
         },
-        "3": {
+        "4": {
             "varname": "cpu_vulnerabilities_match",
             "caption": "CPU Vulnerabilities: Match",
             "description": "Filter by this Python regular expression. Case-sensitive by default; use `(?i)` for case-insensitive matching. Can be specified multiple times. If both `--match` and `--ignore` are given, an item must match `--match` AND not match `--ignore` to be reported (include first, exclude second). Examples: `(?i)example` to match \"example\" regardless of case. `^(?!.*example).*$` to match any string except \"example\" (negative lookahead).",
@@ -257,7 +275,7 @@
             },
             "uuid": "cc1134c8-bcee-46e9-9542-6846e5183bf2"
         },
-        "4": {
+        "5": {
             "varname": "cpu_vulnerabilities_no_match_severity",
             "caption": "CPU Vulnerabilities: No Match Severity",
             "description": "State to report when no item matches the filters and nothing is checked.",
@@ -270,7 +288,7 @@
             },
             "uuid": "adf0487f-f37d-43c4-944c-2976bc6bdeae"
         },
-        "5": {
+        "6": {
             "varname": "cpu_vulnerabilities_no_perfdata",
             "caption": "CPU Vulnerabilities: No Perfdata?",
             "description": "Suppress the performance data section from the output. The status message and the exit code are unaffected, so alerting keeps working while trending data is dropped.",
@@ -279,7 +297,7 @@
             "settings": {},
             "uuid": "5646146f-6deb-404e-bfa4-f443dd7ddcc3"
         },
-        "6": {
+        "7": {
             "varname": "cpu_vulnerabilities_severity",
             "caption": "CPU Vulnerabilities: Severity",
             "description": "Severity for alerting. Applies to a vulnerability the CPU is affected by that has no mitigation in effect.",
@@ -292,7 +310,7 @@
             },
             "uuid": "c6bcc898-43ce-45a8-93ae-4688fe37a831"
         },
-        "7": {
+        "8": {
             "varname": "cpu_vulnerabilities_unknown_severity",
             "caption": "CPU Vulnerabilities: Unknown Severity",
             "description": "State to report for a vulnerability whose state cannot be determined, and for a kernel that publishes no vulnerability information at all. A guest sees only what its hypervisor hands through and regularly cannot decide, which is why this defaults to not alerting.",

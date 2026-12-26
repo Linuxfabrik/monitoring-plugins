@@ -195,6 +195,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '-c',
         '--critical',
         help='CRIT threshold for the percentage of the expected paths that are usable, '
@@ -632,6 +640,7 @@ def main():
             headline.append(f'{name} is not among the maps multipathd holds')
             table_data.append(
                 {
+                    'row_state': STATE_CRIT,
                     'dm_state': '-',
                     'map': name,
                     'paths': '-',
@@ -703,6 +712,7 @@ def main():
             status = f'{len(report["usable"])} usable'
         table_data.append(
             {
+                'row_state': report['state'],
                 'dm_state': report['dm_state'],
                 'map': name,
                 'paths': f'{len(report["usable"])}/{report["expected"]}',
@@ -797,7 +807,10 @@ def main():
         else:
             keys = ['map', 'paths', 'state']
             headers = ['Map', 'Usable/Expected', 'State']
-        msg += '\n\n' + lib.base.get_table(table_data, keys, header=headers)
+        display_rows = table_data
+        if args.BRIEF:
+            display_rows = [row for row in table_data if row['row_state'] != STATE_OK]
+        msg += '\n\n' + lib.base.get_table(display_rows, keys, header=headers)
 
     # over and out
     lib.base.oao(

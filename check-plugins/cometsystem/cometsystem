@@ -60,6 +60,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '--insecure',
         help=lib.args.help('--insecure'),
         dest='INSECURE',
@@ -235,7 +243,8 @@ def main():
                 f'{value["unit"]}'
                 f'{lib.base.state2str(channel_state, prefix=" ")}'
             )
-            table_data.append(value)
+            if not args.BRIEF or channel_state != STATE_OK:
+                table_data.append(value)
 
     # build the message
     msg += f' on {result["devname"]} SN {result["devsn"]}.\n\n'

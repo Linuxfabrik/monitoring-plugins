@@ -31,7 +31,7 @@ Checks the deployment status of applications on a WildFly/JBoss AS server via it
 ## Help
 
 ```text
-usage: wildfly-deployment-status [-h] [-V] [--always-ok]
+usage: wildfly-deployment-status [-h] [-V] [--always-ok] [--brief]
                                  [--deployment DEPLOYMENT] [--insecure]
                                  [--instance INSTANCE]
                                  [--mode {standalone,domain}] [--no-perfdata]
@@ -47,6 +47,11 @@ options:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
+  --brief               Hide the rows that are within the thresholds and show
+                        only those in a WARN or CRIT state. Perfdata and
+                        alerting are unaffected: every item still emits
+                        performance data and still drives the overall check
+                        state, so this is safe to leave on.
   --deployment DEPLOYMENT
                         Application deployment name to check. Can be specified
                         multiple times. If not specified, all deployments are

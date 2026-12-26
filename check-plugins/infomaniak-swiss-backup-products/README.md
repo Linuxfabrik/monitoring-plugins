@@ -41,7 +41,7 @@ Checks Infomaniak Swiss Backup product details via the Infomaniak API. Alerts wh
 
 ```text
 usage: infomaniak-swiss-backup-products [-h] [-V] --account-id ACCOUNT_ID
-                                        [--always-ok]
+                                        [--always-ok] [--brief]
                                         [--cache-expire CACHE_EXPIRE]
                                         [-c CRIT]
                                         [--ignore-customer IGNORE_CUSTOMER]
@@ -65,6 +65,11 @@ options:
   --account-id ACCOUNT_ID
                         Infomaniak Account-ID.
   --always-ok           Always returns OK.
+  --brief               Hide the rows that are within the thresholds and show
+                        only those in a WARN or CRIT state. Perfdata and
+                        alerting are unaffected: every item still emits
+                        performance data and still drives the overall check
+                        state, so this is safe to leave on.
   --cache-expire CACHE_EXPIRE
                         The amount of time after which the credential/data
                         cache expires, in minutes. `0` disables the cache.

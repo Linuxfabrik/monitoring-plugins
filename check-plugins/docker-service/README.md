@@ -40,8 +40,8 @@ Checks the health of Docker Swarm services: how many of the expected tasks (cont
 ## Help
 
 ```text
-usage: docker-service [-h] [-V] [--always-ok] [--check-distribution] [-c CRIT]
-                      [--ignore IGNORE] [--lengthy]
+usage: docker-service [-h] [-V] [--always-ok] [--brief] [--check-distribution]
+                      [-c CRIT] [--ignore IGNORE] [--lengthy]
                       [--no-match-severity {ok,warn,crit,unknown}]
                       [--no-perfdata] [--service SERVICE] [--timeout TIMEOUT]
                       [-w WARN]
@@ -67,6 +67,11 @@ options:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
+  --brief               Hide the rows that are within the thresholds and show
+                        only those in a WARN or CRIT state. Perfdata and
+                        alerting are unaffected: every item still emits
+                        performance data and still drives the overall check
+                        state, so this is safe to leave on.
   --check-distribution  Also warn when a service has more tasks on a single
                         node than an even spread across all swarm nodes would
                         place there (optimal = ceil(expected / number of

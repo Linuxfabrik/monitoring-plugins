@@ -108,6 +108,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '-c',
         '--critical',
         help='CRIT threshold for the number of days a certificate has left. '
@@ -414,6 +422,7 @@ def main():
             'ca': request.get('CA', ''),
             'status': f'{status}, stuck' if stuck else status,
             'left': format_left(seconds_left),
+            'row_state': item_state,
             'state': lib.base.state2str(item_state, empty_ok=False),
         }
         if args.LENGTHY:
@@ -509,8 +518,11 @@ def main():
     else:
         keys = ['id', 'ca', 'status', 'left', 'state']
         headers = ['Request', 'CA', 'Status', 'Validity', 'State']
+    display_rows = table_data
+    if args.BRIEF:
+        display_rows = [row for row in table_data if row['row_state'] != STATE_OK]
     msg += '\n\n' + lib.base.get_table(
-        table_data,
+        display_rows,
         keys,
         header=headers,
     )

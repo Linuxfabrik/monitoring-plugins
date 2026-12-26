@@ -79,6 +79,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '-c',
         '--critical',
         help='Query runtime in seconds that triggers CRIT. '
@@ -296,16 +304,17 @@ def main():
             crit_count += 1
         elif item_state == STATE_WARN:
             warn_count += 1
-        table_data.append(
-            {
-                'id': row.get('id') or '',
-                'user': row.get('user') or '',
-                'db': row.get('db') or '',
-                'runtime': f'{runtime}s',
-                'statement': truncate_statement(row.get('statement'), args.LENGTHY),
-                'state': lib.base.state2str(item_state),
-            }
-        )
+        if not args.BRIEF or item_state != STATE_OK:
+            table_data.append(
+                {
+                    'id': row.get('id') or '',
+                    'user': row.get('user') or '',
+                    'db': row.get('db') or '',
+                    'runtime': f'{runtime}s',
+                    'statement': truncate_statement(row.get('statement'), args.LENGTHY),
+                    'state': lib.base.state2str(item_state),
+                }
+            )
 
     # build the message
     n_total = len(rows)

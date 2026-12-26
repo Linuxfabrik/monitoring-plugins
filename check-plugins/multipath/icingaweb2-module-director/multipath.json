@@ -5,6 +5,9 @@
                 "--always-ok": {
                     "set_if": "$multipath_always_ok$"
                 },
+                "--brief": {
+                    "set_if": "$multipath_brief$"
+                },
                 "--critical": {
                     "value": "$multipath_critical$"
                 },
@@ -103,6 +106,11 @@
                     "datafield_id": 12,
                     "is_required": "n",
                     "var_filter": null
+                },
+                {
+                    "datafield_id": 13,
+                    "is_required": "n",
+                    "var_filter": null
                 }
             ],
             "imports": [],
@@ -158,6 +166,7 @@
             "vars": {
                 "criticality": "A",
                 "multipath_always_ok": false,
+                "multipath_brief": false,
                 "multipath_critical": "50:",
                 "multipath_ignore": [],
                 "multipath_lengthy": true,
@@ -280,6 +289,15 @@
             "uuid": "3571e54e-d282-46e3-8c15-369423b0dcca"
         },
         "2": {
+            "varname": "multipath_brief",
+            "caption": "Multipath: Brief?",
+            "description": "Hide the rows that are within the thresholds and show only those in a WARN or CRIT state. Perfdata and alerting are unaffected: every item still emits performance data and still drives the overall check state, so this is safe to leave on.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "5887bf11-0269-49a7-831e-930433be5898"
+        },
+        "3": {
             "varname": "multipath_critical",
             "caption": "Multipath: Critical",
             "description": "CRIT threshold for the percentage of the expected paths that are usable, compared as a Nagios range. Supports Nagios ranges. Example: `--critical=1:` alerts only once a map has no usable path left.",
@@ -290,7 +308,7 @@
             },
             "uuid": "00b34d13-a0da-4537-9daa-6d27905b6f79"
         },
-        "3": {
+        "4": {
             "varname": "multipath_expected_paths",
             "caption": "Multipath: Expected Paths",
             "description": "Expected number of paths per multipath map. A LUN in a fabric normally has the same number of paths as every other one, so one value covers the whole host, including the first run and a map whose paths were already missing when the check first saw it. `--map` pins a single map that has a different number. Example: `--expected-paths=4` on a host with two HBAs and two controllers.",
@@ -301,7 +319,7 @@
             },
             "uuid": "622510c3-82fb-485a-b09c-5dadf457a53e"
         },
-        "4": {
+        "5": {
             "varname": "multipath_ignore",
             "caption": "Multipath: Ignore",
             "description": "Any item matching this Python regex will be ignored. Can be specified multiple times. Example: `(?i)linuxfabrik` for a case-insensitive match.",
@@ -312,7 +330,7 @@
             },
             "uuid": "cb099638-d3b5-4bfe-9441-d8c6c85adda5"
         },
-        "5": {
+        "6": {
             "varname": "multipath_lengthy",
             "caption": "Multipath: Lengthy?",
             "description": "Extended reporting.",
@@ -321,7 +339,7 @@
             "settings": {},
             "uuid": "bb0d2e64-f976-45e0-8def-501eeacce7ec"
         },
-        "6": {
+        "7": {
             "varname": "multipath_map",
             "caption": "Multipath: Map",
             "description": "Check this multipath map and, optionally, the number of paths it is expected to have, written as `name=count`. The name is the alias where the host uses one, and the WWID otherwise. Without `=count` the map is graded against `--expected-paths`, and against the most paths it has been seen with where that is not given either. Can be specified multiple times; if given at least once, only the named maps are checked. Example: `--map=mpatha=4` alerts when the `mpatha` map does not have its four paths, even after one of them disappeared from the map entirely. Example: `--map=mpathb` checks `mpathb` against the most paths it has been seen with.",
@@ -332,7 +350,7 @@
             },
             "uuid": "8527a1fa-fc4e-4d60-9a66-57375c946384"
         },
-        "7": {
+        "8": {
             "varname": "multipath_marginal_severity",
             "caption": "Multipath: Marginal Severity",
             "description": "State to report for a path multipathd has declared marginal, which means it went up and down often enough that the daemon keeps it out of the normal path groups.",
@@ -345,7 +363,7 @@
             },
             "uuid": "43e58710-b6da-4048-b191-9dee87fbed7b"
         },
-        "8": {
+        "9": {
             "varname": "multipath_no_maps_severity",
             "caption": "Multipath: No Maps Severity",
             "description": "State to report when multipathd holds no map at all. A map whose last path disappears is flushed rather than kept with zero paths, so this is not necessarily a host without multipathed storage.",
@@ -358,7 +376,7 @@
             },
             "uuid": "02b2c7a7-40f9-4319-b921-2b809c41495e"
         },
-        "9": {
+        "10": {
             "varname": "multipath_no_match_severity",
             "caption": "Multipath: No Match Severity",
             "description": "State to report when no item matches the filters and nothing is checked.",
@@ -371,7 +389,7 @@
             },
             "uuid": "dc78a708-2fdf-4645-a79d-a1dde107d9db"
         },
-        "10": {
+        "11": {
             "varname": "multipath_no_perfdata",
             "caption": "Multipath: No Perfdata?",
             "description": "Suppress the performance data section from the output. The status message and the exit code are unaffected, so alerting keeps working while trending data is dropped.",
@@ -380,7 +398,7 @@
             "settings": {},
             "uuid": "f277612b-aba4-4450-912e-c8f9d6787255"
         },
-        "11": {
+        "12": {
             "varname": "multipath_timeout",
             "caption": "Multipath: Timeout",
             "description": "Network timeout in seconds.",
@@ -391,7 +409,7 @@
             },
             "uuid": "0b796a7f-e570-429c-8d59-ba054984fbe5"
         },
-        "12": {
+        "13": {
             "varname": "multipath_warning",
             "caption": "Multipath: Warning",
             "description": "WARN threshold for the percentage of the expected paths that are usable, compared as a Nagios range. Supports Nagios ranges. Example: `--warning=60:` tolerates losing up to 40% of the paths before warning.",

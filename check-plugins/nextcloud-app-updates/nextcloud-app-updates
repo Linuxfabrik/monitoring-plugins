@@ -74,6 +74,14 @@ def parse_args():
     # range expressions. The compared value is the age of a pending update in
     # hours, so "72" warns once an update has been available for more than 72h.
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '-c',
         '--critical',
         help='CRIT threshold for how long an app update may stay available, in hours. '
@@ -343,14 +351,15 @@ def main():
     for app_id in sorted(all_apps):
         update = update_info.get(app_id)
         app_state = update['state'] if update else STATE_OK
-        table_data.append(
-            {
-                'app': app_id,
-                'installed': all_apps[app_id],
-                'available': update['version'] if update else '-',
-                'status': lib.base.state2str(app_state, empty_ok=False),
-            }
-        )
+        if not args.BRIEF or app_state != STATE_OK:
+            table_data.append(
+                {
+                    'app': app_id,
+                    'installed': all_apps[app_id],
+                    'available': update['version'] if update else '-',
+                    'status': lib.base.state2str(app_state, empty_ok=False),
+                }
+            )
 
     if table_data:
         keys = ['app', 'installed', 'available', 'status']

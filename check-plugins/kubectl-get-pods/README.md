@@ -7,6 +7,7 @@ Checks the health and status of Kubernetes pods by running `kubectl get pods` an
 
 **Important Notes:**
 
+* `--brief` hides healthy pods but keeps pods with an unknown state. The metrics count every pod selected by `--query`.
 * OIDC-based login to Kubernetes is not yet supported.
 * For the `--query` parameter, the following columns can be used: `namespace` (TEXT), `name` (TEXT), `ready` (TEXT), `status` (TEXT), `restarts` (INT), `age` (INT), `ip` (TEXT).
 
@@ -33,7 +34,7 @@ Checks the health and status of Kubernetes pods by running `kubectl get pods` an
 ## Help
 
 ```text
-usage: kubectl-get-pods [-h] [-V] [--all-namespaces] [--always-ok]
+usage: kubectl-get-pods [-h] [-V] [--all-namespaces] [--always-ok] [--brief]
                         [--kubeconfig KUBECONFIG] [--no-perfdata]
                         [--query QUERY] [--severity {warn,crit}]
 
@@ -50,6 +51,11 @@ options:
                         context is ignored even if specified with
                         `--namespace`.
   --always-ok           Always returns OK.
+  --brief               Hide the rows that are within the thresholds and show
+                        only those in a WARN or CRIT state. Perfdata and
+                        alerting are unaffected: every item still emits
+                        performance data and still drives the overall check
+                        state, so this is safe to leave on.
   --kubeconfig KUBECONFIG
                         Path to the kubeconfig file. Default:
                         /var/spool/icinga2/.kubeconfig

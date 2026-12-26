@@ -42,12 +42,12 @@ Checks the overall system health reported by a Redfish-compatible server via the
 ## Help
 
 ```text
-usage: redfish-systems [-h] [-V] [--always-ok] [--cache-expire CACHE_EXPIRE]
-                       [--ignore IGNORE] [--insecure] [--inventory]
-                       [--no-insecure] [--no-perfdata] [--no-proxy]
-                       [--password PASSWORD] [--proxy PROXY]
-                       [--retries RETRIES] [--timeout TIMEOUT] --url URL
-                       [--username USERNAME] [--verbose]
+usage: redfish-systems [-h] [-V] [--always-ok] [--brief]
+                       [--cache-expire CACHE_EXPIRE] [--ignore IGNORE]
+                       [--insecure] [--inventory] [--no-insecure]
+                       [--no-perfdata] [--no-proxy] [--password PASSWORD]
+                       [--proxy PROXY] [--retries RETRIES] [--timeout TIMEOUT]
+                       --url URL [--username USERNAME] [--verbose]
 
 Checks the overall system health reported by a Redfish-compatible server via
 the Redfish API. Reports every system member with its identification
@@ -63,6 +63,11 @@ options:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
+  --brief               Hide the rows that are within the thresholds and show
+                        only those in a WARN or CRIT state. Perfdata and
+                        alerting are unaffected: every item still emits
+                        performance data and still drives the overall check
+                        state, so this is safe to leave on.
   --cache-expire CACHE_EXPIRE
                         The amount of time after which the credential/data
                         cache expires, in minutes. Default: 5

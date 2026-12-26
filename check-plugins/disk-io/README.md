@@ -50,7 +50,7 @@ This check is cross-platform and works on Linux, Windows, and all psutil-support
 
 ```text
 usage: disk-io [-h] [-V] [--always-ok] [--await-critical AWAIT_CRIT]
-               [--await-warning AWAIT_WARN] [--count COUNT]
+               [--await-warning AWAIT_WARN] [--brief] [--count COUNT]
                [--include-unmounted] [--match MATCH]
                [--no-match-severity {ok,warn,crit,unknown}] [--no-perfdata]
                [--top TOP] [--warning WARN]
@@ -101,6 +101,11 @@ options:
                         busy HDD can sustain tens of milliseconds), so set it
                         to what is abnormal for your disks. Supports Nagios
                         ranges. Disabled by default.
+  --brief               Hide the rows that are within the thresholds and show
+                        only those in a WARN or CRIT state. Perfdata and
+                        alerting are unaffected: every item still emits
+                        performance data and still drives the overall check
+                        state, so this is safe to leave on.
   --count COUNT         Number of check runs the period averages (R15, W15)
                         and the await average cover; the thresholds apply to
                         these averages. Default: 5

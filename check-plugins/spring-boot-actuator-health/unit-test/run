@@ -19,6 +19,21 @@ from lib.globals import STATE_CRIT, STATE_OK, STATE_WARN
 
 TESTS = [
     {
+        'id': 'warn-brief-keeps-alerting-detail-of-healthy-component',
+        'test': 'stdout/app-up-all-components-ok,,0',
+        'params': '--brief --detail-severity=hikariConnectionPool,activeConnections,@10:20,@0:9',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['hikariConnectionPool ! activeConnections', "'diskSpace'=0"],
+        'assert-not-in': ['[OK]', '! Status'],
+    },
+    {
+        'id': 'ok-brief-summary-only',
+        'test': 'stdout/app-up-all-components-ok,,0',
+        'params': '--brief',
+        'assert-retc': STATE_OK,
+        'assert-regex': r'^[^\n]+$',
+    },
+    {
         'id': 'ok-app-up-all-components-ok',
         'test': 'stdout/app-up-all-components-ok,,0',
         'assert-retc': STATE_OK,

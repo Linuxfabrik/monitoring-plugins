@@ -94,7 +94,7 @@ Default files checked:
 ## Help
 
 ```text
-usage: file-ownership [-h] [-V] [--always-ok] [--filename FILES]
+usage: file-ownership [-h] [-V] [--always-ok] [--brief] [--filename FILES]
                       [--no-default-files]
 
 Verifies that critical system files have the expected owner and group. Ships
@@ -106,6 +106,11 @@ options:
   -h, --help          show this help message and exit
   -V, --version       show program's version number and exit
   --always-ok         Always returns OK.
+  --brief             Hide the rows that are within the thresholds and show
+                      only those in a WARN or CRIT state. Perfdata and
+                      alerting are unaffected: every item still emits
+                      performance data and still drives the overall check
+                      state, so this is safe to leave on.
   --filename FILES    File to be checked. Format: `owner:group,path`. Can be
                       specified multiple times. User-supplied entries are
                       merged with the default file list. If the same path

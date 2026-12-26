@@ -59,6 +59,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '--filter',
         help='Only check virtual services whose NickName contains this string.',
         dest='FILTER',
@@ -200,16 +208,18 @@ def main():
         if not args.FILTER or args.FILTER in name:
             count += 1
             status = service.find('Status').text  # = Up, Down, Unchecked
+            service_state = STATE_OK
             if status.lower() == 'down':
                 service_state = lib.base.str2state(args.SEVERITY)
                 status = f'{status}{lib.base.state2str(service_state, prefix=" ")}'
                 state = lib.base.get_worst(state, service_state)
-            table.append(
-                {
-                    'name': name,
-                    'status': status,
-                }
-            )
+            if not args.BRIEF or service_state != STATE_OK:
+                table.append(
+                    {
+                        'name': name,
+                        'status': status,
+                    }
+                )
 
     # build the message
     msg = f'{count} {lib.txt.pluralize("service", count)} checked. '

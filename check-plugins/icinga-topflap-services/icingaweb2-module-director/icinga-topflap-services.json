@@ -5,6 +5,9 @@
                 "--always-ok": {
                     "set_if": "$icinga_topflap_services_always_ok$"
                 },
+                "--brief": {
+                    "set_if": "$icinga_topflap_services_brief$"
+                },
                 "--critical": {
                     "value": "$icinga_topflap_services_critical$"
                 },
@@ -101,6 +104,11 @@
                     "datafield_id": 12,
                     "is_required": "n",
                     "var_filter": null
+                },
+                {
+                    "datafield_id": 13,
+                    "is_required": "n",
+                    "var_filter": null
                 }
             ],
             "imports": [],
@@ -156,6 +164,7 @@
             "vars": {
                 "criticality": "C",
                 "icinga_topflap_services_always_ok": false,
+                "icinga_topflap_services_brief": false,
                 "icinga_topflap_services_critical": "50",
                 "icinga_topflap_services_insecure": false,
                 "icinga_topflap_services_lookback": 14400,
@@ -180,6 +189,15 @@
             "uuid": "b4a8beda-d957-425f-b149-47bf7e56a1cc"
         },
         "2": {
+            "varname": "icinga_topflap_services_brief",
+            "caption": "Icinga Topflap Services: Brief?",
+            "description": "Hide the rows that are within the thresholds and show only those in a WARN or CRIT state. Perfdata and alerting are unaffected: every item still emits performance data and still drives the overall check state, so this is safe to leave on.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "ec5f651f-849e-44ac-b05d-471d8ec98c34"
+        },
+        "3": {
             "varname": "icinga_topflap_services_critical",
             "caption": "Icinga Topflap Services: Critical",
             "description": "CRIT threshold for the number of state changes per service within the lookback period. Supports Nagios ranges.",
@@ -190,7 +208,7 @@
             },
             "uuid": "30d51105-91db-4841-b735-6cdb5b39bdbe"
         },
-        "3": {
+        "4": {
             "varname": "icinga_topflap_services_insecure",
             "caption": "Icinga Topflap Services: Insecure?",
             "description": "This option explicitly allows insecure SSL connections.",
@@ -199,7 +217,7 @@
             "settings": {},
             "uuid": "82ea7e90-21e8-4408-a07e-649e3cb2c88f"
         },
-        "4": {
+        "5": {
             "varname": "icinga_topflap_services_lookback",
             "caption": "Icinga Topflap Services: Lookback",
             "description": "State changes are counted within this window. Time window in seconds to look back over, ending at the moment of the run. Only what falls within it is counted, so what is reported is how often something happened lately rather than a total that keeps growing for as long as the source is kept. Example: `--lookback=7200`.",
@@ -210,7 +228,7 @@
             },
             "uuid": "1d00469b-efee-425b-81a7-5f529cc6fe52"
         },
-        "5": {
+        "6": {
             "varname": "icinga_topflap_services_no_proxy",
             "caption": "Icinga Topflap Services: No Proxy?",
             "description": "Do not use a proxy, not even one the environment names. Overrides `--proxy`.",
@@ -219,7 +237,7 @@
             "settings": {},
             "uuid": "3887d1eb-90f5-46ae-b3ea-28affe1768b7"
         },
-        "6": {
+        "7": {
             "varname": "icinga_topflap_services_password",
             "caption": "Icinga Topflap Services: Password",
             "description": "Icinga Web 2 password. Takes precedence over the value in `--pwfile`.",
@@ -230,7 +248,7 @@
             },
             "uuid": "e735c2fc-102f-4736-a8d3-e37f58cf66bb"
         },
-        "7": {
+        "8": {
             "varname": "icinga_topflap_services_proxy",
             "caption": "Icinga Topflap Services: Proxy",
             "description": "Proxy to reach the target through. The scheme defaults to `http` when omitted. Overrides the proxy the environment names (`http_proxy`, `https_proxy`, `all_proxy`) together with the exceptions it lists in `no_proxy`, and is itself overridden by `--no-proxy`. Without either parameter the environment applies. Credentials belong into the environment variable rather than here, because a command-line argument is visible to every user on the host. Example: `--proxy=http://proxy.example.com:3128`.",
@@ -241,7 +259,7 @@
             },
             "uuid": "32fc737c-5a13-47ba-ba45-e151af71fed9"
         },
-        "8": {
+        "9": {
             "varname": "icinga_topflap_services_pwfile",
             "caption": "Icinga Topflap Services: Pwfile",
             "description": "Path to a password file containing \"url\", \"user\" and \"password\" for Icinga Web 2. Example: `--pwfile=/var/spool/icinga2/.icingaweb`.",
@@ -252,7 +270,7 @@
             },
             "uuid": "7fbb2f36-5f41-4984-b30c-c7ba111cc09f"
         },
-        "9": {
+        "10": {
             "varname": "icinga_topflap_services_timeout",
             "caption": "Icinga Topflap Services: Timeout",
             "description": "Network timeout in seconds.",
@@ -263,7 +281,7 @@
             },
             "uuid": "b0e5773a-6977-4b16-9fa8-a556bb5bdba7"
         },
-        "10": {
+        "11": {
             "varname": "icinga_topflap_services_url",
             "caption": "Icinga Topflap Services: URL",
             "description": "Icinga DB event history URL including filter parameters. Takes precedence over the value in `--pwfile`. Example: `--url https://icinga/icingaweb2/icingadb/history?limit=250`.",
@@ -274,7 +292,7 @@
             },
             "uuid": "e49c0f03-8225-4d13-baa3-acb77915a470"
         },
-        "11": {
+        "12": {
             "varname": "icinga_topflap_services_username",
             "caption": "Icinga Topflap Services: Username",
             "description": "Icinga Web 2 username. Takes precedence over the value in `--pwfile`.",
@@ -285,7 +303,7 @@
             },
             "uuid": "81bec76b-e40a-4c4c-9ab0-091332475b99"
         },
-        "12": {
+        "13": {
             "varname": "icinga_topflap_services_warning",
             "caption": "Icinga Topflap Services: Warning",
             "description": "WARN threshold for the number of state changes per service within the lookback period. Supports Nagios ranges.",

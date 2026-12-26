@@ -60,6 +60,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '--insecure',
         help=lib.args.help('--insecure'),
         dest='INSECURE',
@@ -280,6 +288,8 @@ def main():
             cnt_warn += 1
         if service_state == STATE_CRIT:
             cnt_crit += 1
+        if args.BRIEF and service_state == STATE_OK:
+            continue
         table_data.append(
             {
                 'name': service['name'],
@@ -310,13 +320,14 @@ def main():
                 ),
             }
         )
-    if table_data:
+    if table_data and not args.BRIEF:
         msg += '\n'
         msg += lib.base.get_table(
             table_data,
             ['title', 'type', 'starts_at', 'ends_at'],
             header=['Maintenance', 'Type', 'Start', 'End'],
         )
+    if table_data:
         # get newest maintenance task
         started = lib.time.timestr2epoch(
             result['maintenances'][0]['starts_at'],
@@ -347,7 +358,7 @@ def main():
                 ),
             }
         )
-    if table_data:
+    if table_data and not args.BRIEF:
         msg += '\n'
         msg += lib.base.get_table(
             table_data,

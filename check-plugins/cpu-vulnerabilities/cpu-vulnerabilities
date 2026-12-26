@@ -234,6 +234,14 @@ def parse_args():
     # hidden test hook: prefix every path the check reads, so a fixture tree can
     # stand in for the host's filesystem without touching the host
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '--config-root',
         help=argparse.SUPPRESS,
         dest='CONFIG_ROOT',
@@ -455,6 +463,7 @@ def main():
         state = lib.base.get_worst(state, item_state)
         table_data.append(
             {
+                'row_state': item_state,
                 'name': name,
                 'report': report,
                 'state': f'{verdict}{lib.base.state2str(item_state, prefix=" ")}',
@@ -553,8 +562,11 @@ def main():
 
     # build table output
     if table_data:
+        display_rows = table_data
+        if args.BRIEF:
+            display_rows = [row for row in table_data if row['row_state'] != STATE_OK]
         msg += '\n\n' + lib.base.get_table(
-            table_data,
+            display_rows,
             ['name', 'report', 'state'],
             header=['Vulnerability', 'Kernel Report', 'State'],
         )

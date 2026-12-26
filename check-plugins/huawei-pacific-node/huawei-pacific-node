@@ -76,6 +76,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '--cache-expire',
         help=lib.args.help('--cache-expire') + ' Default: %(default)s',
         dest='CACHE_EXPIRE',
@@ -367,12 +375,11 @@ def main():
         # One state per node, in the last column. IcingaWeb replaces a state with an icon,
         # which shifts everything to the right of it, so a second one mid-row would break
         # the table. Which aspect is at fault stays readable in the columns in front of it.
-        node['state'] = lib.base.state2str(
-            lib.base.get_worst(
-                running_state, oam_state, error_state, node_warranty_state
-            ),
-            empty_ok=False,
+        row_state = lib.base.get_worst(
+            running_state, oam_state, error_state, node_warranty_state
         )
+        node['state'] = lib.base.state2str(row_state, empty_ok=False)
+        node['row_state'] = row_state
 
         table_data.append(node)
 
@@ -439,8 +446,11 @@ def main():
                 'State',
             ]
 
+        display_rows = table_data
+        if args.BRIEF:
+            display_rows = [row for row in table_data if row['row_state'] != STATE_OK]
         msg += lib.base.get_table(
-            table_data, keys, header=headers, missing='--', hide_empty=True
+            display_rows, keys, header=headers, missing='--', hide_empty=True
         )
 
     if args.VERBOSE:

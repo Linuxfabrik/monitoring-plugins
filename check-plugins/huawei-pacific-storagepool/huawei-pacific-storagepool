@@ -93,6 +93,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '--cache-expire',
         help=lib.args.help('--cache-expire') + ' Default: %(default)s',
         dest='CACHE_EXPIRE',
@@ -530,8 +538,10 @@ def main():
                 _max=100,
             )
 
+        row_state = lib.base.get_worst(pool_state, usage_state)
         table_data.append(
             {
+                'row_state': row_state,
                 'free': lib.human.bytes2human(free) if free is not None else '--',
                 'id': pool.get('storagePoolId'),
                 'name': pool.get('storagePoolName'),
@@ -549,9 +559,7 @@ def main():
                 # an icon, which shifts everything to the right of it, so a second one
                 # mid-row would break the table. The usage column in front of it says
                 # whether it was the fill level rather than the pool itself.
-                'state': lib.base.state2str(
-                    lib.base.get_worst(pool_state, usage_state), empty_ok=False
-                ),
+                'state': lib.base.state2str(row_state, empty_ok=False),
                 'status': lib.huawei_pacific.get_pool_status(pool.get('status')),
                 'total': lib.human.bytes2human(total) if total is not None else '--',
                 'usage': '--' if used_percent is None else f'{used_percent:.0f}%',
@@ -615,8 +623,11 @@ def main():
     else:
         keys = ['name', 'used', 'total', 'usage', 'status', 'state']
         headers = ['Name', 'Used', 'Total', 'Usage', 'Status', 'State']
+    display_rows = table_data
+    if args.BRIEF:
+        display_rows = [row for row in table_data if row['row_state'] != STATE_OK]
     msg += '\n\n' + lib.base.get_table(
-        table_data, keys, header=headers, missing='--', hide_empty=True
+        display_rows, keys, header=headers, missing='--', hide_empty=True
     )
 
     if args.VERBOSE:

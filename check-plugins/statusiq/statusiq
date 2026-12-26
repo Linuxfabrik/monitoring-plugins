@@ -58,6 +58,14 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--brief',
+        help=lib.args.help('--brief'),
+        dest='BRIEF',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
         '--insecure',
         help=lib.args.help('--insecure'),
         dest='INSECURE',
@@ -195,6 +203,7 @@ def main():
         state = lib.base.get_worst(state, item_state)
         table_data.append(
             {
+                'row_state': item_state,
                 'title': title,
                 'pubdate': pubdate,  # Thu, 06 Mar 2025 14:44:59 +0100
                 'state_hr': lib.base.state2str(item_state, empty_ok=False),
@@ -211,8 +220,11 @@ def main():
     }.get(state, 'Everything is ok')
     msg += f' @ {args.URL}'
     if table_data:
+        display_rows = table_data
+        if args.BRIEF:
+            display_rows = [row for row in table_data if row['row_state'] != STATE_OK]
         msg += '\n\n' + lib.base.get_table(
-            table_data,
+            display_rows,
             ['title', 'pubdate', 'state_hr'],
             header=['Component Name', 'Published', 'State'],
         )

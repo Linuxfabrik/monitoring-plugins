@@ -37,7 +37,7 @@ Checks the status and capacity usage of all storage pools on a Huawei OceanStor 
 ## Help
 
 ```text
-usage: huawei-pacific-storagepool [-h] [-V] [--always-ok]
+usage: huawei-pacific-storagepool [-h] [-V] [--always-ok] [--brief]
                                   [--cache-expire CACHE_EXPIRE] [-c CRIT]
                                   [--ignore IGNORE] [--insecure] [--lengthy]
                                   [--match MATCH] [--no-insecure]
@@ -46,8 +46,8 @@ usage: huawei-pacific-storagepool [-h] [-V] [--always-ok]
                                   [--password PASSWORD]
                                   [--password-file PASSWORD_FILE]
                                   [--proxy PROXY] [--scope SCOPE]
-                                  [--timeout TIMEOUT] -u URL
-                                  --username USERNAME [-v] [-w WARN]
+                                  [--timeout TIMEOUT] -u URL --username
+                                  USERNAME [-v] [-w WARN]
 
 Checks the status and capacity usage of all storage pools on a Huawei
 OceanStor Pacific storage system via the REST API (/data_service/storagepool
@@ -59,6 +59,11 @@ options:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
+  --brief               Hide the rows that are within the thresholds and show
+                        only those in a WARN or CRIT state. Perfdata and
+                        alerting are unaffected: every item still emits
+                        performance data and still drives the overall check
+                        state, so this is safe to leave on.
   --cache-expire CACHE_EXPIRE
                         The amount of time after which the credential/data
                         cache expires, in minutes. Default: 15

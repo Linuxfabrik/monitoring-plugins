@@ -37,8 +37,8 @@ Monitors network I/O throughput per interface over time. Calculates bytes per se
 ## Help
 
 ```text
-usage: network-io [-h] [-V] [--always-ok] [--count COUNT] [--critical CRIT]
-                  [--ignore IGNORE]
+usage: network-io [-h] [-V] [--always-ok] [--brief] [--count COUNT]
+                  [--critical CRIT] [--ignore IGNORE]
                   [--no-match-severity {ok,warn,crit,unknown}] [--no-perfdata]
                   [--warning WARN]
 
@@ -52,6 +52,11 @@ options:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
+  --brief               Hide the rows that are within the thresholds and show
+                        only those in a WARN or CRIT state. Perfdata and
+                        alerting are unaffected: every item still emits
+                        performance data and still drives the overall check
+                        state, so this is safe to leave on.
   --count COUNT         Number of consecutive checks the threshold must be
                         exceeded before alerting. Default: 5
   --critical CRIT       CRIT threshold for network I/O rx/tx rate over the

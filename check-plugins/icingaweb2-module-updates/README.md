@@ -56,7 +56,7 @@ Whether a module belongs to a package is asked of `rpm` or `dpkg`, whichever the
 
 ```text
 usage: icingaweb2-module-updates [-h] [-V] [--always-ok] [--branch BRANCH]
-                                 [--cache-expire CACHE_EXPIRE]
+                                 [--brief] [--cache-expire CACHE_EXPIRE]
                                  [--check-branch] [-c CRIT]
                                  [--extend-path EXTEND_PATH] [--ignore IGNORE]
                                  [--include-packaged] [--insecure] [--lengthy]
@@ -88,6 +88,11 @@ options:
                         each other, so the default already covers repositories
                         that disagree on the name and this rarely has to be
                         set. Example: `--branch=develop` Default: main
+  --brief               Hide the rows that are within the thresholds and show
+                        only those in a WARN or CRIT state. Perfdata and
+                        alerting are unaffected: every item still emits
+                        performance data and still drives the overall check
+                        state, so this is safe to leave on.
   --cache-expire CACHE_EXPIRE
                         The amount of time after which the credential/data
                         cache expires, in minutes. Default: 1440

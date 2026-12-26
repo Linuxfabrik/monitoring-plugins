@@ -17,6 +17,7 @@ Checks the age of the newest snapshot in a restic repository and alerts when the
 * Supports filtering by `--host`, `--path`, and `--tag`
 * Supports grouping snapshots by host, paths, and/or tags via `--group-by` (default: `host,paths`)
 * Shows the latest N snapshots per group via `--latest` (default: 3)
+* `--brief` hides groups whose newest snapshot is within the thresholds. The snapshot count still covers all groups.
 * Supports extended reporting via `--lengthy` (adds a Tags column)
 
 
@@ -36,7 +37,7 @@ Checks the age of the newest snapshot in a restic repository and alerts when the
 ## Help
 
 ```text
-usage: restic-snapshots [-h] [-V] [--always-ok] [-c CRIT]
+usage: restic-snapshots [-h] [-V] [--always-ok] [--brief] [-c CRIT]
                         [--group-by GROUP_BY] [--host HOST] [--latest LATEST]
                         [--lengthy] [--no-perfdata]
                         [--password-file PASSWORD_FILE] [--path PATH]
@@ -52,6 +53,11 @@ options:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
+  --brief               Hide the rows that are within the thresholds and show
+                        only those in a WARN or CRIT state. Perfdata and
+                        alerting are unaffected: every item still emits
+                        performance data and still drives the overall check
+                        state, so this is safe to leave on.
   -c, --critical CRIT   CRIT threshold for the age of the newest snapshot in
                         each group, in hours. Default: None
   --group-by GROUP_BY   Comma-separated list of fields to group snapshots by.

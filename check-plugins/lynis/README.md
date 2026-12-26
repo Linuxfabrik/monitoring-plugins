@@ -46,7 +46,7 @@ Lynis reads its settings from profile files. `default.prf` is the default profil
 ## Help
 
 ```text
-usage: lynis [-h] [-V] [--always-ok] [--audit-timeout AUDIT_TIMEOUT]
+usage: lynis [-h] [-V] [--always-ok] [--audit-timeout AUDIT_TIMEOUT] [--brief]
              [--configfile CONFIGFILE] [--connect-timeout CONNECT_TIMEOUT]
              [-c CRIT] [--disable-pseudo-terminal] [-H HOST]
              [--identity IDENTITY] [--interface INTERFACE] [--ipv4] [--ipv6]
@@ -82,6 +82,11 @@ options:
   --audit-timeout AUDIT_TIMEOUT
                         Seconds to wait for the audit of a single host to
                         finish. Default: 600 (seconds)
+  --brief               Hide the rows that are within the thresholds and show
+                        only those in a WARN or CRIT state. Perfdata and
+                        alerting are unaffected: every item still emits
+                        performance data and still drives the overall check
+                        state, so this is safe to leave on.
   --configfile CONFIGFILE
                         SSH: Alternative per-user configuration file. If a
                         configuration file is given on the command line, the
