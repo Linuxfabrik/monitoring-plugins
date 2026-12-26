@@ -11,6 +11,8 @@ Reports hardware temperature sensor readings (CPU, disk, chipset, etc.) in Celsi
 
 **Data Collection:**
 
+* `--match` selects sensors before `--ignore` excludes them. Both search the chip name followed by `_` and the label if present. Only selected sensors contribute to alerts and metrics.
+
 * Uses `psutil.sensors_temperatures()` to read temperature data from hardware sensors
 * Uses the hardware-defined high and critical thresholds for each sensor (no manual threshold configuration needed)
 
@@ -32,22 +34,33 @@ Reports hardware temperature sensor readings (CPU, disk, chipset, etc.) in Celsi
 
 ```text
 usage: sensors-temperatures [-h] [-V] [--always-ok] [--ignore IGNORE]
+                            [--match MATCH]
                             [--no-match-severity {ok,warn,crit,unknown}]
                             [--no-perfdata]
 
 Reports hardware temperature sensor readings (CPU, disk, chipset, etc.) in
 Celsius. Automatically checks against hardware-defined thresholds. Sensors can
-be filtered by name using --ignore with regular expressions. Alerts when any
-sensor exceeds its hardware-defined thresholds.
+be filtered by name using --match and --ignore with regular expressions.
+Alerts when any sensor exceeds its hardware-defined thresholds.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
   --ignore IGNORE       Ignore sensors matching this Python regular expression
-                        on the sensor name or label. Can be specified multiple
-                        times. Example: `--ignore="iwlwifi_1"` or
-                        `--ignore="^acpitz"`.
+                        on the sensor name or label. Case-sensitive by
+                        default. Can be specified multiple times. Examples:
+                        `--ignore="iwlwifi_1"` or `--ignore="(?i)^acpitz"`.
+  --match MATCH         Select sensors by chip name with optional _label
+                        suffix. Filter by this Python regular expression.
+                        Case-sensitive by default; use `(?i)` for case-
+                        insensitive matching. Can be specified multiple times.
+                        If both `--match` and `--ignore` are given, an item
+                        must match `--match` AND not match `--ignore` to be
+                        reported (include first, exclude second). Examples:
+                        `(?i)example` to match "example" regardless of case.
+                        `^(?!.*example).*$` to match any string except
+                        "example" (negative lookahead).
   --no-match-severity {ok,warn,crit,unknown}
                         State to report when no item matches the filters and
                         nothing is checked. Default: ok

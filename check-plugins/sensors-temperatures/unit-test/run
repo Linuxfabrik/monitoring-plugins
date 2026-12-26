@@ -35,6 +35,14 @@ from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 # (see psutil/tests/test_linux.py::TestSensorsTemperatures).
 TESTS = [
     {
+        'id': 'ok-match-case-sensitive-and-inline-flag',
+        'test': 'stdout/coretemp-and-acpitz-nominal,,0',
+        'params': '--match=^CORETEMP --match="(?i)^ACPITZ"',
+        'assert-retc': STATE_OK,
+        'assert-in': ['* acpitz: acpitz = 41.0'],
+        'assert-not-in': ['coretemp'],
+    },
+    {
         'id': 'ok-coretemp-and-acpitz-nominal',
         'test': 'stdout/coretemp-and-acpitz-nominal,,0',
         'assert-retc': STATE_OK,

@@ -22,7 +22,7 @@ Checks each backup device (slot) across all Infomaniak Swiss Backup products via
 
 * Queries the Infomaniak API for all Swiss Backup products and their device slots
 * Caches every successful API answer in a local SQLite database for `--cache-expire` minutes (default: 10). The cache is shared by `infomaniak-swiss-backup-devices` and `infomaniak-swiss-backup-products` and by all checks that use the same token
-* To monitor one customer per service, run the check once per customer and ignore every other tag with a negative lookahead, for example `--ignore-tag='^(?!tag03$)'`. In an Icinga custom variable, write the `$` as `$$`
+* `--match='^tag03$'` selects devices whose customer name, device name, username or any individual tag matches. `--ignore` and all field-specific exclusions take precedence. In an Icinga custom variable, write `$` as `$$`
 * Requires a Bearer Token with scope "swiss-backup" from Infomaniak
 * Output table is sorted by the "Tags" column
 
@@ -45,12 +45,14 @@ Checks each backup device (slot) across all Infomaniak Swiss Backup products via
 usage: infomaniak-swiss-backup-devices [-h] [-V] --account-id ACCOUNT_ID
                                        [--always-ok]
                                        [--cache-expire CACHE_EXPIRE] [-c CRIT]
+                                       [--ignore IGNORE]
                                        [--ignore-customer IGNORE_CUSTOMER]
                                        [--ignore-name IGNORE_NAME]
                                        [--ignore-tag IGNORE_TAG]
                                        [--ignore-user IGNORE_USER]
-                                       [--insecure] [--no-perfdata]
-                                       [--no-proxy] [--proxy PROXY]
+                                       [--insecure] [--match MATCH]
+                                       [--no-perfdata] [--no-proxy]
+                                       [--proxy PROXY]
                                        [--severity {warn,crit}]
                                        [--timeout TIMEOUT] --token TOKEN
                                        [-w WARN]
@@ -63,7 +65,7 @@ customer, name, tag, or user. API answers are kept in a local cache for
 example one per customer, share one set of API requests and stay below the API
 rate limit.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --account-id ACCOUNT_ID
@@ -73,7 +75,12 @@ options:
                         The amount of time after which the credential/data
                         cache expires, in minutes. `0` disables the cache.
                         Default: 10
-  -c, --critical CRIT   CRIT threshold in percent. Default: >= 95
+  -c CRIT, --critical CRIT
+                        CRIT threshold in percent. Default: >= 95
+  --ignore IGNORE       Exclude devices by customer, tag, device name or
+                        username. Uses Python regular expressions. Case-
+                        sensitive by default. Can be specified multiple times.
+                        Examples: `--ignore=^test` or `--ignore=(?i)^test`.
   --ignore-customer IGNORE_CUSTOMER
                         Any device whose product customer name matches this
                         Python regex will be ignored. Can be specified
@@ -93,6 +100,16 @@ options:
                         Example: `--ignore-user "(?i)testuser"`.
   --insecure            This option explicitly allows insecure SSL
                         connections.
+  --match MATCH         Select devices by customer, tag, device name or
+                        username. Filter by this Python regular expression.
+                        Case-sensitive by default; use `(?i)` for case-
+                        insensitive matching. Can be specified multiple times.
+                        If both `--match` and `--ignore` are given, an item
+                        must match `--match` AND not match `--ignore` to be
+                        reported (include first, exclude second). Examples:
+                        `(?i)example` to match "example" regardless of case.
+                        `^(?!.*example).*$` to match any string except
+                        "example" (negative lookahead).
   --no-perfdata         Suppress the performance data section from the output.
                         The status message and the exit code are unaffected,
                         so alerting keeps working while trending data is
@@ -113,7 +130,8 @@ options:
                         Severity for alerting on locked devices. Default: warn
   --timeout TIMEOUT     Network timeout in seconds. Default: 8 (seconds)
   --token TOKEN         Infomaniak API token.
-  -w, --warning WARN    WARN threshold in percent. Default: >= 90
+  -w WARN, --warning WARN
+                        WARN threshold in percent. Default: >= 90
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/infomaniak-swiss-backup-devices/

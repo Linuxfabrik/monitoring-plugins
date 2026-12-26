@@ -13,6 +13,7 @@ Checks for unexpectedly read-only mounted filesystems, such as a root filesystem
 **Data Collection:**
 
 * Reads `/proc/mounts` and checks the mount options for each entry
+* `--match='^/mnt/'` selects mount paths by regex. Exclusions take precedence. With `--regex-filters`, user-supplied exclusions also use regex searches: anchor paths with `^` and exact filesystem types with `^` and `$`. For example, `--regex-filters --extend-ignore-fstype='^(iso9660|lustre)$'` retains the built-in exclusions.
 * Skips filesystem types listed in `--ignore-fstype` (default: `ramfs`, `squashfs`). `--ignore-fstype` replaces this list, `--extend-ignore-fstype` appends to it
 * Skips mount points whose path starts with any `--ignore` prefix (default: `/dev/loop`, `/proc`, `/run/credentials`, `/snap`, `/sys/fs`, `/var/lib/docker/containers`). `--ignore` replaces this list, `--extend-ignore` appends to it
 
@@ -34,7 +35,7 @@ Checks for unexpectedly read-only mounted filesystems, such as a root filesystem
 ```text
 usage: fs-ro [-h] [-V] [--always-ok] [--extend-ignore EXTEND_IGNORE]
              [--extend-ignore-fstype EXTEND_IGNORE_FSTYPE] [--ignore IGNORE]
-             [--ignore-fstype IGNORE_FSTYPE]
+             [--ignore-fstype IGNORE_FSTYPE] [--match MATCH] [--regex-filters]
 
 Checks for unexpectedly read-only mounted filesystems, such as a root
 filesystem that switched to read-only due to disk errors. Ignores ramfs,
@@ -43,7 +44,7 @@ points can be excluded via --extend-ignore, additional filesystem types via
 --extend-ignore-fstype. Alerts when a read-only filesystem is detected that
 should be writable.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
@@ -72,6 +73,19 @@ options:
                         sensitive. Can be specified multiple times. Example:
                         `--ignore-fstype=squashfs --ignore-fstype=lustre`.
                         Default: ramfs, squashfs.
+  --match MATCH         Select mount points by path. Filter by this Python
+                        regular expression. Case-sensitive by default; use
+                        `(?i)` for case-insensitive matching. Can be specified
+                        multiple times. If both `--match` and `--ignore` are
+                        given, an item must match `--match` AND not match
+                        `--ignore` to be reported (include first, exclude
+                        second). Examples: `(?i)example` to match "example"
+                        regardless of case. `^(?!.*example).*$` to match any
+                        string except "example" (negative lookahead).
+  --regex-filters       Interpret user-supplied mount and filesystem type
+                        exclusions as case-sensitive Python regular
+                        expressions. Examples: `--ignore="^/mnt/"` or
+                        `--ignore-fstype="(?i)^iso9660$"`.
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/fs-ro/

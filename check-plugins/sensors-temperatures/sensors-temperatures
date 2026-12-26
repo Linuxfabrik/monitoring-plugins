@@ -12,7 +12,6 @@
 
 import argparse
 import json
-import re
 import sys
 import warnings
 from collections import Counter
@@ -49,11 +48,11 @@ except ImportError:
 
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122201'
+__version__ = '2026122601'
 
 DESCRIPTION = """Reports hardware temperature sensor readings (CPU, disk, chipset, etc.) in Celsius.
 Automatically checks against hardware-defined thresholds. Sensors can be filtered
-by name using --ignore with regular expressions.
+by name using --match and --ignore with regular expressions.
 Alerts when any sensor exceeds its hardware-defined thresholds."""
 
 
@@ -83,11 +82,19 @@ def parse_args():
     parser.add_argument(
         '--ignore',
         help='Ignore sensors matching this Python regular expression on the sensor name or label. '
-        'Can be specified multiple times. '
-        'Example: `--ignore="iwlwifi_1"` or `--ignore="^acpitz"`.',
+        'Case-sensitive by default. Can be specified multiple times. '
+        'Examples: `--ignore="iwlwifi_1"` or `--ignore="(?i)^acpitz"`.',
         dest='IGNORE',
         action='append',
         default=None,
+    )
+
+    parser.add_argument(
+        '--match',
+        help='Select sensors by chip name with optional _label suffix. '
+        + lib.args.help('--match'),
+        dest='MATCH',
+        action='append',
     )
 
     parser.add_argument(
@@ -205,14 +212,14 @@ def main():
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
 
-    if args.IGNORE is None:
-        args.IGNORE = []
-
-    # compile ignore patterns
-    try:
-        ignore_patterns = [re.compile(p) for p in args.IGNORE]
-    except re.error as e:
-        lib.base.cu(f'Invalid regular expression: {e}')
+    ignore_patterns = [
+        lib.base.coe(item)
+        for item in lib.txt.compile_regex(args.IGNORE or [], '--ignore')
+    ]
+    match_patterns = [
+        lib.base.coe(item)
+        for item in lib.txt.compile_regex(args.MATCH or [], '--match')
+    ]
 
     if args.TEST is None and not hasattr(psutil, 'sensors_temperatures'):
         lib.base.cu('Platform not supported.')
@@ -235,7 +242,7 @@ def main():
         filtered_entries = []
         for entry in entries:
             sensor_id = f'{name}_{entry.label}' if entry.label else name
-            if not lib.txt.is_wanted(sensor_id, ignore=ignore_patterns):
+            if not lib.txt.is_wanted(sensor_id, match_patterns, ignore_patterns):
                 continue
             filtered_entries.append(entry)
 

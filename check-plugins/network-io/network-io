@@ -19,6 +19,7 @@ import lib.cache
 import lib.db_sqlite
 import lib.human
 import lib.time
+import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 try:
@@ -29,7 +30,7 @@ except ImportError:
 
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026071201'
+__version__ = '2026122601'
 
 DESCRIPTION = """Monitors network I/O throughput per interface over time. Calculates bytes per second
 from cumulative counters using SQLite state persistence between runs. Alerts only if
@@ -91,11 +92,18 @@ def parse_args():
 
     parser.add_argument(
         '--ignore',
-        help='Ignore network interfaces starting with this string. Can be specified multiple times. '
+        help='Exclude interface names by literal prefix, or by regex with `--regex-filters`. '
+        'Case-sensitive. Can be specified multiple times. '
         'Example: `--ignore tun`. '
-        'Default: %(default)s',
+        f'Default: {", ".join(DEFAULT_IGNORE)}',
         dest='IGNORE',
-        default=DEFAULT_IGNORE,
+        action='append',
+    )
+
+    parser.add_argument(
+        '--match',
+        help='Select network interfaces by name. ' + lib.args.help('--match'),
+        dest='MATCH',
         action='append',
     )
 
@@ -113,6 +121,15 @@ def parse_args():
         dest='NO_PERFDATA',
         action='store_true',
         default=False,
+    )
+
+    parser.add_argument(
+        '--regex-filters',
+        help='Interpret interface exclusions as case-sensitive Python regular '
+        'expressions. The default loopback prefix remains excluded. '
+        'Examples: `--ignore="^tun"` or `--ignore="(?i)^vpn"`.',
+        dest='REGEX_FILTERS',
+        action='store_true',
     )
 
     parser.add_argument(
@@ -145,6 +162,20 @@ def main():
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
 
+    match = [
+        lib.base.coe(item)
+        for item in lib.txt.compile_regex(args.MATCH or [], '--match')
+    ]
+    prefixes = tuple(DEFAULT_IGNORE)
+    ignore = []
+    if args.REGEX_FILTERS:
+        ignore = [
+            lib.base.coe(item)
+            for item in lib.txt.compile_regex(args.IGNORE or [], '--ignore')
+        ]
+    else:
+        prefixes += tuple(args.IGNORE or [])
+
     conn = lib.base.coe(
         lib.db_sqlite.connect(filename='linuxfabrik-monitoring-plugins-network-io.db')
     )
@@ -175,7 +206,9 @@ def main():
 
     interfaces = []
     for interface, values in net_io_counters.items():
-        if not interface or any(interface.startswith(i) for i in args.IGNORE):
+        if not interface or interface.startswith(prefixes):
+            continue
+        if not lib.txt.is_wanted(interface, match, ignore):
             continue
         data = {}
         data['name'] = interface
@@ -191,10 +224,6 @@ def main():
         interfaces.append(interface)
         lib.base.coe(lib.db_sqlite.insert(conn, data))
 
-    lib.base.coe(lib.db_sqlite.cut(conn, _max=args.COUNT * len(interfaces)))
-    lib.base.coe(lib.db_sqlite.commit(conn))
-
-    # nothing left after applying the --ignore filter
     if not interfaces:
         lib.db_sqlite.close(conn)
         lib.base.oao(
@@ -202,6 +231,9 @@ def main():
             lib.base.str2state(args.NO_MATCH_SEVERITY),
             always_ok=args.ALWAYS_OK,
         )
+
+    lib.base.coe(lib.db_sqlite.cut(conn, _max=args.COUNT * len(interfaces)))
+    lib.base.coe(lib.db_sqlite.commit(conn))
 
     # init some vars
     msg = 'No I/O.'

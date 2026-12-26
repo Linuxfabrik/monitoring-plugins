@@ -12,7 +12,6 @@
 
 import argparse
 import json
-import re
 import sys
 
 import lib.args
@@ -25,7 +24,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026121801'
+__version__ = '2026122601'
 
 DESCRIPTION = """Checks Infomaniak Swiss Backup product details via the Infomaniak API. Alerts when
 products are locked, maintenance window is active, or storage quota is exceeded.
@@ -87,6 +86,15 @@ def parse_args():
         default=DEFAULT_CRIT,
     )
     parser.add_argument(
+        '--ignore',
+        help='Exclude products by customer or tag. '
+        'Uses Python regular expressions. Case-sensitive by default. '
+        'Can be specified multiple times. '
+        'Examples: `--ignore=^test` or `--ignore=(?i)^test`.',
+        action='append',
+        dest='IGNORE',
+    )
+    parser.add_argument(
         '--ignore-customer',
         help='Any product whose customer name matches this Python regex will be ignored. '
         'Can be specified multiple times. '
@@ -110,6 +118,12 @@ def parse_args():
         dest='INSECURE',
         action='store_true',
         default=DEFAULT_INSECURE,
+    )
+    parser.add_argument(
+        '--match',
+        help='Select products by customer or tag. ' + lib.args.help('--match'),
+        action='append',
+        dest='MATCH',
     )
     parser.add_argument(
         '--no-perfdata',
@@ -181,11 +195,15 @@ def main():
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
 
-    # set default values for append parameters that were not specified
-    if args.IGNORE_CUSTOMER is None:
-        args.IGNORE_CUSTOMER = []
-    if args.IGNORE_TAG is None:
-        args.IGNORE_TAG = []
+    def patterns(values, option):
+        return [
+            lib.base.coe(item) for item in lib.txt.compile_regex(values or [], option)
+        ]
+
+    ignore = patterns(args.IGNORE, '--ignore')
+    ignore_customer = patterns(args.IGNORE_CUSTOMER, '--ignore-customer')
+    ignore_tag = patterns(args.IGNORE_TAG, '--ignore-tag')
+    match = patterns(args.MATCH, '--match')
 
     # fetch data
     if args.TEST is None:
@@ -210,22 +228,16 @@ def main():
     state = STATE_OK
     perfdata = ''
     table_data = []
-    compiled_ignore_customer = [re.compile(item) for item in args.IGNORE_CUSTOMER]
-    compiled_ignore_tag = [re.compile(item) for item in args.IGNORE_TAG]
 
     # analyze data
     for product in result.get('data', {}):
-        # ignore products matching any --ignore-* parameter
-        if any(
-            item.search(product.get('customer_name', ''))
-            for item in compiled_ignore_customer
-        ):
+        customer = product.get('customer_name', '')
+        tags = [tag['name'] for tag in product.get('tags', [])]
+        if not lib.txt.is_wanted((customer, *tags), match, ignore):
             continue
-        if any(
-            item.search(tag['name'])
-            for item in compiled_ignore_tag
-            for tag in product.get('tags', [])
-        ):
+        if not lib.txt.is_wanted(customer, ignore=ignore_customer):
+            continue
+        if not lib.txt.is_wanted(tags, ignore=ignore_tag):
             continue
 
         expired_at = product.get('expired_at') - lib.time.now(as_type='epoch')
@@ -323,7 +335,7 @@ def main():
                 'max_slots': product.get('max_slots'),
                 'nb_slots': product.get('nb_slots'),
                 'size': f'{reserved} / {size}',
-                'tags': ', '.join([i['name'] for i in product.get('tags')]),
+                'tags': ', '.join(tags),
             }
         )
 

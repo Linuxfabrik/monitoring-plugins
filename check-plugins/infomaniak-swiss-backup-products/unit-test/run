@@ -15,12 +15,27 @@ sys.path.insert(0, '..')
 import unittest
 
 import lib.lftest
-from lib.globals import STATE_CRIT, STATE_OK
+from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN
 
 BASE_PARAMS = '--token=TOKEN --account-id=ACCOUNT-ID'
 
 
 TESTS = [
+    {
+        'id': 'ok-match-second-tag-exclude-customer',
+        'test': 'stdout/products-healthy,,0',
+        'params': f'{BASE_PARAMS} --match=^tag02$ --ignore=^bk --ignore=-7$',
+        'assert-retc': STATE_OK,
+        'assert-in': ['34567 !', 'tag01, tag02'],
+        'assert-not-in': ['BK-200999-7', 'tag03'],
+    },
+    {
+        'id': 'unknown-invalid-match',
+        'test': 'stdout/no-products,,0',
+        'params': f'{BASE_PARAMS} --match=[',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['--match', 'unterminated'],
+    },
     {
         'id': 'crit-products-critical',
         'test': 'stdout/products-critical,,0',

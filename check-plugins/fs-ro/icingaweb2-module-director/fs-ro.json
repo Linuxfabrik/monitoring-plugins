@@ -20,6 +20,13 @@
                 "--ignore-fstype": {
                     "value": "$fs_ro_ignore_fstype$",
                     "repeat_key": true
+                },
+                "--match": {
+                    "value": "$fs_ro_match$",
+                    "repeat_key": true
+                },
+                "--regex-filters": {
+                    "set_if": "$fs_ro_regex_filters$"
                 }
             },
             "command": "/usr/lib64/nagios/plugins/fs-ro",
@@ -47,6 +54,16 @@
                 },
                 {
                     "datafield_id": 5,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 6,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 7,
                     "is_required": "n",
                     "var_filter": null
                 }
@@ -107,7 +124,9 @@
                 "fs_ro_extend_ignore": [],
                 "fs_ro_extend_ignore_fstype": [],
                 "fs_ro_ignore": [],
-                "fs_ro_ignore_fstype": []
+                "fs_ro_ignore_fstype": [],
+                "fs_ro_match": [],
+                "fs_ro_regex_filters": false
             },
             "volatile": null,
             "zone": null,
@@ -167,6 +186,26 @@
                 "visibility": "visible"
             },
             "uuid": "05222b64-e869-465c-a962-a5d33ecc96e7"
+        },
+        "6": {
+            "varname": "fs_ro_match",
+            "caption": "FS RO: Match",
+            "description": "Select mount points by path. Filter by this Python regular expression. Case-sensitive by default; use `(?i)` for case-insensitive matching. Can be specified multiple times. If both `--match` and `--ignore` are given, an item must match `--match` AND not match `--ignore` to be reported (include first, exclude second). Examples: `(?i)example` to match \"example\" regardless of case. `^(?!.*example).*$` to match any string except \"example\" (negative lookahead).",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeArray",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "53d7c2c9-52fb-41d6-aaeb-8aa54786dcf8"
+        },
+        "7": {
+            "varname": "fs_ro_regex_filters",
+            "caption": "FS RO: Regex Filters?",
+            "description": "Interpret user-supplied mount and filesystem type exclusions as case-sensitive Python regular expressions. Examples: `--ignore=\"^/mnt/\"` or `--ignore-fstype=\"(?i)^iso9660$\"`.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "3a5d6478-6f24-4946-8482-2165084d90f7"
         }
     }
 }

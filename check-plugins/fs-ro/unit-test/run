@@ -40,6 +40,34 @@ TESTS = [
     for slug in _HEALTHY_FIXTURES
 ] + [
     {
+        'id': 'warn-match-path-and-exclude-type',
+        'test': 'stdout/three-readonly-mounts,,0',
+        'params': '--match=^/mnt/ --regex-filters --extend-ignore-fstype="(?i)^ISO[0-9]+$"',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['/mnt/external-disk'],
+        'assert-not-in': ['/mnt/iso'],
+    },
+    {
+        'id': 'ok-exclude-regex-preserves-defaults',
+        'test': 'stdout/one-readonly-mount-v1,,0',
+        'params': '--regex-filters --extend-ignore="^/mnt/(iso|cdrom)$"',
+        'assert-retc': STATE_OK,
+    },
+    {
+        'id': 'warn-legacy-prefix-stays-literal',
+        'test': 'stdout/one-readonly-mount-v1,,0',
+        'params': '--extend-ignore=/mnt/i.o',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['/mnt/iso'],
+    },
+    {
+        'id': 'unknown-invalid-type-pattern',
+        'test': 'stdout/one-readonly-mount-v1,,0',
+        'params': '--regex-filters --ignore-fstype=[',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['--ignore-fstype'],
+    },
+    {
         'id': 'ok-all-mounts-healthy-twenty-two-mounts',
         'test': 'stdout/all-mounts-healthy-twenty-two-mounts,,0',
         'assert-retc': STATE_OK,

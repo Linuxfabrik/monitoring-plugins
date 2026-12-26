@@ -21,7 +21,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102401'
+__version__ = '2026122601'
 
 DESCRIPTION = """Checks for unexpectedly read-only mounted filesystems, such as a root filesystem
 that switched to read-only due to disk errors. Ignores ramfs, squashfs (snapd),
@@ -124,6 +124,22 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--match',
+        help='Select mount points by path. ' + lib.args.help('--match'),
+        dest='MATCH',
+        action='append',
+    )
+
+    parser.add_argument(
+        '--regex-filters',
+        help='Interpret user-supplied mount and filesystem type exclusions as '
+        'case-sensitive Python regular expressions. '
+        'Examples: `--ignore="^/mnt/"` or `--ignore-fstype="(?i)^iso9660$"`.',
+        dest='REGEX_FILTERS',
+        action='store_true',
+    )
+
+    parser.add_argument(
         '--test',
         help=lib.args.help('--test'),
         dest='TEST',
@@ -143,19 +159,26 @@ def main():
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
 
-    # set default values for append parameters that were not specified
-    if args.EXTEND_IGNORE is None:
-        args.EXTEND_IGNORE = []
-    if args.IGNORE is None:
-        args.IGNORE = DEFAULT_IGNORE
-    # build a new list, `+=` would modify DEFAULT_IGNORE in place
-    args.IGNORE = args.IGNORE + args.EXTEND_IGNORE
-    if args.EXTEND_IGNORE_FSTYPE is None:
-        args.EXTEND_IGNORE_FSTYPE = []
-    if args.IGNORE_FSTYPE is None:
-        args.IGNORE_FSTYPE = DEFAULT_IGNORE_FSTYPE
-    # build a new list, `+=` would modify DEFAULT_IGNORE_FSTYPE in place
-    args.IGNORE_FSTYPE = args.IGNORE_FSTYPE + args.EXTEND_IGNORE_FSTYPE
+    def patterns(values, option):
+        return [
+            lib.base.coe(item) for item in lib.txt.compile_regex(values or [], option)
+        ]
+
+    match = patterns(args.MATCH, '--match')
+    prefixes = DEFAULT_IGNORE if args.IGNORE is None else []
+    types = DEFAULT_IGNORE_FSTYPE if args.IGNORE_FSTYPE is None else []
+    ignore = []
+    ignore_types = []
+    if args.REGEX_FILTERS:
+        ignore = patterns(args.IGNORE, '--ignore') + patterns(
+            args.EXTEND_IGNORE, '--extend-ignore'
+        )
+        ignore_types = patterns(args.IGNORE_FSTYPE, '--ignore-fstype') + patterns(
+            args.EXTEND_IGNORE_FSTYPE, '--extend-ignore-fstype'
+        )
+    else:
+        prefixes = (args.IGNORE or prefixes) + (args.EXTEND_IGNORE or [])
+        types = (args.IGNORE_FSTYPE or types) + (args.EXTEND_IGNORE_FSTYPE or [])
 
     # fetch data
     if args.TEST is None:
@@ -182,10 +205,14 @@ def main():
         mount_point = mnt[1]
         mount_type = mnt[2]
 
-        if mount_type in args.IGNORE_FSTYPE:
+        if mount_type in types or not lib.txt.is_wanted(
+            mount_type, ignore=ignore_types
+        ):
             continue
         mount_options = mnt[3]
-        if any(mount_point.startswith(item) for item in args.IGNORE):
+        if mount_point.startswith(tuple(prefixes)) or not lib.txt.is_wanted(
+            mount_point, match, ignore
+        ):
             continue
         cnt += 1
         # Compare whole options, not a substring: an option value such as

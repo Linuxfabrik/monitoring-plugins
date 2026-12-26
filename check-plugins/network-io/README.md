@@ -9,6 +9,7 @@ Monitors network I/O throughput per interface over time. Calculates bytes per se
 
 * `--count=5` (the default) while checking every minute means that the check reports a warning if any of your interfaces were above a threshold in the last 5 minutes
 * Interfaces starting with `lo` are ignored by default; use `--ignore` to exclude additional interfaces
+* `--match='^eth[0-9]+$'` selects interfaces before samples are stored. `--ignore` remains a literal prefix unless `--regex-filters` is set. For example, `--regex-filters --ignore='^(tun|vpn)'` excludes both prefixes. Exclusions take precedence over `--match`.
 
 **Data Collection:**
 
@@ -38,9 +39,9 @@ Monitors network I/O throughput per interface over time. Calculates bytes per se
 
 ```text
 usage: network-io [-h] [-V] [--always-ok] [--count COUNT] [--critical CRIT]
-                  [--ignore IGNORE]
+                  [--ignore IGNORE] [--match MATCH]
                   [--no-match-severity {ok,warn,crit,unknown}] [--no-perfdata]
-                  [--warning WARN]
+                  [--regex-filters] [--warning WARN]
 
 Monitors network I/O throughput per interface over time. Calculates bytes per
 second from cumulative counters using SQLite state persistence between runs.
@@ -48,7 +49,7 @@ Alerts only if bandwidth thresholds have been exceeded for a configurable
 number of consecutive check runs (default: 5), suppressing short spikes. Also
 reports packet, error, and drop rates per interface.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
@@ -57,9 +58,20 @@ options:
   --critical CRIT       CRIT threshold for network I/O rx/tx rate over the
                         entire period as a percentage of the maximum network
                         I/O rate. Default: >= 90
-  --ignore IGNORE       Ignore network interfaces starting with this string.
-                        Can be specified multiple times. Example: `--ignore
-                        tun`. Default: ['lo']
+  --ignore IGNORE       Exclude interface names by literal prefix, or by regex
+                        with `--regex-filters`. Case-sensitive. Can be
+                        specified multiple times. Example: `--ignore tun`.
+                        Default: lo
+  --match MATCH         Select network interfaces by name. Filter by this
+                        Python regular expression. Case-sensitive by default;
+                        use `(?i)` for case-insensitive matching. Can be
+                        specified multiple times. If both `--match` and
+                        `--ignore` are given, an item must match `--match` AND
+                        not match `--ignore` to be reported (include first,
+                        exclude second). Examples: `(?i)example` to match
+                        "example" regardless of case. `^(?!.*example).*$` to
+                        match any string except "example" (negative
+                        lookahead).
   --no-match-severity {ok,warn,crit,unknown}
                         State to report when no item matches the filters and
                         nothing is checked. Default: ok
@@ -67,6 +79,10 @@ options:
                         The status message and the exit code are unaffected,
                         so alerting keeps working while trending data is
                         dropped.
+  --regex-filters       Interpret interface exclusions as case-sensitive
+                        Python regular expressions. The default loopback
+                        prefix remains excluded. Examples: `--ignore="^tun"`
+                        or `--ignore="(?i)^vpn"`.
   --warning WARN        WARN threshold for network I/O rx/tx rate over the
                         entire period as a percentage of the maximum network
                         I/O rate. Default: >= 80

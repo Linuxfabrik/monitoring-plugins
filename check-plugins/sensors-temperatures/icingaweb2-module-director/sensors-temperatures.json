@@ -9,6 +9,10 @@
                     "value": "$sensors_temperatures_ignore$",
                     "repeat_key": true
                 },
+                "--match": {
+                    "value": "$sensors_temperatures_match$",
+                    "repeat_key": true
+                },
                 "--no-match-severity": {
                     "value": "$sensors_temperatures_no_match_severity$"
                 },
@@ -36,6 +40,11 @@
                 },
                 {
                     "datafield_id": 4,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 5,
                     "is_required": "n",
                     "var_filter": null
                 }
@@ -81,7 +90,7 @@
                 "tpl-service-generic"
             ],
             "max_check_attempts": 5,
-            "notes": "Reports hardware temperature sensor readings (CPU, disk, chipset, etc.) in Celsius. Automatically checks against hardware-defined thresholds. Sensors can be filtered by name using --ignore with regular expressions. Alerts when any sensor exceeds its hardware-defined thresholds.",
+            "notes": "Reports hardware temperature sensor readings (CPU, disk, chipset, etc.) in Celsius. Automatically checks against hardware-defined thresholds. Sensors can be filtered by name using --match and --ignore with regular expressions. Alerts when any sensor exceeds its hardware-defined thresholds.",
             "notes_url": "https://linuxfabrik.github.io/monitoring-plugins/check-plugins/sensors-temperatures/",
             "object_name": "tpl-service-sensors-temperatures",
             "object_type": "template",
@@ -94,6 +103,7 @@
                 "criticality": "A",
                 "sensors_temperatures_always_ok": false,
                 "sensors_temperatures_ignore": [],
+                "sensors_temperatures_match": [],
                 "sensors_temperatures_no_match_severity": "ok",
                 "sensors_temperatures_no_perfdata": false
             },
@@ -148,7 +158,7 @@
         "2": {
             "varname": "sensors_temperatures_ignore",
             "caption": "Sensors Temperatures: Ignore",
-            "description": "Ignore sensors matching this Python regular expression on the sensor name or label. Can be specified multiple times. Example: `--ignore=\"iwlwifi_1\"` or `--ignore=\"^acpitz\"`.",
+            "description": "Ignore sensors matching this Python regular expression on the sensor name or label. Case-sensitive by default. Can be specified multiple times. Examples: `--ignore=\"iwlwifi_1\"` or `--ignore=\"(?i)^acpitz\"`.",
             "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeArray",
             "format": null,
             "settings": {
@@ -157,6 +167,17 @@
             "uuid": "3148036c-198e-47c1-bec8-cc4800683402"
         },
         "3": {
+            "varname": "sensors_temperatures_match",
+            "caption": "Sensors Temperatures: Match",
+            "description": "Select sensors by chip name with optional _label suffix. Filter by this Python regular expression. Case-sensitive by default; use `(?i)` for case-insensitive matching. Can be specified multiple times. If both `--match` and `--ignore` are given, an item must match `--match` AND not match `--ignore` to be reported (include first, exclude second). Examples: `(?i)example` to match \"example\" regardless of case. `^(?!.*example).*$` to match any string except \"example\" (negative lookahead).",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeArray",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "5bffe709-1109-4c7d-9db6-fa0c56f2c2c5"
+        },
+        "4": {
             "varname": "sensors_temperatures_no_match_severity",
             "caption": "Sensors Temperatures: No Match Severity",
             "description": "State to report when no item matches the filters and nothing is checked.",
@@ -169,7 +190,7 @@
             },
             "uuid": "dba8f57b-4c09-430a-8eac-cdb367eb6225"
         },
-        "4": {
+        "5": {
             "varname": "sensors_temperatures_no_perfdata",
             "caption": "Sensors Temperatures: No Perfdata?",
             "description": "Suppress the performance data section from the output. The status message and the exit code are unaffected, so alerting keeps working while trending data is dropped.",

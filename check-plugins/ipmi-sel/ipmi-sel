@@ -11,7 +11,6 @@
 """See the check's README for more details."""
 
 import argparse
-import re
 import sys
 
 import lib.args
@@ -22,10 +21,10 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122201'
+__version__ = '2026122601'
 
 DESCRIPTION = """Checks the IPMI System Event Log (SEL) for entries and alerts when events are found.
-Entries can be filtered by regex using --ignore. To clear the SEL after resolving
+Filter entries with --match and --ignore. To clear the SEL after resolving
 issues, run "ipmitool sel clear".
 Requires root or sudo."""
 
@@ -75,8 +74,8 @@ def parse_args():
     parser.add_argument(
         '--ignore',
         help='Ignore SEL entries matching this Python regular expression. '
-        'Can be specified multiple times. '
-        'Example: `--ignore="Log area reset/cleared"`.',
+        'Case-sensitive by default. Can be specified multiple times. '
+        'Examples: `--ignore="Log area reset/cleared"` or `--ignore="(?i)reset"`.',
         dest='IGNORE',
         action='append',
         default=None,
@@ -90,6 +89,13 @@ def parse_args():
         dest='INTERFACE',
         choices=['lan', 'lanplus'],
         default='lan',
+    )
+
+    parser.add_argument(
+        '--match',
+        help='Select SEL entries by their full line. ' + lib.args.help('--match'),
+        dest='MATCH',
+        action='append',
     )
 
     parser.add_argument(
@@ -142,15 +148,14 @@ def main():
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
 
-    # init some vars
-    if args.IGNORE is None:
-        args.IGNORE = []
-
-    # compile ignore patterns
-    try:
-        ignore_patterns = [re.compile(p) for p in args.IGNORE]
-    except re.error as e:
-        lib.base.cu(f'Invalid regular expression: {e}')
+    ignore_patterns = [
+        lib.base.coe(item)
+        for item in lib.txt.compile_regex(args.IGNORE or [], '--ignore')
+    ]
+    match_patterns = [
+        lib.base.coe(item)
+        for item in lib.txt.compile_regex(args.MATCH or [], '--match')
+    ]
 
     # fetch data
     if args.TEST is None:
@@ -182,7 +187,7 @@ def main():
     for line in reversed(stdout.splitlines()):
         if not line.strip():
             continue
-        if not lib.txt.is_wanted(line, ignore=ignore_patterns):
+        if not lib.txt.is_wanted(line, match_patterns, ignore_patterns):
             continue
         msg += f'* {line.replace("|", ";")}\n'
 

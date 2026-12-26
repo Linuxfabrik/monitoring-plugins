@@ -23,7 +23,7 @@ import lib.url
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026082501'
+__version__ = '2026122601'
 
 DESCRIPTION = """Monitors virtual services on a KEMP LoadMaster appliance via its REST API. Alerts
 when any virtual service or its real servers are in a non-operational state."""
@@ -74,11 +74,27 @@ def parse_args():
     )
 
     parser.add_argument(
+        '--ignore',
+        help='Exclude virtual services by NickName. Uses Python regular expressions. '
+        'Case-sensitive by default. Can be specified multiple times. '
+        'Examples: `--ignore="DEV$"` or `--ignore="(?i)dev$"`.',
+        dest='IGNORE',
+        action='append',
+    )
+
+    parser.add_argument(
         '--insecure',
         help=lib.args.help('--insecure'),
         dest='INSECURE',
         action='store_true',
         default=DEFAULT_INSECURE,
+    )
+
+    parser.add_argument(
+        '--match',
+        help='Select virtual services by NickName. ' + lib.args.help('--match'),
+        dest='MATCH',
+        action='append',
     )
 
     parser.add_argument(
@@ -162,6 +178,15 @@ def main():
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
 
+    ignore = [
+        lib.base.coe(item)
+        for item in lib.txt.compile_regex(args.IGNORE or [], '--ignore')
+    ]
+    match = [
+        lib.base.coe(item)
+        for item in lib.txt.compile_regex(args.MATCH or [], '--match')
+    ]
+
     # fetch data
     if args.TEST is None:
         # https://support.kemptechnologies.com/hc/en-us/articles/10113769677581-RESTful-API-Programmer-Guide
@@ -197,7 +222,9 @@ def main():
     # end-user input; defusedxml would require an additional dependency
     for service in ET.fromstring(result).findall('.Success/Data/VS'):  # nosec B314
         name = service.find('NickName').text
-        if not args.FILTER or args.FILTER in name:
+        if args.FILTER and args.FILTER not in name:
+            continue
+        if lib.txt.is_wanted(name, match, ignore):
             count += 1
             status = service.find('Status').text  # = Up, Down, Unchecked
             if status.lower() == 'down':

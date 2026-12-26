@@ -11,8 +11,16 @@
                 "--hostname": {
                     "value": "$kemp_services_hostname$"
                 },
+                "--ignore": {
+                    "value": "$kemp_services_ignore$",
+                    "repeat_key": true
+                },
                 "--insecure": {
                     "set_if": "$kemp_services_insecure$"
+                },
+                "--match": {
+                    "value": "$kemp_services_match$",
+                    "repeat_key": true
                 },
                 "--no-perfdata": {
                     "set_if": "$kemp_services_no_perfdata$"
@@ -74,7 +82,7 @@
                 },
                 {
                     "datafield_id": 7,
-                    "is_required": "y",
+                    "is_required": "n",
                     "var_filter": null
                 },
                 {
@@ -84,7 +92,7 @@
                 },
                 {
                     "datafield_id": 9,
-                    "is_required": "n",
+                    "is_required": "y",
                     "var_filter": null
                 },
                 {
@@ -99,6 +107,16 @@
                 },
                 {
                     "datafield_id": 12,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 13,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 14,
                     "is_required": "y",
                     "var_filter": null
                 }
@@ -156,7 +174,9 @@
             "vars": {
                 "criticality": "A",
                 "kemp_services_always_ok": false,
+                "kemp_services_ignore": [],
                 "kemp_services_insecure": false,
+                "kemp_services_match": [],
                 "kemp_services_no_perfdata": false,
                 "kemp_services_no_proxy": false,
                 "kemp_services_port": 443,
@@ -222,6 +242,17 @@
             "uuid": "37b1bb00-f94b-4723-8fd4-a5b9fcc93d8e"
         },
         "4": {
+            "varname": "kemp_services_ignore",
+            "caption": "KEMP Services: Ignore",
+            "description": "Exclude virtual services by NickName. Uses Python regular expressions. Case-sensitive by default. Can be specified multiple times. Examples: `--ignore=\"DEV$\"` or `--ignore=\"(?i)dev$\"`.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeArray",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "c2645437-5ba8-4baa-a8d3-16e9ff4e1a2c"
+        },
+        "5": {
             "varname": "kemp_services_insecure",
             "caption": "KEMP Services: Insecure?",
             "description": "This option explicitly allows insecure SSL connections.",
@@ -230,7 +261,18 @@
             "settings": {},
             "uuid": "7b86ad36-06e5-4f68-8822-0c6eade7d29b"
         },
-        "5": {
+        "6": {
+            "varname": "kemp_services_match",
+            "caption": "KEMP Services: Match",
+            "description": "Select virtual services by NickName. Filter by this Python regular expression. Case-sensitive by default; use `(?i)` for case-insensitive matching. Can be specified multiple times. If both `--match` and `--ignore` are given, an item must match `--match` AND not match `--ignore` to be reported (include first, exclude second). Examples: `(?i)example` to match \"example\" regardless of case. `^(?!.*example).*$` to match any string except \"example\" (negative lookahead).",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeArray",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "b54ee259-c162-4f17-96eb-eca80a09aafb"
+        },
+        "7": {
             "varname": "kemp_services_no_perfdata",
             "caption": "KEMP Services: No Perfdata?",
             "description": "Suppress the performance data section from the output. The status message and the exit code are unaffected, so alerting keeps working while trending data is dropped.",
@@ -239,7 +281,7 @@
             "settings": {},
             "uuid": "a10068fe-16a5-43f7-8bd6-66d90075923b"
         },
-        "6": {
+        "8": {
             "varname": "kemp_services_no_proxy",
             "caption": "KEMP Services: No Proxy?",
             "description": "Do not use a proxy, not even one the environment names. Overrides `--proxy`.",
@@ -248,7 +290,7 @@
             "settings": {},
             "uuid": "051898e9-992e-47a8-8ddf-7bc86dcbf925"
         },
-        "7": {
+        "9": {
             "varname": "kemp_services_password",
             "caption": "KEMP Services: Password",
             "description": "KEMP REST API password.",
@@ -259,7 +301,7 @@
             },
             "uuid": "18bd5c32-661d-4781-9c83-3b8be096a633"
         },
-        "8": {
+        "10": {
             "varname": "kemp_services_port",
             "caption": "KEMP Services: Port",
             "description": "KEMP LoadMaster appliance port.",
@@ -270,7 +312,7 @@
             },
             "uuid": "f6348192-f643-4aea-8d6f-61961759e2dd"
         },
-        "9": {
+        "11": {
             "varname": "kemp_services_proxy",
             "caption": "KEMP Services: Proxy",
             "description": "Proxy to reach the target through. The scheme defaults to `http` when omitted. Overrides the proxy the environment names (`http_proxy`, `https_proxy`, `all_proxy`) together with the exceptions it lists in `no_proxy`, and is itself overridden by `--no-proxy`. Without either parameter the environment applies. Credentials belong into the environment variable rather than here, because a command-line argument is visible to every user on the host. Example: `--proxy=http://proxy.example.com:3128`.",
@@ -281,7 +323,7 @@
             },
             "uuid": "4598e965-fe40-4af9-bb97-ba8ffc0ade39"
         },
-        "10": {
+        "12": {
             "varname": "kemp_services_severity",
             "caption": "KEMP Services: Severity",
             "description": "Severity for alerting.",
@@ -294,7 +336,7 @@
             },
             "uuid": "3c55849f-ac9c-476e-8e74-adaff9dfd11f"
         },
-        "11": {
+        "13": {
             "varname": "kemp_services_timeout",
             "caption": "KEMP Services: Timeout",
             "description": "Network timeout in seconds.",
@@ -305,7 +347,7 @@
             },
             "uuid": "7b9f0fa5-f906-450c-b15e-c5025cfdb56a"
         },
-        "12": {
+        "14": {
             "varname": "kemp_services_username",
             "caption": "KEMP Services: Username",
             "description": "KEMP REST API username.",

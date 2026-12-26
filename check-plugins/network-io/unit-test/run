@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""Check interface selection without sampling the host or changing its history."""
+
+import io
+import runpy
+import sys
+import unittest
+from contextlib import redirect_stdout
+from unittest.mock import patch
+
+sys.path.insert(0, '..')
+
+import psutil
+
+import lib.db_sqlite
+from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
+
+
+class TestCheck(unittest.TestCase):
+    def selected(self, *args, state=STATE_OK):
+        counters = dict.fromkeys(('lo', 'eth0', 'eth1', 'tun0'), object())
+        with (
+            patch.object(sys, 'argv', ['../network-io', *args]),
+            patch.object(psutil, 'net_io_counters', return_value=counters),
+            patch.object(
+                lib.db_sqlite,
+                'connect',
+                return_value=lib.db_sqlite.connect(in_memory=True),
+            ),
+            patch.object(lib.db_sqlite, 'insert', wraps=lib.db_sqlite.insert) as insert,
+            patch.object(lib.db_sqlite, 'cut', wraps=lib.db_sqlite.cut) as cut,
+            redirect_stdout(io.StringIO()),
+            self.assertRaises(SystemExit) as result,
+        ):
+            runpy.run_path('../network-io', run_name='__main__')
+        self.assertEqual(result.exception.code, state)
+        if not insert.called:
+            cut.assert_not_called()
+        return [call.args[1]['name'] for call in insert.call_args_list]
+
+    def test_prefix_remains_literal(self):
+        self.assertEqual(self.selected('--ignore=eth.'), ['eth0', 'eth1', 'tun0'])
+
+    def test_exclusion_wins(self):
+        self.assertEqual(
+            self.selected(
+                '--match=^lo', '--match=(?i)^ETH', '--regex-filters', '--ignore=1$'
+            ),
+            ['eth0'],
+        )
+
+    def test_empty_selection_preserves_history(self):
+        self.assertEqual(
+            self.selected('--match=^ETH', '--no-match-severity=warn', state=STATE_WARN),
+            [],
+        )
+
+    def test_invalid_exclusion(self):
+        self.assertEqual(
+            self.selected('--regex-filters', '--ignore=[', state=STATE_UNKNOWN), []
+        )
+
+
+if __name__ == '__main__':
+    unittest.main()

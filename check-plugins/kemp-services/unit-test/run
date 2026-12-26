@@ -22,6 +22,21 @@ BASE_PARAMS = '--hostname localhost --username user --password password'
 
 TESTS = [
     {
+        'id': 'ok-ignore-down-service-after-matching',
+        'test': 'stdout/five-services-some-warn,,0',
+        'params': f'{BASE_PARAMS} --filter PROD --match="(?i)^WEBSITE" --ignore="1 PROD$"',
+        'assert-retc': STATE_OK,
+        'assert-in': ['1 service checked.', 'website2 PROD', "'services'=1"],
+        'assert-not-in': ['website1 PROD', 'DEV', 'LoadBalancer'],
+    },
+    {
+        'id': 'ok-filter-remains-literal',
+        'test': 'stdout/five-services-ok,,0',
+        'params': f'{BASE_PARAMS} --filter=P.OD',
+        'assert-retc': STATE_OK,
+        'assert-in': ['0 services checked.'],
+    },
+    {
         'id': 'ok-five-services',
         'test': 'stdout/five-services-ok,,0',
         'params': BASE_PARAMS,

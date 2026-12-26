@@ -18,6 +18,10 @@
                 "--interface": {
                     "value": "$ipmi_sel_interface$"
                 },
+                "--match": {
+                    "value": "$ipmi_sel_match$",
+                    "repeat_key": true
+                },
                 "--password": {
                     "value": "$ipmi_sel_password$"
                 },
@@ -76,6 +80,11 @@
                 },
                 {
                     "datafield_id": 9,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 10,
                     "is_required": "n",
                     "var_filter": null
                 }
@@ -138,7 +147,7 @@
                 "tpl-service-generic"
             ],
             "max_check_attempts": 5,
-            "notes": "Checks the IPMI System Event Log (SEL) for entries and alerts when events are found. Entries can be filtered by regex using --ignore. To clear the SEL after resolving issues, run \"ipmitool sel clear\". Requires root or sudo.",
+            "notes": "Checks the IPMI System Event Log (SEL) for entries and alerts when events are found. Filter entries with --match and --ignore. To clear the SEL after resolving issues, run \"ipmitool sel clear\". Requires root or sudo.",
             "notes_url": "https://linuxfabrik.github.io/monitoring-plugins/check-plugins/ipmi-sel/",
             "object_name": "tpl-service-ipmi-sel",
             "object_type": "template",
@@ -153,6 +162,7 @@
                 "ipmi_sel_authtype": "NONE",
                 "ipmi_sel_ignore": [],
                 "ipmi_sel_interface": "lan",
+                "ipmi_sel_match": [],
                 "ipmi_sel_port": 623,
                 "ipmi_sel_privlevel": "USER",
                 "ipmi_sel_username": "NULL"
@@ -374,7 +384,7 @@
         "4": {
             "varname": "ipmi_sel_ignore",
             "caption": "IPMI SEL: Ignore",
-            "description": "Ignore SEL entries matching this Python regular expression. Can be specified multiple times. Example: `--ignore=\"Log area reset/cleared\"`.",
+            "description": "Ignore SEL entries matching this Python regular expression. Case-sensitive by default. Can be specified multiple times. Examples: `--ignore=\"Log area reset/cleared\"` or `--ignore=\"(?i)reset\"`.",
             "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeArray",
             "format": null,
             "settings": {
@@ -396,6 +406,17 @@
             "uuid": "fb046171-1427-4e05-b04b-e2e39cdbc8c9"
         },
         "6": {
+            "varname": "ipmi_sel_match",
+            "caption": "IPMI SEL: Match",
+            "description": "Select SEL entries by their full line. Filter by this Python regular expression. Case-sensitive by default; use `(?i)` for case-insensitive matching. Can be specified multiple times. If both `--match` and `--ignore` are given, an item must match `--match` AND not match `--ignore` to be reported (include first, exclude second). Examples: `(?i)example` to match \"example\" regardless of case. `^(?!.*example).*$` to match any string except \"example\" (negative lookahead).",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeArray",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "a7d1660e-009d-484a-8e04-d01197586274"
+        },
+        "7": {
             "varname": "ipmi_sel_password",
             "caption": "IPMI SEL: Password",
             "description": "Remote server password.",
@@ -406,7 +427,7 @@
             },
             "uuid": "b299923e-1264-4706-8983-f689efce91a4"
         },
-        "7": {
+        "8": {
             "varname": "ipmi_sel_port",
             "caption": "IPMI SEL: Port",
             "description": "Remote server UDP port to connect to.",
@@ -417,7 +438,7 @@
             },
             "uuid": "156a8247-0aad-49f7-8359-2b2ddaaa26e1"
         },
-        "8": {
+        "9": {
             "varname": "ipmi_sel_privlevel",
             "caption": "IPMI SEL: Privlevel",
             "description": "Force session privilege level. Can be CALLBACK, USER, OPERATOR, ADMINISTRATOR.",
@@ -430,7 +451,7 @@
             },
             "uuid": "96203070-8db0-49af-ba82-742d0bcf485f"
         },
-        "9": {
+        "10": {
             "varname": "ipmi_sel_username",
             "caption": "IPMI SEL: Username",
             "description": "Remote server username.",

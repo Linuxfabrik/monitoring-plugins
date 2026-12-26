@@ -12,7 +12,6 @@
 
 import argparse
 import json
-import re
 import sys
 
 import lib.args
@@ -25,7 +24,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026121801'
+__version__ = '2026122601'
 
 DESCRIPTION = """Checks each backup device (slot) across all Infomaniak Swiss Backup products via the
 Infomaniak API. Alerts when storage usage exceeds the configured thresholds or when
@@ -88,6 +87,15 @@ def parse_args():
         default=DEFAULT_CRIT,
     )
     parser.add_argument(
+        '--ignore',
+        help='Exclude devices by customer, tag, device name or username. '
+        'Uses Python regular expressions. Case-sensitive by default. '
+        'Can be specified multiple times. '
+        'Examples: `--ignore=^test` or `--ignore=(?i)^test`.',
+        action='append',
+        dest='IGNORE',
+    )
+    parser.add_argument(
         '--ignore-customer',
         help='Any device whose product customer name matches this Python regex will be ignored. '
         'Can be specified multiple times. '
@@ -129,6 +137,13 @@ def parse_args():
         dest='INSECURE',
         action='store_true',
         default=DEFAULT_INSECURE,
+    )
+    parser.add_argument(
+        '--match',
+        help='Select devices by customer, tag, device name or username. '
+        + lib.args.help('--match'),
+        action='append',
+        dest='MATCH',
     )
     parser.add_argument(
         '--no-perfdata',
@@ -199,15 +214,17 @@ def main():
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
 
-    # set default values for append parameters that were not specified
-    if args.IGNORE_CUSTOMER is None:
-        args.IGNORE_CUSTOMER = []
-    if args.IGNORE_NAME is None:
-        args.IGNORE_NAME = []
-    if args.IGNORE_TAG is None:
-        args.IGNORE_TAG = []
-    if args.IGNORE_USER is None:
-        args.IGNORE_USER = []
+    def patterns(values, option):
+        return [
+            lib.base.coe(item) for item in lib.txt.compile_regex(values or [], option)
+        ]
+
+    ignore = patterns(args.IGNORE, '--ignore')
+    ignore_customer = patterns(args.IGNORE_CUSTOMER, '--ignore-customer')
+    ignore_name = patterns(args.IGNORE_NAME, '--ignore-name')
+    ignore_tag = patterns(args.IGNORE_TAG, '--ignore-tag')
+    ignore_user = patterns(args.IGNORE_USER, '--ignore-user')
+    match = patterns(args.MATCH, '--match')
 
     # fetch data
     if args.TEST is None:
@@ -232,35 +249,23 @@ def main():
     state = STATE_OK
     perfdata = ''
     table_data = []
-    compiled_ignore_customer = [re.compile(item) for item in args.IGNORE_CUSTOMER]
-    compiled_ignore_name = [re.compile(item) for item in args.IGNORE_NAME]
-    compiled_ignore_tag = [re.compile(item) for item in args.IGNORE_TAG]
-    compiled_ignore_user = [re.compile(item) for item in args.IGNORE_USER]
 
     # analyze data
     for slot in slots:
+        customer = slot.get('product_customer_name', '')
+        tags = [tag['name'] for tag in slot.get('product_tags', [])]
         for slot_data in slot.get('data'):
-            # ignore devices matching any --ignore-* parameter
-            if any(
-                item.search(slot.get('product_customer_name', ''))
-                for item in compiled_ignore_customer
-            ):
+            name = slot_data.get('customer_name', '')
+            user = slot_data.get('username', '')
+            if not lib.txt.is_wanted((customer, name, user, *tags), match, ignore):
                 continue
-            if any(
-                item.search(slot_data.get('customer_name', ''))
-                for item in compiled_ignore_name
-            ):
+            if not lib.txt.is_wanted(customer, ignore=ignore_customer):
                 continue
-            if any(
-                item.search(tag['name'])
-                for item in compiled_ignore_tag
-                for tag in slot.get('product_tags', [])
-            ):
+            if not lib.txt.is_wanted(name, ignore=ignore_name):
                 continue
-            if any(
-                item.search(slot_data.get('username', ''))
-                for item in compiled_ignore_user
-            ):
+            if not lib.txt.is_wanted(tags, ignore=ignore_tag):
+                continue
+            if not lib.txt.is_wanted(user, ignore=ignore_user):
                 continue
             if slot_data.get('storage_used', 0):
                 used = round(
@@ -334,9 +339,7 @@ def main():
                         f'{lib.base.state2str(locked_state, prefix=" ")}'
                     ),
                     'product_customer_name': slot.get('product_customer_name'),
-                    'product_tags': ', '.join(
-                        [i['name'] for i in slot.get('product_tags')]
-                    ),
+                    'product_tags': ', '.join(tags),
                     'subtype': slot_data.get('subtype'),
                     'type': slot_data.get('type'),
                     'unit_admin': slot_data.get('unit_admin'),

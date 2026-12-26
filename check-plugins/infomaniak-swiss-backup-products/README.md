@@ -19,7 +19,7 @@ Checks Infomaniak Swiss Backup product details via the Infomaniak API. Alerts wh
 
 * Queries the Infomaniak API for all Swiss Backup product details
 * Caches every successful API answer in a local SQLite database for `--cache-expire` minutes (default: 10). The cache is shared by `infomaniak-swiss-backup-devices` and `infomaniak-swiss-backup-products` and by all checks that use the same token
-* To monitor one customer per service, run the check once per customer and ignore every other tag with a negative lookahead, for example `--ignore-tag='^(?!tag03$)'`. In an Icinga custom variable, write the `$` as `$$`
+* `--match='^tag03$'` selects products whose customer name or any individual tag matches, even if other tags differ. `--ignore`, `--ignore-customer` and `--ignore-tag` take precedence. In an Icinga custom variable, write `$` as `$$`
 * Requires a Bearer Token from Infomaniak
 * Output table is sorted by the "Tags" column
 * In the table output, the column header "Dev" means the number of devices created, "Maint." stands for "Maintenance", and "Busy" corresponds to the API field `has_operation_in_progress`
@@ -43,11 +43,11 @@ Checks Infomaniak Swiss Backup product details via the Infomaniak API. Alerts wh
 usage: infomaniak-swiss-backup-products [-h] [-V] --account-id ACCOUNT_ID
                                         [--always-ok]
                                         [--cache-expire CACHE_EXPIRE]
-                                        [-c CRIT]
+                                        [-c CRIT] [--ignore IGNORE]
                                         [--ignore-customer IGNORE_CUSTOMER]
                                         [--ignore-tag IGNORE_TAG] [--insecure]
-                                        [--no-perfdata] [--no-proxy]
-                                        [--proxy PROXY]
+                                        [--match MATCH] [--no-perfdata]
+                                        [--no-proxy] [--proxy PROXY]
                                         [--severity {warn,crit}]
                                         [--timeout TIMEOUT] --token TOKEN
                                         [-w WARN]
@@ -59,7 +59,7 @@ a local cache for `--cache-expire` minutes, so several checks against the same
 account, for example one per customer, share one set of API requests and stay
 below the API rate limit.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --account-id ACCOUNT_ID
@@ -69,8 +69,13 @@ options:
                         The amount of time after which the credential/data
                         cache expires, in minutes. `0` disables the cache.
                         Default: 10
-  -c, --critical CRIT   CRIT threshold for the expiration date, in days.
+  -c CRIT, --critical CRIT
+                        CRIT threshold for the expiration date, in days.
                         Default: 3
+  --ignore IGNORE       Exclude products by customer or tag. Uses Python
+                        regular expressions. Case-sensitive by default. Can be
+                        specified multiple times. Examples: `--ignore=^test`
+                        or `--ignore=(?i)^test`.
   --ignore-customer IGNORE_CUSTOMER
                         Any product whose customer name matches this Python
                         regex will be ignored. Can be specified multiple
@@ -81,6 +86,16 @@ options:
                         `--ignore-tag='(?i)deprecated'`.
   --insecure            This option explicitly allows insecure SSL
                         connections.
+  --match MATCH         Select products by customer or tag. Filter by this
+                        Python regular expression. Case-sensitive by default;
+                        use `(?i)` for case-insensitive matching. Can be
+                        specified multiple times. If both `--match` and
+                        `--ignore` are given, an item must match `--match` AND
+                        not match `--ignore` to be reported (include first,
+                        exclude second). Examples: `(?i)example` to match
+                        "example" regardless of case. `^(?!.*example).*$` to
+                        match any string except "example" (negative
+                        lookahead).
   --no-perfdata         Suppress the performance data section from the output.
                         The status message and the exit code are unaffected,
                         so alerting keeps working while trending data is
@@ -102,7 +117,8 @@ options:
                         products. Default: warn
   --timeout TIMEOUT     Network timeout in seconds. Default: 8 (seconds)
   --token TOKEN         Infomaniak API token.
-  -w, --warning WARN    WARN threshold for the expiration date, in days.
+  -w WARN, --warning WARN
+                        WARN threshold for the expiration date, in days.
                         Default: 5
 
 Documentation:

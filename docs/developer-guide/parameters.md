@@ -32,6 +32,7 @@ Hints:
 * For `append` defaults, leave `default=None` in `add_argument()` and fill in the default list after `parse_args()` if the value is still `None` (see <https://bugs.python.org/issue16399>).
 * An `append` parameter with a non-empty default list gets an `--extend-<name>` companion that appends instead of replacing (see `example`).
 * Apply `--match` and `--ignore` with `lib.txt.is_wanted(name, compiled_match, compiled_ignore)`, never with a loop of the plugin's own, so every plugin filters alike. An item that goes by several names passes them as a tuple (see `example`).
+* For an existing literal `--ignore` prefix, preserve the literal behavior during migration. `fs-ro` and `network-io` opt into regex exclusions with `--regex-filters`; `--match` always uses regex. Built-in exclusions retain their original meaning. New plugins use regex directly.
 * Stay backwards compatible: keep renamed or dropped parameters, silently ignored, with `help=argparse.SUPPRESS`, so hosts can be updated before the monitoring server.
 * Tolerate unknown parameters with `parser.parse_known_args()`, so a new parameter in the service definition does not turn not-yet-updated hosts UNKNOWN.
 

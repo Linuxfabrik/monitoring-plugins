@@ -3,7 +3,7 @@
 
 ## Overview
 
-Checks the IPMI System Event Log (SEL) for entries and alerts when events are found. Entries can be filtered by regex using `--ignore`. To clear the SEL after resolving issues, run `ipmitool sel clear`. Requires root or sudo.
+Checks the IPMI System Event Log (SEL) for entries and alerts when events are found. `--match` selects entries from the original log lines before `--ignore` excludes them. To clear the SEL after resolving issues, run `ipmitool sel clear`. Requires root or sudo.
 
 **Important Notes:**
 
@@ -37,16 +37,16 @@ Checks the IPMI System Event Log (SEL) for entries and alerts when events are fo
 ```text
 usage: ipmi-sel [-h] [-V] [--always-ok]
                 [--authtype {NONE,PASSWORD,MD2,MD5,OEM}] [-H HOSTNAME]
-                [--ignore IGNORE] [--interface {lan,lanplus}]
+                [--ignore IGNORE] [--interface {lan,lanplus}] [--match MATCH]
                 [--password PASSWORD] [--port PORT]
                 [--privlevel {CALLBACK,USER,OPERATOR,ADMINISTRATOR}]
                 [--username USERNAME]
 
 Checks the IPMI System Event Log (SEL) for entries and alerts when events are
-found. Entries can be filtered by regex using --ignore. To clear the SEL after
+found. Filter entries with --match and --ignore. To clear the SEL after
 resolving issues, run "ipmitool sel clear". Requires root or sudo.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
@@ -54,15 +54,26 @@ options:
                         Authentication type for IPMIv1.5 lan session
                         activation. Supported types are NONE, PASSWORD, MD2,
                         MD5, or OEM. Default: NONE
-  -H, --hostname HOSTNAME
+  -H HOSTNAME, --hostname HOSTNAME
                         Remote server address, can be a hostname or IP
                         address. Required for lan and lanplus interfaces.
   --ignore IGNORE       Ignore SEL entries matching this Python regular
-                        expression. Can be specified multiple times. Example:
-                        `--ignore="Log area reset/cleared"`.
+                        expression. Case-sensitive by default. Can be
+                        specified multiple times. Examples: `--ignore="Log
+                        area reset/cleared"` or `--ignore="(?i)reset"`.
   --interface {lan,lanplus}
                         IPMI interface to use. Supported types are "lan" (IPMI
                         v1.5) or "lanplus" (IPMI v2.0). Default: lan
+  --match MATCH         Select SEL entries by their full line. Filter by this
+                        Python regular expression. Case-sensitive by default;
+                        use `(?i)` for case-insensitive matching. Can be
+                        specified multiple times. If both `--match` and
+                        `--ignore` are given, an item must match `--match` AND
+                        not match `--ignore` to be reported (include first,
+                        exclude second). Examples: `(?i)example` to match
+                        "example" regardless of case. `^(?!.*example).*$` to
+                        match any string except "example" (negative
+                        lookahead).
   --password PASSWORD   Remote server password.
   --port PORT           Remote server UDP port to connect to. Default: 623
   --privlevel {CALLBACK,USER,OPERATOR,ADMINISTRATOR}
@@ -96,7 +107,7 @@ Output:
 
 ## States
 
-* OK if the SEL has no entries (or all entries are filtered by `--ignore`).
+* OK if no SEL entries remain after filtering.
 * WARN if the SEL contains entries.
 * UNKNOWN if `ipmitool` is not found or returns an error.
 
