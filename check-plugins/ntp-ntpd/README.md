@@ -48,17 +48,20 @@ exceeds the configured thresholds, when the stratum is too high, when too few
 NTP sources are usable, or when ntpd uses no NTP server, including when it
 only uses its local clock.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
-  -c, --critical CRIT   CRIT threshold for the offset of the system clock,
+  -c CRIT, --critical CRIT
+                        CRIT threshold for the offset of the system clock,
                         fast or slow, in milliseconds. Supports Nagios ranges.
                         Default: 60000
   --critical-age CRIT_AGE
                         CRIT threshold for the time since ntpd last
                         synchronized the clock. A duration such as `30m`, `2h`
-                        or `1D`; `0D` disables it. Default: 0D
+                        or `1D`; `0D` disables it. Supports Nagios ranges in
+                        seconds. A single duration alerts at or above that
+                        age. Default: 0D
   --critical-sources CRIT_SOURCES
                         CRIT threshold for the number of usable NTP sources.
                         Supports Nagios ranges. Example: `--critical-
@@ -75,13 +78,16 @@ options:
                         stratum 2 computer is at stratum 3, and so on.
                         Default: 6
   --timeout TIMEOUT     Network timeout in seconds. Default: 8 (seconds)
-  -w, --warning WARN    WARN threshold for the offset of the system clock,
+  -w WARN, --warning WARN
+                        WARN threshold for the offset of the system clock,
                         fast or slow, in milliseconds. Supports Nagios ranges.
                         Default: 300
   --warning-age WARN_AGE
                         WARN threshold for the time since ntpd last
                         synchronized the clock. A duration such as `30m`, `2h`
-                        or `1D`; `0D` disables it. Default: 1h
+                        or `1D`; `0D` disables it. Supports Nagios ranges in
+                        seconds. A single duration alerts at or above that
+                        age. Default: 1h
   --warning-sources WARN_SOURCES
                         WARN threshold for the number of usable NTP sources.
                         Supports Nagios ranges. Example: `--warning-
@@ -121,16 +127,18 @@ System clock is 1.231ms fast compared to the NTP server ntpd synchronizes to (19
 
 ## States
 
+`--warning-age` and `--critical-age` accept [Nagios ranges](../../THRESHOLDS.md). A single duration alerts at or above the specified age. Range bounds are in seconds. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
+
 * OK if the offset, the stratum and the time since the last synchronization are within their thresholds.
 * WARN if the offset, fast or slow, exceeds `--warning` (default: 300ms).
 * WARN if stratum is >= `--stratum` (default: 6).
 * WARN if no NTP server is used.
 * WARN if ntpd uses its undisciplined local clock (`LOCAL(0)`) instead of an NTP server.
 * WARN if `ntpq --numeric --peers` fails or does not return within `--timeout`, for example because ntpd is not running.
-* WARN if ntpd last synchronized the clock longer than `--warning-age` ago (default: 1h).
+* WARN if ntpd last synchronized the clock at least `--warning-age` ago (default: 1h).
 * WARN if the number of usable NTP sources is outside `--warning-sources` (default: not checked).
 * CRIT if the offset, fast or slow, exceeds `--critical` (default: 60000ms).
-* CRIT if ntpd last synchronized the clock longer than `--critical-age` ago (default: not checked).
+* CRIT if ntpd last synchronized the clock at least `--critical-age` ago (default: not checked).
 * CRIT if the number of usable NTP sources is outside `--critical-sources` (default: not checked).
 * UNKNOWN on invalid parameters.
 * `--always-ok` suppresses all alerts and always returns OK.

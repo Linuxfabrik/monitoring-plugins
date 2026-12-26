@@ -53,15 +53,17 @@ once it takes a relevant share of the memory, on replicas falling back to a
 full sync, and on OS-level misconfigurations such as overcommit and
 transparent huge pages.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
   --cacert CACERT       CA certificate file for TLS verification. Requires
                         `--tls`. Default: /etc/pki/tls/certs/rootCA.pem
-  -c, --critical CRIT   CRIT threshold for memory usage as a percentage.
-                        Default: >= None
-  -H, --hostname HOSTNAME
+  -c CRIT, --critical CRIT
+                        CRIT threshold for memory usage as a percentage.
+                        Supports Nagios ranges. A plain number alerts at or
+                        above that value. Default: None
+  -H HOSTNAME, --hostname HOSTNAME
                         Redis server hostname. Default: 127.0.0.1
   --ignore-maxmemory0   Suppress the warning when Redis maxmemory is set to 0
                         (unlimited).
@@ -79,7 +81,7 @@ options:
                         The status message and the exit code are unaffected,
                         so alerting keeps working while trending data is
                         dropped.
-  -p, --password PASSWORD
+  -p PASSWORD, --password PASSWORD
                         Password for Redis server authentication.
   --port PORT           Redis server port. Default: 6379
   --socket SOCKET       Redis server Unix socket path. Overrides --hostname
@@ -90,8 +92,10 @@ options:
   --verbose             Makes this plugin verbose during the operation. Useful
                         for debugging and seeing what is going on under the
                         hood.
-  -w, --warning WARN    WARN threshold for memory usage as a percentage.
-                        Default: >= 90
+  -w WARN, --warning WARN
+                        WARN threshold for memory usage as a percentage.
+                        Supports Nagios ranges. A plain number alerts at or
+                        above that value. Default: 90
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/redis-status/
@@ -124,8 +128,10 @@ the system jemalloc (Debian, Ubuntu) refuse that and need a restart) [WARNING]
 
 ## States
 
+`--warning` and `--critical` accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
+
 * OK if memory usage is below the warning threshold and no OS-level misconfigurations or memory findings are detected.
-* WARN or CRIT if memory usage exceeds the configured thresholds (default: WARN >= 90%).
+* WARN or CRIT if memory usage reaches the configured thresholds (default: WARN >= 90%).
 * WARN when `maxmemory` is set to 0 (unlimited), unless suppressed via `--ignore-maxmemory0`.
 * WARN if the server holds memory beyond its data (RSS the data does not explain, client buffers, replica buffers, Lua scripts) of at least 100 MiB and 20% of `maxmemory`, or of the system memory without `maxmemory`.
 * WARN if replicas were denied a partial resync since the previous check and had to fall back to a full sync, unless suppressed via `--ignore-sync-partial-err`. A denial before the previous check, still counted by the server until its restart, does not warn again.

@@ -40,11 +40,13 @@ Reports the uptime of a WildFly/JBoss AS server via its HTTP management API.
 Alerts when the uptime exceeds the configured thresholds (useful for detecting
 application servers that have not been restarted after deployments).
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
-  --critical CRIT       CRIT threshold in percent. Default: >= 366
+  --critical CRIT       CRIT threshold for uptime in days. Supports Nagios
+                        ranges. A plain number alerts at or above that value.
+                        Default: 366
   --insecure            This option explicitly allows insecure SSL
                         connections.
   --instance INSTANCE   WildFly instance (server-config) to check when running
@@ -58,7 +60,7 @@ options:
   --no-proxy            Do not use a proxy, not even one the environment
                         names. Overrides `--proxy`.
   --node NODE           WildFly node (host) when running in domain mode.
-  -p, --password PASSWORD
+  -p PASSWORD, --password PASSWORD
                         WildFly management API password.
   --proxy PROXY         Proxy to reach the target through. The scheme defaults
                         to `http` when omitted. Overrides the proxy the
@@ -75,7 +77,9 @@ options:
                         http://localhost:9990
   --username USERNAME   WildFly management API username. Default: wildfly-
                         monitoring
-  --warning WARN        WARN threshold in percent. Default: >= 180
+  --warning WARN        WARN threshold for uptime in days. Supports Nagios
+                        ranges. A plain number alerts at or above that value.
+                        Default: 180
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/wildfly-uptime/
@@ -97,8 +101,10 @@ Up 1h 11m
 
 ## States
 
+`--warning` and `--critical` accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
+
 * OK if uptime is below the warning threshold.
-* WARN or CRIT when uptime exceeds `--warning` (default: 180 days) or `--critical` (default: 366 days).
+* WARN or CRIT when uptime reaches `--warning` (default: 180 days) or `--critical` (default: 366 days).
 * `--always-ok` suppresses all alerts and always returns OK.
 
 

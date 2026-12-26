@@ -11,6 +11,7 @@
 """See the check's README for more details."""
 
 import argparse
+import re
 import sys
 
 import lib.args
@@ -29,7 +30,7 @@ except ImportError:
 
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026071201'
+__version__ = '2026122601'
 
 DESCRIPTION = """Monitors network I/O throughput per interface over time. Calculates bytes per second
 from cumulative counters using SQLite state persistence between runs. Alerts only if
@@ -41,8 +42,8 @@ DEFAULT_CACHE_EXPIRE = 90
 DEFAULT_COUNT = (
     5  # measurements; if check runs once per minute, this is a 5 minute interval
 )
-DEFAULT_WARN = 80  # %
-DEFAULT_CRIT = 90  # %
+DEFAULT_WARN = '80'  # %
+DEFAULT_CRIT = '90'  # %
 DEFAULT_IGNORE = [
     'lo',
 ]
@@ -83,9 +84,9 @@ def parse_args():
     parser.add_argument(
         '--critical',
         help='CRIT threshold for network I/O rx/tx rate over the entire period as a percentage of the maximum network I/O rate. '
-        'Default: >= %(default)s',
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
+        'Default: %(default)s',
         dest='CRIT',
-        type=int,
         default=DEFAULT_CRIT,
     )
 
@@ -118,9 +119,9 @@ def parse_args():
     parser.add_argument(
         '--warning',
         help='WARN threshold for network I/O rx/tx rate over the entire period as a percentage of the maximum network I/O rate. '
-        'Default: >= %(default)s',
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
+        'Default: %(default)s',
         dest='WARN',
-        type=int,
         default=DEFAULT_WARN,
     )
 
@@ -136,6 +137,30 @@ def per_second(newer, older, field, timestamp_diff):
     return max(0, int(float(newer[field] - older[field]) / timestamp_diff))
 
 
+def alert_range(value):
+    """Preserve the numeric comparison: alert at or above a single bound."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value or value == '~' or value.lower() == 'none':
+        lib.base.cu('Expected a number or a Nagios range.', traceback=False)
+    spec = value if ':' in value or value.startswith('@') else f'@{value}:'
+    valid, reason = lib.base.match_range(0, spec)
+    if not valid:
+        lib.base.cu(f'Invalid range {value}: {reason}', traceback=False)
+    return spec
+
+
+def scale_range(spec, maximum):
+    """Convert validated percentages to rates without changing range markers."""
+
+    def scale(match):
+        bound = maximum * float(match[0].rstrip('%')) / 100
+        return str(int(bound)) if bound.is_integer() else str(bound)
+
+    return re.sub(r'[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?%?', scale, str(spec))
+
+
 def main():
     """The main function. This is where the magic happens."""
 
@@ -144,6 +169,9 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    args.CRIT_RANGE = alert_range(args.CRIT)
+    args.WARN_RANGE = alert_range(args.WARN)
 
     conn = lib.base.coe(
         lib.db_sqlite.connect(filename='linuxfabrik-monitoring-plugins-network-io.db')
@@ -419,8 +447,8 @@ def main():
         perfdata += lib.base.get_perfdata(
             f'{interface}_throughput15',
             throughput15,
-            warn=throughput_max * args.WARN / 100,
-            crit=throughput_max * args.CRIT / 100,
+            warn=scale_range(args.WARN, throughput_max),
+            crit=scale_range(args.CRIT, throughput_max),
             _min=0,
             _max=throughput_max,
         )
@@ -428,8 +456,9 @@ def main():
         # get state based on max measured I/O values
         interface_state = lib.base.get_state(
             throughput15,
-            throughput_max * args.WARN / 100,
-            throughput_max * args.CRIT / 100,
+            scale_range(args.WARN_RANGE, throughput_max),
+            scale_range(args.CRIT_RANGE, throughput_max),
+            _operator='range',
         )
         state = lib.base.get_worst(interface_state, state)
 

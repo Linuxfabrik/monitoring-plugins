@@ -51,7 +51,7 @@ thresholds so the output only lists scopes in WARN/CRIT state. Alerts when the
 address pool usage of any scope exceeds the configured thresholds (default:
 WARN at 80%, CRIT at 90%).
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
@@ -59,8 +59,11 @@ options:
                         in WARN/CRIT state. Perfdata and alerting are
                         unaffected: all scopes still emit perfdata and still
                         drive the overall check state.
-  -c, --critical CRIT   CRIT threshold in percent. Default: >= 90
-  -H, --hostname HOSTNAME
+  -c CRIT, --critical CRIT
+                        CRIT threshold in percent. Supports Nagios ranges. A
+                        plain number alerts at or above that value. Default:
+                        90
+  -H HOSTNAME, --hostname HOSTNAME
                         DNS name, IPv4, or IPv6 address of the DHCP server.
                         Default: localhost
   --no-perfdata         Suppress the performance data section from the output.
@@ -68,7 +71,10 @@ options:
                         so alerting keeps working while trending data is
                         dropped.
   --timeout TIMEOUT     Network timeout in seconds. Default: 25 (seconds)
-  -w, --warning WARN    WARN threshold in percent. Default: >= 80
+  -w WARN, --warning WARN
+                        WARN threshold in percent. Supports Nagios ranges. A
+                        plain number alerts at or above that value. Default:
+                        80
   --winrm-domain WINRM_DOMAIN
                         AD domain name for NTLM authentication. When set, the
                         username is sent as user@DOMAIN. Not needed for
@@ -123,6 +129,8 @@ There are one or more criticals.
 
 
 ## States
+
+`--warning` and `--critical` accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
 
 * OK if all DHCP scope usage percentages are below the thresholds.
 * OK with "No IPv4 scope configured." on a DHCP server without scopes.

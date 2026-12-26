@@ -44,17 +44,24 @@ memory plus shared, buffers, and cached values. Optionally lists the top
 memory-consuming processes via --top to help identify the source of high
 usage.
 
-options:
-  -h, --help           show this help message and exit
-  -V, --version        show program's version number and exit
-  --always-ok          Always returns OK.
-  -c, --critical CRIT  CRIT threshold for memory usage in percent. Default: 95
-  --no-perfdata        Suppress the performance data section from the output.
-                       The status message and the exit code are unaffected, so
-                       alerting keeps working while trending data is dropped.
-  --top TOP            Number of top memory-consuming processes to list. Use
-                       `--top=0` to disable. Default: 5
-  -w, --warning WARN   WARN threshold for memory usage in percent. Default: 90
+optional arguments:
+  -h, --help            show this help message and exit
+  -V, --version         show program's version number and exit
+  --always-ok           Always returns OK.
+  -c CRIT, --critical CRIT
+                        CRIT threshold for memory usage in percent. Supports
+                        Nagios ranges. A plain number alerts at or above that
+                        value. Default: 95
+  --no-perfdata         Suppress the performance data section from the output.
+                        The status message and the exit code are unaffected,
+                        so alerting keeps working while trending data is
+                        dropped.
+  --top TOP             Number of top memory-consuming processes to list. Use
+                        `--top=0` to disable. Default: 5
+  -w WARN, --warning WARN
+                        WARN threshold for memory usage in percent. Supports
+                        Nagios ranges. A plain number alerts at or above that
+                        value. Default: 90
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/memory-usage/
@@ -84,6 +91,8 @@ Top 5 most memory consuming processes:
 
 
 ## States
+
+`--warning` and `--critical` accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
 
 * OK if memory usage is below `--warning` (default: 90%).
 * WARN if memory usage is >= `--warning` (default: 90%).

@@ -18,19 +18,19 @@ import lib.base
 import lib.lftest
 import lib.powershell
 import lib.txt
-from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
+from lib.globals import STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102401'
+__version__ = '2026122601'
 
 DESCRIPTION = """Checks the number of pending Windows updates. Alerts when the update count exceeds the
 configured thresholds."""
 
-DEFAULT_CRIT = 50  # #updates
+DEFAULT_CRIT = '50'  # #updates
 DEFAULT_TIMEOUT = (
     300  # the Windows Update search; the command timeout of the basket is 600
 )
-DEFAULT_WARN = 2  # #updates
+DEFAULT_WARN = '2'  # #updates
 
 
 def parse_args():
@@ -61,8 +61,9 @@ def parse_args():
         '--critical',
         default=DEFAULT_CRIT,
         dest='CRIT',
-        help='Threshold for the number of pending updates. Default: %(default)s',
-        type=lib.args.int_or_none,
+        help='Threshold for the number of pending updates. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
+        'Default: %(default)s',
     )
 
     parser.add_argument(
@@ -93,12 +94,27 @@ def parse_args():
         '--warning',
         default=DEFAULT_WARN,
         dest='WARN',
-        help='Threshold for the number of pending updates. Default: %(default)s',
-        type=lib.args.int_or_none,
+        help='Threshold for the number of pending updates. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
+        'Default: %(default)s',
     )
 
     args, _ = parser.parse_known_args()
     return args
+
+
+def alert_range(value):
+    """Preserve the numeric comparison: alert at or above a single bound."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value or value == '~':
+        lib.base.cu('Expected a number or a Nagios range.', traceback=False)
+    spec = value if ':' in value or value.startswith('@') else f'@{value}:'
+    valid, reason = lib.base.match_range(0, spec)
+    if not valid:
+        lib.base.cu(f'Invalid range {value}: {reason}', traceback=False)
+    return spec
 
 
 def main():
@@ -109,6 +125,13 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    if str(args.CRIT).strip().lower() == 'none':
+        args.CRIT = None
+    if str(args.WARN).strip().lower() == 'none':
+        args.WARN = None
+    args.CRIT_RANGE = alert_range(args.CRIT)
+    args.WARN_RANGE = alert_range(args.WARN)
 
     if args.TEST is None and not lib.base.WINDOWS:
         lib.base.cu('This check runs on Windows only.')
@@ -172,8 +195,15 @@ def main():
     count = sum(1 for line in result.splitlines())
 
     # analyze data
-    # no pending update is always OK, whatever the thresholds say
-    state = lib.base.get_state(count, args.WARN, args.CRIT) if count else STATE_OK
+    # On an empty list only explicit ranges apply, not numeric limits.
+    if not count:
+        for option in ('WARN', 'CRIT'):
+            value = getattr(args, option)
+            if value is not None and ':' not in value and not value.startswith('@'):
+                setattr(args, option + '_RANGE', None)
+    state = lib.base.get_state(
+        count, args.WARN_RANGE, args.CRIT_RANGE, _operator='range'
+    )
 
     # build the message
     perfdata = lib.base.get_perfdata(
@@ -199,8 +229,8 @@ def main():
 
     # over and out
     lib.base.oao(
-        'There are no pending updates.',
-        STATE_OK,
+        'There are no pending updates.' + lib.base.state2str(state, prefix=' '),
+        state,
         perfdata,
         always_ok=args.ALWAYS_OK,
         no_perfdata=args.NO_PERFDATA,

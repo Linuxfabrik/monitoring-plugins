@@ -44,12 +44,14 @@ Checks the expiration dates of certificates stored in a XCA-managed
 MySQL/MariaDB database. Alerts when certificates are about to expire or have
 already expired.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
-  -c, --critical CRIT   CRIT threshold for certificate expiration in days.
-                        Default: 5
+  -c CRIT, --critical CRIT
+                        CRIT threshold for certificate expiration in days.
+                        Supports Nagios ranges. A plain number alerts at or
+                        below that value. Default: 5
   --defaults-file DEFAULTS_FILE
                         Specifies a cnf file to read parameters like user,
                         host and password from (for MySQL/MariaDB cnf-style
@@ -61,8 +63,10 @@ options:
                         client
   --prefix PREFIX       Table name prefix used in the XCA database.
   --timeout TIMEOUT     Network timeout in seconds. Default: 3 (seconds)
-  -w, --warning WARN    WARN threshold for certificate expiration in days.
-                        Default: 14
+  -w WARN, --warning WARN
+                        WARN threshold for certificate expiration in days.
+                        Supports Nagios ranges. A plain number alerts at or
+                        below that value. Default: 14
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/xca-cert/
@@ -98,6 +102,8 @@ Linuxfabrik App CA SHA 384 ! [OK]  ! 2023-07-13 07:52:00
 
 
 ## States
+
+`--warning` and `--critical` accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or below the specified value. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
 
 * OK if all certificates and CRLs are valid beyond the warning threshold.
 * WARN or CRIT if any certificate expires within `--warning` (default: 14 days) or `--critical` (default: 5 days).

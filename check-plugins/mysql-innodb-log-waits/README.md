@@ -87,13 +87,15 @@ link, so this plugin treats write log efficiency as informational only and
 alerts solely on log waits. MySQLTuner does not look at redo log pressure at
 all.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
   --critical CRIT       Threshold for redo log pressure, in percent of the
                         point where InnoDB starts to flush synchronously and
-                        holds back writing sessions. Default: 100
+                        holds back writing sessions. Supports Nagios ranges. A
+                        plain number alerts at or above that value. Default:
+                        100
   --defaults-file DEFAULTS_FILE
                         MySQL/MariaDB cnf file to read user, host and password
                         from. Example: `--defaults-
@@ -109,7 +111,9 @@ options:
   --timeout TIMEOUT     Network timeout in seconds. Default: 3 (seconds)
   --warning WARN        Threshold for redo log pressure, in percent of the
                         point where InnoDB starts to flush synchronously and
-                        holds back writing sessions. Default: 87.5
+                        holds back writing sessions. Supports Nagios ranges. A
+                        plain number alerts at or above that value. Default:
+                        87.5
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/mysql-innodb-log-waits/
@@ -160,6 +164,8 @@ Recommendations:
 
 
 ## States
+
+`--warning` and `--critical` accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
 
 * WARN if redo log pressure reaches `--warning` (default 87.5%, the point at which InnoDB starts to flush ahead of the checkpoint).
 * CRIT if redo log pressure reaches `--critical` (default 100%, the point at which InnoDB flushes synchronously and holds writing sessions back).

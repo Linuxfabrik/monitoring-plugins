@@ -25,7 +25,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026121801'
+__version__ = '2026122601'
 
 DESCRIPTION = """Checks each backup device (slot) across all Infomaniak Swiss Backup products via the
 Infomaniak API. Alerts when storage usage exceeds the configured thresholds or when
@@ -35,12 +35,12 @@ checks against the same account, for example one per customer, share one set of 
 requests and stay below the API rate limit."""
 
 DEFAULT_CACHE_EXPIRE = 10  # minutes
-DEFAULT_CRIT = 95
+DEFAULT_CRIT = '95'
 DEFAULT_INSECURE = False
 DEFAULT_NO_PROXY = False
 DEFAULT_SEVERITY = 'warn'
 DEFAULT_TIMEOUT = 8
-DEFAULT_WARN = 90
+DEFAULT_WARN = '90'
 
 
 def parse_args():
@@ -82,9 +82,10 @@ def parse_args():
     parser.add_argument(
         '-c',
         '--critical',
-        help=lib.args.help('--critical') + ' Default: >= %(default)s',
+        help=lib.args.help('--critical')
+        + ' Supports Nagios ranges. A plain number alerts at or above that value. '
+        'Default: %(default)s',
         dest='CRIT',
-        type=int,
         default=DEFAULT_CRIT,
     )
     parser.add_argument(
@@ -180,14 +181,29 @@ def parse_args():
     parser.add_argument(
         '-w',
         '--warning',
-        help=lib.args.help('--warning') + ' Default: >= %(default)s',
+        help=lib.args.help('--warning')
+        + ' Supports Nagios ranges. A plain number alerts at or above that value. '
+        'Default: %(default)s',
         dest='WARN',
-        type=int,
         default=DEFAULT_WARN,
     )
 
     args, _ = parser.parse_known_args()
     return args
+
+
+def alert_range(value):
+    """Preserve the numeric comparison: alert at or above a single bound."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value or value == '~' or value.lower() == 'none':
+        lib.base.cu('Expected a number or a Nagios range.', traceback=False)
+    spec = value if ':' in value or value.startswith('@') else f'@{value}:'
+    valid, reason = lib.base.match_range(0, spec)
+    if not valid:
+        lib.base.cu(f'Invalid range {value}: {reason}', traceback=False)
+    return spec
 
 
 def main():
@@ -198,6 +214,9 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    args.CRIT_RANGE = alert_range(args.CRIT)
+    args.WARN_RANGE = alert_range(args.WARN)
 
     # set default values for append parameters that were not specified
     if args.IGNORE_CUSTOMER is None:
@@ -266,7 +285,9 @@ def main():
                 used = round(
                     slot_data.get('storage_used') / slot_data.get('size') * 100, 1
                 )
-                used_state = lib.base.get_state(used, args.WARN, args.CRIT)
+                used_state = lib.base.get_state(
+                    used, args.WARN_RANGE, args.CRIT_RANGE, _operator='range'
+                )
             else:
                 # Swiss Backup ordered / paid, but not used / no backups found - throw a warning
                 used = 0

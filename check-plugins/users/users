@@ -21,7 +21,7 @@ import lib.shell
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122201'
+__version__ = '2026122601'
 
 DESCRIPTION = """Counts the sessions that `w` (Linux) or `query user` (Windows) lists,
 by type: tty (console) and pts (SSH on Linux, RDP on Windows). On Windows, also counts
@@ -79,7 +79,7 @@ def parse_args():
         'Both values are required, `None` leaves a threshold out. '
         'On Windows, you can additionally specify a threshold for disconnected '
         'sessions in the format "tty,pts,disc". '
-        'Alerts when the number reaches the threshold. '
+        'Supports Nagios ranges in each position. A number alerts at or above that count. '
         'Example: `--critical=3,10`. '
         'Default: %(default)s',
         type=lib.args.csv,
@@ -123,7 +123,7 @@ def parse_args():
         'Both values are required, `None` leaves a threshold out. '
         'On Windows, you can additionally specify a threshold for disconnected '
         'sessions in the format "tty,pts,disc". '
-        'Alerts when the number reaches the threshold. '
+        'Supports Nagios ranges in each position. A number alerts at or above that count. '
         'Example: `--warning=1,5`. '
         'Default: %(default)s',
         type=lib.args.csv,
@@ -249,6 +249,33 @@ def parse_windows_output(s, grace=0):
     return s, count_tty, count_pts, count_disc, count_due
 
 
+def alert_range(value):
+    """Preserve the numeric comparison: alert at or above a single bound."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value or value == '~':
+        lib.base.cu('Expected a number or a Nagios range.', traceback=False)
+    spec = value if ':' in value or value.startswith('@') else f'@{value}:'
+    valid, reason = lib.base.match_range(0, spec)
+    if not valid:
+        lib.base.cu(f'Invalid range {value}: {reason}', traceback=False)
+    return spec
+
+
+def session_threshold(value):
+    """Retain numeric perfdata and the optional None placeholder."""
+    try:
+        return lib.args.int_or_none(value)
+    except ValueError:
+        if not value.strip():
+            lib.base.cu(
+                '--warning and --critical take two integers, "tty,pts", or ranges. Use None to disable a threshold.',
+                traceback=False,
+            )
+        return value
+
+
 def main():
     """The main function. This is where the magic happens."""
     # parse the command line
@@ -258,14 +285,14 @@ def main():
         sys.exit(STATE_UNKNOWN)
 
     try:
-        WARN_TTY = lib.args.int_or_none(args.WARN[0])
-        WARN_PTS = lib.args.int_or_none(args.WARN[1])
-        CRIT_TTY = lib.args.int_or_none(args.CRIT[0])
-        CRIT_PTS = lib.args.int_or_none(args.CRIT[1])
+        WARN_TTY = session_threshold(args.WARN[0])
+        WARN_PTS = session_threshold(args.WARN[1])
+        CRIT_TTY = session_threshold(args.CRIT[0])
+        CRIT_PTS = session_threshold(args.CRIT[1])
     except (IndexError, ValueError):
         lib.base.cu(
             '--warning and --critical take two integers, "tty,pts" (on Windows'
-            ' optionally three, "tty,pts,disc"). Use `None` to leave a threshold out,'
+            ' optionally three, "tty,pts,disc"), or Nagios ranges. Use `None` to leave a threshold out,'
             ' for example `--critical=None,50`',
             traceback=False,
         )
@@ -280,12 +307,16 @@ def main():
     WARN_DISC, CRIT_DISC = None, None
     if windows:
         # "tty,pts" is a valid threshold on Windows too, the third value is optional
-        WARN_DISC = lib.args.int_or_none(
+        WARN_DISC = session_threshold(
             args.WARN[2] if len(args.WARN) > 2 else DEFAULT_WARN_DISC
         )
-        CRIT_DISC = lib.args.int_or_none(
+        CRIT_DISC = session_threshold(
             args.CRIT[2] if len(args.CRIT) > 2 else DEFAULT_CRIT_DISC
         )
+
+    tty_ranges = alert_range(WARN_TTY), alert_range(CRIT_TTY)
+    pts_ranges = alert_range(WARN_PTS), alert_range(CRIT_PTS)
+    disc_ranges = alert_range(WARN_DISC), alert_range(CRIT_DISC)
 
     # fetch data
     if args.TEST is None:
@@ -325,22 +356,35 @@ def main():
     # analyze data
     # both parsers keep the header, so a header alone is nobody
     if len(lines) <= 1:
-        msg = 'No one is logged in.'
+        # A numeric threshold never fired on an empty session list.
+        for warn, crit, ranges in (
+            (WARN_TTY, CRIT_TTY, tty_ranges),
+            (WARN_PTS, CRIT_PTS, pts_ranges),
+            (WARN_DISC, CRIT_DISC, disc_ranges),
+        ):
+            empty_state = lib.base.get_state(
+                0,
+                ranges[0] if isinstance(warn, str) else None,
+                ranges[1] if isinstance(crit, str) else None,
+                _operator='range',
+            )
+            state = lib.base.get_worst(state, empty_state)
+        msg = 'No one is logged in.' + lib.base.state2str(state, prefix=' ')
     else:
-        tty_state = lib.base.get_state(count_tty, WARN_TTY, CRIT_TTY)
+        tty_state = lib.base.get_state(count_tty, *tty_ranges, _operator='range')
         state = lib.base.get_worst(state, tty_state)
 
         # build the message
         msg += f'TTY: {count_tty}' + lib.base.state2str(tty_state, prefix=' ')
 
-        pts_state = lib.base.get_state(count_pts, WARN_PTS, CRIT_PTS)
+        pts_state = lib.base.get_state(count_pts, *pts_ranges, _operator='range')
         state = lib.base.get_worst(state, pts_state)
         msg += f', PTS: {count_pts}' + lib.base.state2str(pts_state, prefix=' ')
 
         if windows:
             # only the sessions left behind for longer than the grace period count
             # towards the thresholds; the number and the graph show all of them
-            disc_state = lib.base.get_state(count_due, WARN_DISC, CRIT_DISC)
+            disc_state = lib.base.get_state(count_due, *disc_ranges, _operator='range')
             state = lib.base.get_worst(state, disc_state)
             msg += f', Disconnected: {count_disc}'
             if count_disc and args.GRACE_DISCONNECTED:

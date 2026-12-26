@@ -42,14 +42,16 @@ this host and how long ago it last synchronized. Alerts when no NTP server is
 used or answers, when the stratum is too high, or when the time since the last
 synchronization exceeds the configured thresholds.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
   --critical-age CRIT_AGE
                         CRIT threshold for the time since systemd-timesyncd
                         last synchronized the clock. A duration such as `30m`,
-                        `2h` or `1D`; `0D` disables it. Default: 0D
+                        `2h` or `1D`; `0D` disables it. Supports Nagios ranges
+                        in seconds. A single duration alerts at or above that
+                        age. Default: 0D
   --no-perfdata         Suppress the performance data section from the output.
                         The status message and the exit code are unaffected,
                         so alerting keeps working while trending data is
@@ -65,7 +67,9 @@ options:
   --warning-age WARN_AGE
                         WARN threshold for the time since systemd-timesyncd
                         last synchronized the clock. A duration such as `30m`,
-                        `2h` or `1D`; `0D` disables it. Default: 1h
+                        `2h` or `1D`; `0D` disables it. Supports Nagios ranges
+                        in seconds. A single duration alerts at or above that
+                        age. Default: 1h
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/ntp-systemd-timesyncd/
@@ -99,14 +103,16 @@ Frequency=0
 
 ## States
 
+`--warning-age` and `--critical-age` accept [Nagios ranges](../../THRESHOLDS.md). A single duration alerts at or above the specified age. Range bounds are in seconds. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
+
 * OK if an NTP server is in use and the stratum and the time since the last synchronization are within their thresholds.
 * WARN if stratum is >= `--stratum` (default: 6).
 * WARN if no NTP server is used.
 * WARN if the NTP server does not answer.
 * WARN if systemd-timesyncd is not installed or masked.
 * WARN if `timedatectl show-timesync --all` fails or does not return within `--timeout`.
-* WARN if systemd-timesyncd last synchronized longer than `--warning-age` ago (default: 1h).
-* CRIT if systemd-timesyncd last synchronized longer than `--critical-age` ago (default: not checked).
+* WARN if systemd-timesyncd last synchronized at least `--warning-age` ago (default: 1h).
+* CRIT if systemd-timesyncd last synchronized at least `--critical-age` ago (default: not checked).
 * UNKNOWN on invalid parameters.
 * `--always-ok` suppresses all alerts and always returns OK.
 

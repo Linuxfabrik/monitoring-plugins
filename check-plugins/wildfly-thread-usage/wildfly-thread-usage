@@ -19,19 +19,19 @@ import lib.wildfly
 from lib.globals import STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026083001'
+__version__ = '2026122601'
 
 DESCRIPTION = """Checks thread pool utilization on a WildFly/JBoss AS server via its HTTP management
 API. Reports current, peak, and daemon thread counts. Alerts when thread usage
 exceeds the configured thresholds."""
 
-DEFAULT_CRIT = 90
+DEFAULT_CRIT = '90'
 DEFAULT_INSECURE = False
 DEFAULT_NO_PROXY = False
 DEFAULT_TIMEOUT = 3
 DEFAULT_URL = 'http://localhost:9990'
 DEFAULT_USERNAME = 'wildfly-monitoring'
-DEFAULT_WARN = 80
+DEFAULT_WARN = '80'
 
 
 def parse_args():
@@ -59,7 +59,9 @@ def parse_args():
 
     parser.add_argument(
         '--critical',
-        help=lib.args.help('--critical') + ' Default: >= %(default)s',
+        help=lib.args.help('--critical')
+        + ' Supports Nagios ranges. A plain number alerts at or above that value. '
+        'Default: %(default)s',
         dest='CRIT',
         default=DEFAULT_CRIT,
     )
@@ -148,13 +150,29 @@ def parse_args():
 
     parser.add_argument(
         '--warning',
-        help=lib.args.help('--warning') + ' Default: >= %(default)s',
+        help=lib.args.help('--warning')
+        + ' Supports Nagios ranges. A plain number alerts at or above that value. '
+        'Default: %(default)s',
         dest='WARN',
         default=DEFAULT_WARN,
     )
 
     args, _ = parser.parse_known_args()
     return args
+
+
+def alert_range(value):
+    """Preserve the numeric comparison: alert at or above a single bound."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value or value == '~' or value.lower() == 'none':
+        lib.base.cu('Expected a number or a Nagios range.', traceback=False)
+    spec = value if ':' in value or value.startswith('@') else f'@{value}:'
+    valid, reason = lib.base.match_range(0, spec)
+    if not valid:
+        lib.base.cu(f'Invalid range {value}: {reason}', traceback=False)
+    return spec
 
 
 def main():
@@ -165,6 +183,9 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    args.CRIT_RANGE = alert_range(args.CRIT)
+    args.WARN_RANGE = alert_range(args.WARN)
 
     # fetch data
     # https://docs.wildfly.org/23/Admin_Guide.html
@@ -184,7 +205,9 @@ def main():
         thread_pct = round(float(daemon_thread_count) / float(thread_count) * 100, 1)
     else:
         thread_pct = 0
-    state = lib.base.get_state(thread_pct, args.WARN, args.CRIT)
+    state = lib.base.get_state(
+        thread_pct, args.WARN_RANGE, args.CRIT_RANGE, _operator='range'
+    )
 
     # build the message
     msg = f'{thread_pct}% used ({daemon_thread_count}/{thread_count} threads)'

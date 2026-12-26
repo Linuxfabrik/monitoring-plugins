@@ -24,7 +24,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102301'
+__version__ = '2026122601'
 
 DESCRIPTION = """Checks which NTP server systemd-timesyncd synchronizes with, the
 stratum of this host and how long ago it last synchronized. Alerts when no NTP server is
@@ -67,9 +67,9 @@ def parse_args():
         help='CRIT threshold for the time since systemd-timesyncd last synchronized '
         'the clock. '
         'A duration such as `30m`, `2h` or `1D`; `0D` disables it. '
+        'Supports Nagios ranges in seconds. A single duration alerts at or above that age. '
         'Default: %(default)s',
         dest='CRIT_AGE',
-        type=lib.args.duration,
         default=DEFAULT_CRIT_AGE,
     )
 
@@ -109,9 +109,9 @@ def parse_args():
         help='WARN threshold for the time since systemd-timesyncd last synchronized '
         'the clock. '
         'A duration such as `30m`, `2h` or `1D`; `0D` disables it. '
+        'Supports Nagios ranges in seconds. A single duration alerts at or above that age. '
         'Default: %(default)s',
         dest='WARN_AGE',
-        type=lib.args.duration,
         default=DEFAULT_WARN_AGE,
     )
 
@@ -144,6 +144,22 @@ def timestamp_to_epoch(value):
         return None
 
 
+def age_threshold(value, option):
+    """Keep duration inputs inclusive and explicit ranges in seconds."""
+    if ':' in value or value.startswith('@'):
+        valid, reason = lib.base.match_range(0, value)
+        if not valid:
+            lib.base.cu(f'Invalid {option} range {value}: {reason}', traceback=False)
+        return value, value
+    try:
+        seconds = int(lib.args.duration(value))
+    except argparse.ArgumentTypeError as exc:
+        lib.base.cu(f'Invalid {option} duration: {exc}', traceback=False)
+    if not seconds:
+        return None, None
+    return seconds, f'@{seconds}:'
+
+
 def main():
     """The main function. This is where the magic happens."""
 
@@ -152,6 +168,9 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    args.CRIT_AGE, args.CRIT_AGE_RANGE = age_threshold(args.CRIT_AGE, '--critical-age')
+    args.WARN_AGE, args.WARN_AGE_RANGE = age_threshold(args.WARN_AGE, '--warning-age')
 
     # fetch data
     cmd = ['timedatectl', 'show-timesync', '--all']
@@ -259,9 +278,7 @@ def main():
     if received and now:
         sync_age = max(0, round(now - received))
         age_state = lib.base.get_state(
-            sync_age,
-            int(args.WARN_AGE) or None,
-            int(args.CRIT_AGE) or None,
+            sync_age, args.WARN_AGE_RANGE, args.CRIT_AGE_RANGE, _operator='range'
         )
         state = lib.base.get_worst(state, age_state)
         msg += (
@@ -284,8 +301,8 @@ def main():
             'sync_age',
             sync_age,
             uom='s',
-            warn=int(args.WARN_AGE) or None,
-            crit=int(args.CRIT_AGE) or None,
+            warn=args.WARN_AGE,
+            crit=args.CRIT_AGE,
             _min=0,
             _max=None,
         )

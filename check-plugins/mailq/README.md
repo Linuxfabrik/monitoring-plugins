@@ -50,16 +50,18 @@ few minutes old is still OK, while a single mail stuck for more than an hour
 triggers a WARN, which matches how most admins actually want to be alerted on
 a mail queue.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
-  -c, --critical CRIT   CRIT threshold for the age of the oldest mail in the
+  -c CRIT, --critical CRIT
+                        CRIT threshold for the age of the oldest mail in the
                         queue. Accepts a duration with a unit suffix (`Ns`,
                         `Nm`, `Nh`, `ND`, `NW`, `NM`, `NY`, case-sensitive
-                        units). Example: `--critical=3D` to alert when the
-                        oldest mail has been in the queue for 3 days or more.
-                        Default: 3D
+                        units). Supports Nagios ranges in seconds. A single
+                        duration alerts at or above that age. Example:
+                        `--critical=3D` to alert when the oldest mail has been
+                        in the queue for 3 days or more. Default: 3D
   --mta {auto,postfix,exim,sendmail}
                         Which mail transfer agent to query. The default `auto`
                         probes for `postqueue` (Postfix), then `exim`/`exim4`
@@ -70,12 +72,14 @@ options:
                         The status message and the exit code are unaffected,
                         so alerting keeps working while trending data is
                         dropped.
-  -w, --warning WARN    WARN threshold for the age of the oldest mail in the
+  -w WARN, --warning WARN
+                        WARN threshold for the age of the oldest mail in the
                         queue. Accepts a duration with a unit suffix (`Ns`,
                         `Nm`, `Nh`, `ND`, `NW`, `NM`, `NY`, case-sensitive
-                        units). Example: `--warning=1h` to alert when the
-                        oldest mail has been in the queue for an hour or more.
-                        Default: 1h
+                        units). Supports Nagios ranges in seconds. A single
+                        duration alerts at or above that age. Example:
+                        `--warning=1h` to alert when the oldest mail has been
+                        in the queue for an hour or more. Default: 1h
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/mailq/
@@ -109,7 +113,9 @@ Mail queue is empty.
 
 ## States
 
-* OK if the mail queue is empty, or if the oldest mail has been waiting less than `--warning`.
+`--warning` and `--critical` accept [Nagios ranges](../../THRESHOLDS.md). A single duration alerts at or above the specified age. Range bounds are in seconds. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
+
+* OK if neither age threshold alerts. An empty queue has age zero.
 * WARN if the age of the oldest mail is >= `--warning` (default: 1h).
 * WARN if the queue command reports an error message on stderr.
 * CRIT if the age of the oldest mail is >= `--critical` (default: 3D).

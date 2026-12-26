@@ -41,6 +41,13 @@ from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN  # noqa:
 _NOW = '--now=2020-02-06T10:00:00'
 
 TESTS = [
+    {
+        'id': 'warn-duration-at-boundary-with-critical-seconds-range',
+        'test': 'stdout/exim-one-mail-three-days,,0',
+        'params': f'--mta=exim {_NOW} --warning=3D --critical=0:259200',
+        'assert-retc': STATE_WARN,
+        'assert-in': [';259200;0:259200;0'],
+    },
     # postfix: postqueue -j, JSON-per-line, arrival_time as Unix epoch
     {
         'id': 'ok-postfix-empty-queue',

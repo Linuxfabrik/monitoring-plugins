@@ -44,17 +44,20 @@ synchronization exceeds the configured thresholds, when the stratum is too
 high, when no time source is used, when a leap second is announced, or when
 the last synchronization failed. Reads the output in English and German.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
-  -c, --critical CRIT   CRIT threshold for the offset of the system clock,
+  -c CRIT, --critical CRIT
+                        CRIT threshold for the offset of the system clock,
                         fast or slow, in milliseconds. Supports Nagios ranges.
                         Default: 60000
   --critical-age CRIT_AGE
                         CRIT threshold for the time since W32Time last
                         synchronized the clock. A duration such as `30m`, `2h`
-                        or `1D`; `0D` disables it. Default: 0D
+                        or `1D`; `0D` disables it. Supports Nagios ranges in
+                        seconds. A single duration alerts at or above that
+                        age. Default: 0D
   --no-perfdata         Suppress the performance data section from the output.
                         The status message and the exit code are unaffected,
                         so alerting keeps working while trending data is
@@ -67,13 +70,16 @@ options:
                         stratum 2 computer is at stratum 3, and so on.
                         Default: 6
   --timeout TIMEOUT     Network timeout in seconds. Default: 8 (seconds)
-  -w, --warning WARN    WARN threshold for the offset of the system clock,
+  -w WARN, --warning WARN
+                        WARN threshold for the offset of the system clock,
                         fast or slow, in milliseconds. Supports Nagios ranges.
                         Default: 300
   --warning-age WARN_AGE
                         WARN threshold for the time since W32Time last
                         synchronized the clock. A duration such as `30m`, `2h`
-                        or `1D`; `0D` disables it. Default: 10h
+                        or `1D`; `0D` disables it. Supports Nagios ranges in
+                        seconds. A single duration alerts at or above that
+                        age. Default: 10h
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/ntp-w32tm/
@@ -113,17 +119,19 @@ Time since Last Good Sync Time: 7.8834592s
 
 ## States
 
+`--warning-age` and `--critical-age` accept [Nagios ranges](../../THRESHOLDS.md). A single duration alerts at or above the specified age. Range bounds are in seconds. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
+
 * OK if a time source is used and the offset, the stratum and the time since the last synchronization are within their thresholds.
 * WARN if the offset, fast or slow, exceeds `--warning` (default: 300ms).
 * WARN if the stratum of this host is >= `--stratum` (default: 6).
 * WARN if W32Time is not synchronized (Stratum 0): it uses no NTP server, for example "Local CMOS Clock" as source, or has not synchronized with its NTP server yet, as for a while after a clock step.
 * WARN if "Leap Indicator" is not 0.
 * WARN if "Last Sync Error" is not 0.
-* WARN if W32Time last synchronized longer than `--warning-age` ago (default: 10h).
+* WARN if W32Time last synchronized at least `--warning-age` ago (default: 10h).
 * WARN on a timeout while querying the Windows Time Service.
 * WARN if the Windows Time service (w32time) is not running. On a host outside a domain it starts on demand only.
 * CRIT if the offset, fast or slow, exceeds `--critical` (default: 60000ms).
-* CRIT if W32Time last synchronized longer than `--critical-age` ago (default: not checked).
+* CRIT if W32Time last synchronized at least `--critical-age` ago (default: not checked).
 * UNKNOWN if `w32tm` fails, or if its output lacks the stratum or the time since the last good sync, for example because the host uses a display language other than English or German.
 * `--always-ok` suppresses all alerts and always returns OK.
 

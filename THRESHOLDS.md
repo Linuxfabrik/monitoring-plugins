@@ -2,6 +2,8 @@
 
 How Linuxfabrik plugins interpret `--warning` / `--critical` ranges.
 
+Check the plugin's help for the meaning of a **plain number**. Some checks use it as a limit that alerts at or above the value, at or below it, or strictly above it. An explicit range always uses the rules below. For example, `--warning=0:80` allows 80, whereas `--warning=@80:` warns at 80 and above. Use `=` for ranges beginning with a minus sign, as in `--warning=-10:0`.
+
 The format follows the [Nagios Plugin Development
 Guidelines](https://nagios-plugins.org/doc/guidelines.html#THRESHOLDFORMAT):
 

@@ -25,7 +25,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122202'
+__version__ = '2026122601'
 
 DESCRIPTION = """Checks OpenStack Swift object storage account statistics, including total container
 count, object count, and bytes used. Alerts when the free space left in a container with a quota
@@ -38,8 +38,8 @@ ACCOUNT_PATH = '/?format=json'
 
 DEFAULT_BRIEF = False
 DEFAULT_CACHE_EXPIRE = 50  # minutes; a Keystone token commonly lives 60
-DEFAULT_CRIT = 10  # GiB free space left
-DEFAULT_CRIT_COUNT = 1000  # objects a container may still take
+DEFAULT_CRIT = '10'  # GiB free space left
+DEFAULT_CRIT_COUNT = '1000'  # objects a container may still take
 DEFAULT_INSECURE = False
 DEFAULT_LENGTHY = False
 DEFAULT_NO_MATCH_SEVERITY = 'ok'
@@ -48,8 +48,8 @@ DEFAULT_RC_FILE = '/var/spool/icinga2/.openstack.cnf'
 # its shipped check command allows 60 seconds. The default leaves the plugin
 # room to give up and report on its own before the monitoring server kills it.
 DEFAULT_TIMEOUT = 50
-DEFAULT_WARN = 50  # GiB free space left
-DEFAULT_WARN_COUNT = 10000  # objects a container may still take
+DEFAULT_WARN = '50'  # GiB free space left
+DEFAULT_WARN_COUNT = '10000'  # objects a container may still take
 
 
 def parse_args():
@@ -96,9 +96,9 @@ def parse_args():
         '--critical',
         help='CRIT threshold for remaining free space, in GiB. '
         'Only applies to containers that have a quota set. '
-        'Default: <= %(default)s',
+        'Supports Nagios ranges. A plain number alerts at or below that value. '
+        'Default: %(default)s',
         dest='CRIT',
-        type=int,
         default=DEFAULT_CRIT,
     )
 
@@ -107,9 +107,9 @@ def parse_args():
         help='CRIT threshold for the remaining number of objects a container '
         'may still take. '
         'Only applies to containers that have an object count quota set. '
-        'Default: <= %(default)s',
+        'Supports Nagios ranges. A plain number alerts at or below that value. '
+        'Default: %(default)s',
         dest='CRIT_COUNT',
-        type=int,
         default=DEFAULT_CRIT_COUNT,
     )
 
@@ -208,9 +208,9 @@ def parse_args():
         '--warning',
         help='WARN threshold for remaining free space, in GiB. '
         'Only applies to containers that have a quota set. '
-        'Default: <= %(default)s',
+        'Supports Nagios ranges. A plain number alerts at or below that value. '
+        'Default: %(default)s',
         dest='WARN',
-        type=int,
         default=DEFAULT_WARN,
     )
 
@@ -219,9 +219,9 @@ def parse_args():
         help='WARN threshold for the remaining number of objects a container '
         'may still take. '
         'Only applies to containers that have an object count quota set. '
-        'Default: <= %(default)s',
+        'Supports Nagios ranges. A plain number alerts at or below that value. '
+        'Default: %(default)s',
         dest='WARN_COUNT',
-        type=int,
         default=DEFAULT_WARN_COUNT,
     )
 
@@ -239,10 +239,7 @@ def get_free_state(args, quota, used):
         return (STATE_OK, None)
     free = max(0, quota - used)
     state = lib.base.get_state(
-        quota - used,
-        args.WARN * 1024 * 1024 * 1024,
-        args.CRIT * 1024 * 1024 * 1024,
-        'le',
+        (quota - used) / 1024**3, args.WARN_RANGE, args.CRIT_RANGE, _operator='range'
     )
     return (state, free)
 
@@ -256,7 +253,9 @@ def get_count_state(args, quota, used):
     if not quota:
         return (STATE_OK, None)
     free = max(0, quota - used)
-    state = lib.base.get_state(quota - used, args.WARN_COUNT, args.CRIT_COUNT, 'le')
+    state = lib.base.get_state(
+        quota - used, args.WARN_COUNT_RANGE, args.CRIT_COUNT_RANGE, _operator='range'
+    )
     return (state, free)
 
 
@@ -348,6 +347,20 @@ def get_test_data(args, match, ignore):
     return (document.get('headers', {}), containers, False, [])
 
 
+def alert_range(value):
+    """Preserve the numeric comparison: alert at or below a single bound."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value or value == '~' or value.lower() == 'none':
+        lib.base.cu('Expected a number or a Nagios range.', traceback=False)
+    spec = value if ':' in value or value.startswith('@') else f'@~:{value}'
+    valid, reason = lib.base.match_range(0, spec)
+    if not valid:
+        lib.base.cu(f'Invalid range {value}: {reason}', traceback=False)
+    return spec
+
+
 def main():
     """The main function. This is where the magic happens."""
 
@@ -356,6 +369,11 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    args.CRIT_RANGE = alert_range(args.CRIT)
+    args.CRIT_COUNT_RANGE = alert_range(args.CRIT_COUNT)
+    args.WARN_RANGE = alert_range(args.WARN)
+    args.WARN_COUNT_RANGE = alert_range(args.WARN_COUNT)
 
     # set default values for append parameters that were not specified
     if args.IGNORE is None:

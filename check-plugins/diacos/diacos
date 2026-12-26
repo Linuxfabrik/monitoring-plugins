@@ -24,7 +24,7 @@ from lib.globals import STATE_UNKNOWN
 
 __author__ = """Linuxfabrik GmbH, Zurich/Switzerland;
                 originally written by Dominik Riva, Universitätsspital Basel/Switzerland"""
-__version__ = '2026082501'
+__version__ = '2026122601'
 
 
 DESCRIPTION = """Checks availability and response time of an ID DIACOS installation by performing a
@@ -35,7 +35,7 @@ billing systems."""
 DEFAULT_COMPUTER = 'Brower_APP'
 DEFAULT_CONCEPT_FILTER = '%25R239%3BC%3BD99.99'
 DEFAULT_COUNTRY = 'CH'
-DEFAULT_CRITICAL = 6000  # ms
+DEFAULT_CRITICAL = '6000'  # ms
 DEFAULT_FORMAT = '%25T0%25C%3F%25I%25R'
 DEFAULT_INSECURE = False
 DEFAULT_IP = '127.0.0.1'
@@ -44,7 +44,7 @@ DEFAULT_SEARCHTEXT = 'Haut'
 DEFAULT_SORT_MODE = '%25T'
 DEFAULT_TIMEOUT = 7
 DEFAULT_URL = 'http://localhost:9999'
-DEFAULT_WARNING = 3000  # ms
+DEFAULT_WARNING = '3000'  # ms
 DEFAULT_YEAR = '2020'
 
 
@@ -75,9 +75,9 @@ def parse_args():
         '-c',
         '--critical',
         help='CRIT threshold for the total duration of login, search, and logout, in milliseconds. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Default: %(default)s',
         dest='CRITICAL',
-        type=int,
         default=DEFAULT_CRITICAL,
     )
 
@@ -214,14 +214,28 @@ def parse_args():
         '-w',
         '--warning',
         help='WARN threshold for the total duration of login, search, and logout, in milliseconds. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Default: %(default)s',
         dest='WARNING',
-        type=int,
         default=DEFAULT_WARNING,
     )
 
     args, _ = parser.parse_known_args()
     return args
+
+
+def alert_range(value):
+    """Preserve the numeric comparison: alert at or above a single bound."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value or value == '~' or value.lower() == 'none':
+        lib.base.cu('Expected a number or a Nagios range.', traceback=False)
+    spec = value if ':' in value or value.startswith('@') else f'@{value}:'
+    valid, reason = lib.base.match_range(0, spec)
+    if not valid:
+        lib.base.cu(f'Invalid range {value}: {reason}', traceback=False)
+    return spec
 
 
 def main():
@@ -232,6 +246,9 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    args.CRITICAL_RANGE = alert_range(args.CRITICAL)
+    args.WARNING_RANGE = alert_range(args.WARNING)
 
     # fetch data
     if args.TEST is None:
@@ -322,7 +339,9 @@ def main():
         runtime = login_duration + search_duration + logout_duration
 
     # build the message
-    state = lib.base.get_state(runtime, args.WARNING, args.CRITICAL)
+    state = lib.base.get_state(
+        runtime, args.WARNING_RANGE, args.CRITICAL_RANGE, _operator='range'
+    )
     msg = (
         f'{round(runtime, 2)}ms for login, search'
         f' and logout'

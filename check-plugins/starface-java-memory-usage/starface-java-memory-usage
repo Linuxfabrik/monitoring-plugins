@@ -24,7 +24,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026071201'
+__version__ = '2026122601'
 
 DESCRIPTION = """Monitors Java heap and non-heap memory usage of a Starface PBX via its monitoring
 module on port 6556. Alerts when memory usage exceeds the configured thresholds.
@@ -32,12 +32,12 @@ Supports both IPv4 and IPv6. Data is cached to avoid overloading the PBX when mu
 checks run in parallel."""
 
 DEFAULT_CACHE_EXPIRE = 1  # minutes
-DEFAULT_CRIT = 90  # %
+DEFAULT_CRIT = '90'  # %
 DEFAULT_HOSTNAME = 'localhost'
 DEFAULT_IPV6 = False
 DEFAULT_PORT = 6556
 DEFAULT_TIMEOUT = 8  # seconds
-DEFAULT_WARN = 80  # %
+DEFAULT_WARN = '80'  # %
 
 
 def parse_args():
@@ -70,7 +70,9 @@ def parse_args():
     )
     parser.add_argument(
         '--critical',
-        help=lib.args.help('--critical') + ' Default: >= %(default)s',
+        help=lib.args.help('--critical')
+        + ' Supports Nagios ranges. A plain number alerts at or above that value. '
+        'Default: %(default)s',
         dest='CRIT',
         default=DEFAULT_CRIT,
     )
@@ -117,13 +119,29 @@ def parse_args():
     )
     parser.add_argument(
         '--warning',
-        help=lib.args.help('--warning') + ' Default: >= %(default)s',
+        help=lib.args.help('--warning')
+        + ' Supports Nagios ranges. A plain number alerts at or above that value. '
+        'Default: %(default)s',
         dest='WARN',
         default=DEFAULT_WARN,
     )
 
     args, _ = parser.parse_known_args()
     return args
+
+
+def alert_range(value):
+    """Preserve the numeric comparison: alert at or above a single bound."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value or value == '~' or value.lower() == 'none':
+        lib.base.cu('Expected a number or a Nagios range.', traceback=False)
+    spec = value if ':' in value or value.startswith('@') else f'@{value}:'
+    valid, reason = lib.base.match_range(0, spec)
+    if not valid:
+        lib.base.cu(f'Invalid range {value}: {reason}', traceback=False)
+    return spec
 
 
 def main():
@@ -134,6 +152,9 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    args.CRIT_RANGE = alert_range(args.CRIT)
+    args.WARN_RANGE = alert_range(args.WARN)
 
     # fetch data
     if args.TEST is None:
@@ -188,7 +209,7 @@ def main():
             else:
                 used_percent = round(mem_used / mem_max * 100, 1)
                 used_state = lib.base.get_state(
-                    used_percent, args.WARN, args.CRIT, 'ge'
+                    used_percent, args.WARN_RANGE, args.CRIT_RANGE, _operator='range'
                 )
                 msg += (
                     f'Heap used: {used_percent}% '
@@ -237,7 +258,7 @@ def main():
             else:
                 used_percent = round(mem_used / mem_max * 100, 1)
                 used_state = lib.base.get_state(
-                    used_percent, args.WARN, args.CRIT, 'ge'
+                    used_percent, args.WARN_RANGE, args.CRIT_RANGE, _operator='range'
                 )
                 msg += (
                     f'Non-Heap used: {used_percent}% '

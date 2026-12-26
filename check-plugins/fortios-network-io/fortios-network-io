@@ -11,6 +11,7 @@
 """See the check's README for more details."""
 
 import argparse
+import re
 import sys
 import urllib.parse
 
@@ -23,7 +24,7 @@ import lib.url
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026083001'
+__version__ = '2026122601'
 
 DESCRIPTION = """Monitors network I/O and link states on all interfaces of FortiGate appliances running
 FortiOS via the REST API. Alerts only if bandwidth thresholds have been exceeded for a
@@ -36,8 +37,8 @@ DEFAULT_COUNT = (
     5  # measurements; if check runs once per minute, this is a 5 minute interval
 )
 DEFAULT_TIMEOUT = 3
-DEFAULT_WARN = int(1e9 * 0.8)  # 80% of 1'000'000'000 bit/s
-DEFAULT_CRIT = int(1e9 * 0.9)  # 90% of 1'000'000'000 bit/s
+DEFAULT_WARN = '800000000'  # 80% of 1'000'000'000 bit/s
+DEFAULT_CRIT = '900000000'  # 90% of 1'000'000'000 bit/s
 
 
 def parse_args():
@@ -76,9 +77,9 @@ def parse_args():
         '--critical',
         help='CRIT threshold for link bandwidth saturation in bits per second. '
         'Applied over the last `--count` measurements. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Default: %(default)s',
         dest='CRIT',
-        type=int,
         default=DEFAULT_CRIT,
     )
 
@@ -142,9 +143,9 @@ def parse_args():
         '--warning',
         help='WARN threshold for link bandwidth saturation in bits per second. '
         'Applied over the last `--count` measurements. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Default: %(default)s',
         dest='WARN',
-        type=int,
         default=DEFAULT_WARN,
     )
 
@@ -168,6 +169,30 @@ def get_interface_states_from_db(conn, table, interface):
     )
 
 
+def alert_range(value):
+    """Preserve the numeric comparison: alert at or above a single bound."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value or value == '~' or value.lower() == 'none':
+        lib.base.cu('Expected a number or a Nagios range.', traceback=False)
+    spec = value if ':' in value or value.startswith('@') else f'@{value}:'
+    valid, reason = lib.base.match_range(0, spec)
+    if not valid:
+        lib.base.cu(f'Invalid range {value}: {reason}', traceback=False)
+    return spec
+
+
+def scale_range(spec):
+    """Convert validated bits to bytes without changing range markers."""
+
+    def scale(match):
+        bound = float(match[0].rstrip('%')) / 8
+        return str(int(bound)) if bound.is_integer() else str(bound)
+
+    return re.sub(r'[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?%?', scale, str(spec))
+
+
 def main():
     """The main function. This is where the magic happens."""
 
@@ -176,6 +201,11 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    args.CRIT_RANGE = alert_range(args.CRIT)
+    args.WARN_RANGE = alert_range(args.WARN)
+    warn_bytes = scale_range(args.WARN)
+    crit_bytes = scale_range(args.CRIT)
 
     # fetch data
     # Resource to get interface data from
@@ -334,10 +364,14 @@ def main():
         # * link saturation is above a certain threshold
         #   (on duplex lines and 1 gbps alert if saturation
         #   is >= 80/90% on each rx/tx compared to loadn)
-        sensor_state = lib.base.get_state(rxnbps, args.WARN, args.CRIT, _operator='ge')
+        sensor_state = lib.base.get_state(
+            rxnbps, args.WARN_RANGE, args.CRIT_RANGE, _operator='range'
+        )
         sensor_state = lib.base.get_worst(
             sensor_state,
-            lib.base.get_state(txnbps, args.WARN, args.CRIT, _operator='ge'),
+            lib.base.get_state(
+                txnbps, args.WARN_RANGE, args.CRIT_RANGE, _operator='range'
+            ),
         )
         if sensor_state in (STATE_WARN, STATE_CRIT):
             msg_saturation += (
@@ -354,32 +388,32 @@ def main():
             f'{interface["interface"]}_rx1',
             interface['rx_bytes1'],
             uom='B',
-            warn=args.WARN / 8,
-            crit=args.CRIT / 8,
+            warn=warn_bytes,
+            crit=crit_bytes,
             _min=0,
         )
         perfdata += lib.base.get_perfdata(
             f'{interface["interface"]}_tx1',
             interface['tx_bytes1'],
             uom='B',
-            warn=args.WARN / 8,
-            crit=args.CRIT / 8,
+            warn=warn_bytes,
+            crit=crit_bytes,
             _min=0,
         )
         perfdata += lib.base.get_perfdata(
             f'{interface["interface"]}_rxn',
             interface['rx_bytesn'],
             uom='B',
-            warn=args.WARN / 8,
-            crit=args.CRIT / 8,
+            warn=warn_bytes,
+            crit=crit_bytes,
             _min=0,
         )
         perfdata += lib.base.get_perfdata(
             f'{interface["interface"]}_txn',
             interface['tx_bytesn'],
             uom='B',
-            warn=args.WARN / 8,
-            crit=args.CRIT / 8,
+            warn=warn_bytes,
+            crit=crit_bytes,
             _min=0,
         )
 

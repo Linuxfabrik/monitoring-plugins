@@ -64,7 +64,7 @@ rather than an emergency, and alerts on sustained latency, which is where a
 hung disk shows up. Supports extended reporting via --lengthy. Runs without
 root or sudo.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
@@ -119,11 +119,13 @@ options:
                         runs no local monitoring agent. Only QEMU/KVM
                         connections report the data this check needs. Default:
                         qemu:///system
-  -w, --warning WARN    WARN threshold for the throughput of a disk, in
+  -w WARN, --warning WARN
+                        WARN threshold for the throughput of a disk, in
                         percent of the most it has ever been seen to deliver.
                         This part never goes critical: a disk working hard is
-                        worth a look, not a call at night. Default: 80
-                        (percent)
+                        worth a look, not a call at night. Supports Nagios
+                        ranges. A plain number alerts at or above that value.
+                        Default: 80 (percent)
   --warning-await AWAIT_WARN
                         WARN threshold for the average time a read or write
                         takes to complete, in milliseconds. Supports Nagios
@@ -230,6 +232,8 @@ Checking a hypervisor that runs no local monitoring agent:
 
 
 ## States
+
+`--warning` accepts [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
 
 * OK if every disk stays below the thresholds.
 * OK, with the disk named after "Waiting for more data:", for a disk that has no previous measurement yet, which is the case on the first run and after a machine was started.

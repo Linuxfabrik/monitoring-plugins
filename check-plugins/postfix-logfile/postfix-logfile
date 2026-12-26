@@ -29,7 +29,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122202'
+__version__ = '2026122601'
 
 DESCRIPTION = """Scans the Postfix mail log for the events an administrator has to act on,
 on both sides of the server. Outbound: mail that could not be delivered, a relay host that
@@ -69,27 +69,27 @@ Requires root or sudo."""
 # report what gets past the blocking rather than what it is already handling.
 # A server that answers the whole internet without one collects far more and
 # wants them raised; the README says by how much.
-DEFAULT_ABORTED_CONNECTIONS_CRITICAL = 2000
-DEFAULT_ABORTED_CONNECTIONS_WARNING = 200
-DEFAULT_AUTH_FAILURES_CRITICAL = 60
-DEFAULT_AUTH_FAILURES_WARNING = 6
-DEFAULT_BOUNCED_CRITICAL = 200
-DEFAULT_BOUNCED_WARNING = 20
+DEFAULT_ABORTED_CONNECTIONS_CRITICAL = '2000'
+DEFAULT_ABORTED_CONNECTIONS_WARNING = '200'
+DEFAULT_AUTH_FAILURES_CRITICAL = '60'
+DEFAULT_AUTH_FAILURES_WARNING = '6'
+DEFAULT_BOUNCED_CRITICAL = '200'
+DEFAULT_BOUNCED_WARNING = '20'
 DEFAULT_CRITICAL_LEVEL = 'fatal'
-DEFAULT_DEFERRED_CRITICAL = 200
-DEFAULT_DEFERRED_WARNING = 20
+DEFAULT_DEFERRED_CRITICAL = '200'
+DEFAULT_DEFERRED_WARNING = '20'
 DEFAULT_ICINGA_CALLBACK = False
 DEFAULT_INSECURE = True
 DEFAULT_LOOKBACK = 600  # seconds
 DEFAULT_NO_MATCH_SEVERITY = 'ok'
 DEFAULT_NO_PROXY = False
 DEFAULT_PER_SOURCE = True
-DEFAULT_REJECTS_CRITICAL = 60
-DEFAULT_REJECTS_WARNING = 6
-DEFAULT_RELAY_FAILURES_CRITICAL = 200
-DEFAULT_RELAY_FAILURES_WARNING = 20
-DEFAULT_TLS_FAILURES_CRITICAL = 200
-DEFAULT_TLS_FAILURES_WARNING = 20
+DEFAULT_REJECTS_CRITICAL = '60'
+DEFAULT_REJECTS_WARNING = '6'
+DEFAULT_RELAY_FAILURES_CRITICAL = '200'
+DEFAULT_RELAY_FAILURES_WARNING = '20'
+DEFAULT_TLS_FAILURES_CRITICAL = '200'
+DEFAULT_TLS_FAILURES_WARNING = '20'
 DEFAULT_TIMEOUT = 8
 DEFAULT_WARNING_LEVEL = 'warning'
 
@@ -607,10 +607,10 @@ def parse_args():
         help='Number of conversations that ended before a message was handed '
         'over within `--lookback` that returns CRITICAL. '
         '0 turns the threshold off. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Example: `--aborted-connections-critical=5000`. '
         'Default: %(default)s',
         dest='ABORTED_CONNECTIONS_CRITICAL',
-        type=int,
         default=DEFAULT_ABORTED_CONNECTIONS_CRITICAL,
     )
 
@@ -621,10 +621,10 @@ def parse_args():
         'Every server answering on port 25 collects these all day, so this is '
         'meant to catch a scan starting and not the background noise. '
         '0 turns the threshold off. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Example: `--aborted-connections-warning=500`. '
         'Default: %(default)s',
         dest='ABORTED_CONNECTIONS_WARNING',
-        type=int,
         default=DEFAULT_ABORTED_CONNECTIONS_WARNING,
     )
 
@@ -641,10 +641,10 @@ def parse_args():
         help='Number of failed SMTP logins within `--lookback` that returns '
         'CRITICAL. '
         '0 turns the threshold off. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Example: `--auth-failures-critical=200`. '
         'Default: %(default)s',
         dest='AUTH_FAILURES_CRITICAL',
-        type=int,
         default=DEFAULT_AUTH_FAILURES_CRITICAL,
     )
 
@@ -655,10 +655,10 @@ def parse_args():
         'Counted per source address, so a run against one mailbox from one host '
         'reaches it while the same number of typos across a fleet does not. '
         '0 turns the threshold off. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Example: `--auth-failures-warning=5`. '
         'Default: %(default)s',
         dest='AUTH_FAILURES_WARNING',
-        type=int,
         default=DEFAULT_AUTH_FAILURES_WARNING,
     )
 
@@ -667,10 +667,10 @@ def parse_args():
         help='Number of deliveries given up on within `--lookback` that returns '
         'CRITICAL. '
         '0 turns the threshold off. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Example: `--bounced-critical=500`. '
         'Default: %(default)s',
         dest='BOUNCED_CRITICAL',
-        type=int,
         default=DEFAULT_BOUNCED_CRITICAL,
     )
 
@@ -682,10 +682,10 @@ def parse_args():
         'nobody will read; a server receiving from the internet bounces all day '
         'and wants this raised. '
         '0 turns the threshold off. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Example: `--bounced-warning=1`. '
         'Default: %(default)s',
         dest='BOUNCED_WARNING',
-        type=int,
         default=DEFAULT_BOUNCED_WARNING,
     )
 
@@ -721,10 +721,10 @@ def parse_args():
         help='Number of deliveries put back into the queue within `--lookback` '
         'that returns CRITICAL. '
         '0 turns the threshold off. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Example: `--deferred-critical=500`. '
         'Default: %(default)s',
         dest='DEFERRED_CRITICAL',
-        type=int,
         default=DEFAULT_DEFERRED_CRITICAL,
     )
 
@@ -735,10 +735,10 @@ def parse_args():
         'A single one is a mailbox that is full; a burst of them is the next '
         'hop being down. '
         '0 turns the threshold off. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Example: `--deferred-warning=5`. '
         'Default: %(default)s',
         dest='DEFERRED_WARNING',
-        type=int,
         default=DEFAULT_DEFERRED_WARNING,
     )
 
@@ -884,10 +884,10 @@ def parse_args():
         help='Number of messages the server turned away within `--lookback` '
         'that returns CRITICAL. '
         '0 turns the threshold off. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Example: `--rejects-critical=200`. '
         'Default: %(default)s',
         dest='REJECTS_CRITICAL',
-        type=int,
         default=DEFAULT_REJECTS_CRITICAL,
     )
 
@@ -898,10 +898,10 @@ def parse_args():
         'Counted per source address. A server that answers the internet turns '
         'mail away all day and wants this raised. '
         '0 turns the threshold off. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Example: `--rejects-warning=50`. '
         'Default: %(default)s',
         dest='REJECTS_WARNING',
-        type=int,
         default=DEFAULT_REJECTS_WARNING,
     )
 
@@ -910,10 +910,10 @@ def parse_args():
         help='Number of failed connections to the next hop within `--lookback` '
         'that returns CRITICAL. '
         '0 turns the threshold off. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Example: `--relay-failures-critical=500`. '
         'Default: %(default)s',
         dest='RELAY_FAILURES_CRITICAL',
-        type=int,
         default=DEFAULT_RELAY_FAILURES_CRITICAL,
     )
 
@@ -925,10 +925,10 @@ def parse_args():
         'and delivers over IPv4 in the same second, so a single one is not a '
         'failure; a relay that is really down produces them by the dozen. '
         '0 turns the threshold off. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Example: `--relay-failures-warning=5`. '
         'Default: %(default)s',
         dest='RELAY_FAILURES_WARNING',
-        type=int,
         default=DEFAULT_RELAY_FAILURES_WARNING,
     )
 
@@ -962,10 +962,10 @@ def parse_args():
         help='Number of TLS connections that did not come off within '
         '`--lookback` that returns CRITICAL. '
         '0 turns the threshold off. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Example: `--tls-failures-critical=500`. '
         'Default: %(default)s',
         dest='TLS_FAILURES_CRITICAL',
-        type=int,
         default=DEFAULT_TLS_FAILURES_CRITICAL,
     )
 
@@ -976,10 +976,10 @@ def parse_args():
         'A single one is one remote server having a bad day; a server that '
         'answers the internet collects those all day. '
         '0 turns the threshold off. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Example: `--tls-failures-warning=5`. '
         'Default: %(default)s',
         dest='TLS_FAILURES_WARNING',
-        type=int,
         default=DEFAULT_TLS_FAILURES_WARNING,
     )
 
@@ -1192,6 +1192,24 @@ def dedup_key(line):
     )
 
 
+def alert_range(value, empty=False):
+    """Preserve the numeric comparison: alert at or above a single bound."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value or value == '~' or value.lower() == 'none':
+        lib.base.cu('Expected a number or a Nagios range.', traceback=False)
+    explicit = ':' in value or value.startswith('@')
+    spec = value if explicit else f'@{value}:'
+    valid, reason = lib.base.match_range(0, spec)
+    if not valid:
+        lib.base.cu(f'Invalid range {value}: {reason}', traceback=False)
+    # An empty window used to skip numeric limits altogether.
+    if not explicit and (empty or float(value.rstrip('%')) == 0):
+        return None
+    return spec
+
+
 def main():
     """The main function. This is where the magic happens."""
 
@@ -1200,6 +1218,17 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    def rate_limits(event, empty=False):
+        return (
+            alert_range(getattr(args, event['warning']), empty),
+            alert_range(getattr(args, event['critical']), empty),
+        )
+
+    rate_ranges = {event['key']: rate_limits(event) for event in RATE_EVENTS}
+    empty_ranges = {
+        event['key']: rate_limits(event, empty=True) for event in RATE_EVENTS
+    }
 
     if args.LOOKBACK < 1:
         lib.base.cu('--lookback must be at least 1 second.')
@@ -1305,6 +1334,10 @@ def main():
         len(server_logs) == 1
         and sizes.get(result['sources'][0]['label']) == 0
         and not result['lines']
+        and not any(
+            lib.base.get_state(0, *bounds, _operator='range') != STATE_OK
+            for bounds in empty_ranges.values()
+        )
     ):
         # An empty log file is a deterministic "no events observed" state,
         # not an unknown one - typical right after logrotate fires.
@@ -1626,18 +1659,16 @@ def main():
             else None,
         )
         rate_counts[event['key']] = window['count']
-        rate_states[event['key']] = STATE_OK
         # Only what arrived within the rate window is worth a sentence: what the
         # rest of the window read holds is history, and the performance data
         # trends it.
-        if not window['total'] and not window['undated']:
-            continue
+        limits = rate_ranges if window['total'] or window['undated'] else empty_ranges
         rate_state = lib.base.get_state(
-            window['count'],
-            getattr(args, event['warning']) or None,
-            getattr(args, event['critical']) or None,
+            window['count'], *limits[event['key']], _operator='range'
         )
         rate_states[event['key']] = rate_state
+        if rate_state == STATE_OK and not window['total'] and not window['undated']:
+            continue
         state = lib.base.get_worst(state, rate_state)
         fact = (
             f'{window["count"]} '
@@ -1837,8 +1868,12 @@ def main():
             event['perfdata'],
             rate_counts[event['key']],
             uom=None,
-            warn=getattr(args, event['warning']) or None,
-            crit=getattr(args, event['critical']) or None,
+            warn=getattr(args, event['warning'])
+            if rate_ranges[event['key']][0] is not None
+            else None,
+            crit=getattr(args, event['critical'])
+            if rate_ranges[event['key']][1] is not None
+            else None,
             _min=0,
         )
     for item in LIFECYCLE:

@@ -140,19 +140,24 @@ queueing). Also alerts when new slow requests appear since the last check.
 Alerts with a configurable severity if a pool is unreachable. Supports
 extended reporting via --lengthy.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
-  -c, --critical CRIT   CRIT threshold for pool saturation (active processes /
+  -c CRIT, --critical CRIT
+                        CRIT threshold for pool saturation (active processes /
                         total processes), in percent. Applies to static pools
                         only - on dynamic and ondemand pools, `total
                         processes` is the live worker count, so 100% is a
                         transient state and the plugin uses `listen queue > 0`
-                        as the saturation signal instead. Default: >= 90
+                        as the saturation signal instead. Supports Nagios
+                        ranges. A plain number alerts at or above that value.
+                        Default: 90
   --critical-slowreq CRIT_SLOW_REQUESTS
                         CRIT threshold for the number of NEW slow requests
-                        seen since the previous check run. Default: >= 100
+                        seen since the previous check run. Supports Nagios
+                        ranges. A plain number alerts at or above that value.
+                        Default: 100
   --insecure            This option explicitly allows insecure SSL
                         connections.
   --lengthy             Extended reporting.
@@ -189,7 +194,7 @@ options:
   --test TEST           ==SUPPRESS== Can be specified multiple times; each
                         entry maps to the URL at the same position.
   --timeout TIMEOUT     Network timeout in seconds. Default: 3 (seconds)
-  -u, --url URL         PHP-FPM status page URL. Can be specified multiple
+  -u URL, --url URL     PHP-FPM status page URL. Can be specified multiple
                         times to check several pools on the same host; each
                         URL is treated as an independent pool. For basic
                         authentication, put the user name into the URL and the
@@ -198,15 +203,20 @@ options:
                         sent via the `Authorization` header. Example:
                         `--url=http://monitor@localhost/fpm-status`. Default:
                         http://localhost/fpm-status
-  -w, --warning WARN    WARN threshold for pool saturation (active processes /
+  -w WARN, --warning WARN
+                        WARN threshold for pool saturation (active processes /
                         total processes), in percent. Applies to static pools
                         only - on dynamic and ondemand pools, `total
                         processes` is the live worker count, so 100% is a
                         transient state and the plugin uses `listen queue > 0`
-                        as the saturation signal instead. Default: >= 80
+                        as the saturation signal instead. Supports Nagios
+                        ranges. A plain number alerts at or above that value.
+                        Default: 80
   --warning-slowreq WARN_SLOW_REQUESTS
                         WARN threshold for the number of NEW slow requests
-                        seen since the previous check run. Default: >= 1
+                        seen since the previous check run. Supports Nagios
+                        ranges. A plain number alerts at or above that value.
+                        Default: 1
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/php-fpm-status/
@@ -325,6 +335,8 @@ For details, see <https://www.php.net/manual/en/fpm.status.php>.
 
 
 ## States
+
+`--critical`, `--critical-slowreq`, `--warning`, `--warning-slowreq` accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
 
 * OK if every pool is reachable, saturation is below `--warning` and the slow-request delta is below `--warning-slowreq`.
 * WARN if at least one pool's saturation is `>= --warning` (default: 80%).

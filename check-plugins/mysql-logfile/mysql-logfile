@@ -31,7 +31,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122301'
+__version__ = '2026122601'
 
 DESCRIPTION = """Scans the MySQL/MariaDB error log for errors, warnings, startups and
 shutdowns. On MySQL 8.0.22+ the plugin prefers the `performance_schema.error_log` table
@@ -65,10 +65,10 @@ has grown past 32 MiB. Requires root or sudo."""
 DEFAULT_CACHE_EXPIRE = 5 * 24 * 60  # in minutes (= 5 days)
 DEFAULT_DEFAULTS_FILE = '/var/spool/icinga2/.my.cnf'
 DEFAULT_DEFAULTS_GROUP = 'client'
-DEFAULT_ABORTED_CONNECTIONS_CRITICAL = 200
-DEFAULT_ABORTED_CONNECTIONS_WARNING = 20
-DEFAULT_ACCESS_DENIED_CRITICAL = 60
-DEFAULT_ACCESS_DENIED_WARNING = 6
+DEFAULT_ABORTED_CONNECTIONS_CRITICAL = '200'
+DEFAULT_ABORTED_CONNECTIONS_WARNING = '20'
+DEFAULT_ACCESS_DENIED_CRITICAL = '60'
+DEFAULT_ACCESS_DENIED_WARNING = '6'
 DEFAULT_ICINGA_CALLBACK = False
 DEFAULT_INSECURE = True
 DEFAULT_NO_MATCH_SEVERITY = 'ok'
@@ -189,10 +189,10 @@ def parse_args():
         'Counted per client host, so one application falling over reaches it '
         'while the same number spread over a fleet does not. '
         '0 turns the threshold off. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Example: `--aborted-connections-critical=500`. '
         'Default: %(default)s',
         dest='ABORTED_CONNECTIONS_CRITICAL',
-        type=int,
         default=DEFAULT_ABORTED_CONNECTIONS_CRITICAL,
     )
 
@@ -203,10 +203,10 @@ def parse_args():
         'Counted per client host, so one application falling over reaches it '
         'while the same number spread over a fleet does not. '
         '0 turns the threshold off. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Example: `--aborted-connections-warning=50`. '
         'Default: %(default)s',
         dest='ABORTED_CONNECTIONS_WARNING',
-        type=int,
         default=DEFAULT_ABORTED_CONNECTIONS_WARNING,
     )
 
@@ -215,10 +215,10 @@ def parse_args():
         help='Number of logins the server turned away within `--lookback` that '
         'returns CRITICAL. '
         '0 turns the threshold off. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Example: `--access-denied-critical=200`. '
         'Default: %(default)s',
         dest='ACCESS_DENIED_CRITICAL',
-        type=int,
         default=DEFAULT_ACCESS_DENIED_CRITICAL,
     )
 
@@ -229,10 +229,10 @@ def parse_args():
         'Counted per source address, so a run against one account from one host '
         'reaches it while the same number of typos across a fleet does not. '
         '0 turns the threshold off. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Example: `--access-denied-warning=1`. '
         'Default: %(default)s',
         dest='ACCESS_DENIED_WARNING',
-        type=int,
         default=DEFAULT_ACCESS_DENIED_WARNING,
     )
 
@@ -646,6 +646,24 @@ def dedup_key(line):
     )
 
 
+def alert_range(value, empty=False):
+    """Preserve the numeric comparison: alert at or above a single bound."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value or value == '~' or value.lower() == 'none':
+        lib.base.cu('Expected a number or a Nagios range.', traceback=False)
+    explicit = ':' in value or value.startswith('@')
+    spec = value if explicit else f'@{value}:'
+    valid, reason = lib.base.match_range(0, spec)
+    if not valid:
+        lib.base.cu(f'Invalid range {value}: {reason}', traceback=False)
+    # An empty window used to skip numeric limits altogether.
+    if not explicit and (empty or float(value.rstrip('%')) == 0):
+        return None
+    return spec
+
+
 def main():
     """The main function. This is where the magic happens."""
 
@@ -657,6 +675,21 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    def denied_limits(empty=False):
+        return (
+            alert_range(args.ACCESS_DENIED_WARNING, empty),
+            alert_range(args.ACCESS_DENIED_CRITICAL, empty),
+        )
+
+    def aborted_limits(empty=False):
+        return (
+            alert_range(args.ABORTED_CONNECTIONS_WARNING, empty),
+            alert_range(args.ABORTED_CONNECTIONS_CRITICAL, empty),
+        )
+
+    denied_ranges = denied_limits()
+    aborted_ranges = aborted_limits()
 
     if args.LOOKBACK < 1:
         lib.base.cu('--lookback must be at least 1 second.')
@@ -856,6 +889,18 @@ def main():
             len(server_logs) == 1
             and sizes.get(result['sources'][0]['label']) == 0
             and not result['lines']
+            and lib.base.get_state(
+                0,
+                *denied_limits(empty=True),
+                _operator='range',
+            )
+            == STATE_OK
+            and lib.base.get_state(
+                0,
+                *aborted_limits(empty=True),
+                _operator='range',
+            )
+            == STATE_OK
         ):
             # An empty log file is a deterministic "no errors / warnings
             # observed" state, not an unknown one - typical right after
@@ -887,7 +932,6 @@ def main():
     last_denied = []
     last_aborted = []
     last_stalls = []
-    aborted_state = STATE_OK
     rate_since = datetime.datetime.now() - datetime.timedelta(seconds=args.LOOKBACK)
     considered_cnt = 0
     suppressed_cnt = 0
@@ -1122,15 +1166,14 @@ def main():
         rate_since,
         key=get_source if args.PER_SOURCE else None,
     )
-    denied_state = STATE_OK
     # Only what arrived within the rate window is worth a sentence: what the rest
     # of the window read holds is history, and the performance data trends it.
-    if denied_window['total']:
-        denied_state = lib.base.get_state(
-            denied_window['count'],
-            args.ACCESS_DENIED_WARNING or None,
-            args.ACCESS_DENIED_CRITICAL or None,
-        )
+    denied_state = lib.base.get_state(
+        denied_window['count'],
+        *(denied_ranges if denied_window['total'] else denied_limits(empty=True)),
+        _operator='range',
+    )
+    if denied_window['total'] or denied_state != STATE_OK:
         state = lib.base.get_worst(state, denied_state)
         fact = (
             f'{denied_window["count"]} denied '
@@ -1159,13 +1202,12 @@ def main():
         rate_since,
         key=get_source if args.PER_SOURCE else None,
     )
-    aborted_state = STATE_OK
-    if aborted_window['total']:
-        aborted_state = lib.base.get_state(
-            aborted_window['count'],
-            args.ABORTED_CONNECTIONS_WARNING or None,
-            args.ABORTED_CONNECTIONS_CRITICAL or None,
-        )
+    aborted_state = lib.base.get_state(
+        aborted_window['count'],
+        *(aborted_ranges if aborted_window['total'] else aborted_limits(empty=True)),
+        _operator='range',
+    )
+    if aborted_window['total'] or aborted_state != STATE_OK:
         state = lib.base.get_worst(state, aborted_state)
         fact = (
             f'{aborted_window["count"]} aborted '
@@ -1367,16 +1409,20 @@ def main():
         'mysql_access_denied',
         denied_window['count'],
         uom=None,
-        warn=args.ACCESS_DENIED_WARNING or None,
-        crit=args.ACCESS_DENIED_CRITICAL or None,
+        warn=args.ACCESS_DENIED_WARNING if denied_ranges[0] is not None else None,
+        crit=args.ACCESS_DENIED_CRITICAL if denied_ranges[1] is not None else None,
         _min=0,
     )
     perfdata += lib.base.get_perfdata(
         'mysql_aborted_connections',
         aborted_window['count'],
         uom=None,
-        warn=args.ABORTED_CONNECTIONS_WARNING or None,
-        crit=args.ABORTED_CONNECTIONS_CRITICAL or None,
+        warn=args.ABORTED_CONNECTIONS_WARNING
+        if aborted_ranges[0] is not None
+        else None,
+        crit=args.ABORTED_CONNECTIONS_CRITICAL
+        if aborted_ranges[1] is not None
+        else None,
         _min=0,
     )
     perfdata += lib.base.get_perfdata('mysql_startups', n_start, uom=None, _min=0)

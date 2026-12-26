@@ -48,7 +48,7 @@ Alerts only if bandwidth thresholds have been exceeded for a configurable
 number of consecutive check runs (default: 5), suppressing short spikes. Also
 reports packet, error, and drop rates per interface.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
@@ -56,7 +56,8 @@ options:
                         exceeded before alerting. Default: 5
   --critical CRIT       CRIT threshold for network I/O rx/tx rate over the
                         entire period as a percentage of the maximum network
-                        I/O rate. Default: >= 90
+                        I/O rate. Supports Nagios ranges. A plain number
+                        alerts at or above that value. Default: 90
   --ignore IGNORE       Ignore network interfaces starting with this string.
                         Can be specified multiple times. Example: `--ignore
                         tun`. Default: ['lo']
@@ -69,7 +70,8 @@ options:
                         dropped.
   --warning WARN        WARN threshold for network I/O rx/tx rate over the
                         entire period as a percentage of the maximum network
-                        I/O rate. Default: >= 80
+                        I/O rate. Supports Nagios ranges. A plain number
+                        alerts at or above that value. Default: 80
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/network-io/
@@ -104,9 +106,11 @@ The first line always shows the interface with the currently highest throughput.
 
 ## States
 
+`--warning` and `--critical` accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
+
 * OK if throughput over the measured period is below the warning threshold for all interfaces.
 * OK with "Waiting for more data." on the first run or after a reboot.
-* WARN or CRIT if the throughput over the last n measured values exceeds the specified percentage of the all-time maximum throughput.
+* WARN or CRIT if the throughput over the last n measured values reaches the specified percentage of the all-time maximum throughput.
 * `--no-match-severity` sets the state reported when the filters match no interface and nothing is checked (default: `ok`); set it to `warn`, `crit`, or `unknown` to alert on an empty selection (for example a filter typo or a missing interface) instead of silently returning OK.
 * `--always-ok` suppresses all alerts and always returns OK.
 

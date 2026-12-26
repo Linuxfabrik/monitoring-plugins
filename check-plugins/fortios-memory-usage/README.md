@@ -43,15 +43,18 @@ the appliance, then falls back to command-line thresholds if no global
 configuration exists. Alerts when memory usage exceeds the configured
 thresholds.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
-  -c, --critical CRIT   CRIT threshold for memory usage in percent. The plugin
+  -c CRIT, --critical CRIT
+                        CRIT threshold for memory usage in percent. The plugin
                         first checks against the globally configured `memory-
                         use-threshold-red` on the appliance; this value is
-                        only used if no global threshold exists. Default: 88
-  -H, --hostname HOSTNAME
+                        only used if no global threshold exists. Supports
+                        Nagios ranges. A plain number alerts strictly above
+                        that value. Default: 88
+  -H HOSTNAME, --hostname HOSTNAME
                         FortiOS-based appliance address, optionally including
                         port. Example: `--hostname 192.168.1.1:443`.
   --insecure            This option explicitly allows insecure SSL
@@ -74,10 +77,13 @@ options:
                         visible to every user on the host. Example:
                         `--proxy=http://proxy.example.com:3128`.
   --timeout TIMEOUT     Network timeout in seconds. Default: 3 (seconds)
-  -w, --warning WARN    WARN threshold for memory usage in percent. The plugin
+  -w WARN, --warning WARN
+                        WARN threshold for memory usage in percent. The plugin
                         first checks against the globally configured `memory-
                         use-threshold-green` on the appliance; this value is
-                        only used if no global threshold exists. Default: 82
+                        only used if no global threshold exists. Supports
+                        Nagios ranges. A plain number alerts strictly above
+                        that value. Default: 82
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/fortios-memory-usage/
@@ -99,7 +105,9 @@ Output:
 
 ## States
 
-* OK if memory usage is below the warning threshold.
+`--warning` and `--critical` accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts strictly above the specified value. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
+
+* OK if memory usage is at or below the warning threshold.
 * WARN if memory usage exceeds the warning threshold (appliance's `memory-use-threshold-green` or `--warning`, default: 82%).
 * CRIT if memory usage exceeds the critical threshold (appliance's `memory-use-threshold-red` or `--critical`, default: 88%).
 * `--always-ok` suppresses all alerts and always returns OK.

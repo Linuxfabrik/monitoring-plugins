@@ -24,6 +24,19 @@ from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 # `<base>-stat_container-<name>` next to each other in stdout/.
 TESTS = [
     {
+        'id': 'crit-range-in-fractional-gib',
+        'test': 'stdout/four-containers-one-over-threshold,,0',
+        'params': '--critical=@17:17.5',
+        'assert-retc': STATE_CRIT,
+        'assert-regex': r'17\.2GiB\s+!\s+\[CRITICAL\]',
+    },
+    {
+        'id': 'ok-object-headroom-at-range-start',
+        'test': 'stdout/container-near-object-quota,,0',
+        'params': '--warning-count=1000: --critical-count=100',
+        'assert-retc': STATE_OK,
+    },
+    {
         'id': 'warn-container-02-over-warn-threshold',
         'test': 'stdout/four-containers-one-over-threshold,,0',
         'assert-retc': STATE_WARN,

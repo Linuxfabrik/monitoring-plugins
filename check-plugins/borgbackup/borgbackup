@@ -22,7 +22,7 @@ import lib.time
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102401'
+__version__ = '2026122601'
 
 DESCRIPTION = """Checks the status of the last borgbackup run by parsing the borg logfile.
 Alerts on return codes of 2 or higher from the create or prune steps, and if the last
@@ -31,7 +31,7 @@ is still running. Also detects active borg mounts in /proc/mounts.
 Requires root or sudo."""
 
 DEFAULT_CRIT = None
-DEFAULT_WARN = 24
+DEFAULT_WARN = '24'
 
 
 def parse_args():
@@ -61,9 +61,9 @@ def parse_args():
         '-c',
         '--critical',
         help='CRIT threshold for the time since the last backup started, in hours. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Default: %(default)s',
         dest='CRIT',
-        type=int,
         default=DEFAULT_CRIT,
     )
 
@@ -79,14 +79,28 @@ def parse_args():
         '-w',
         '--warning',
         help='WARN threshold for the time since the last backup started, in hours. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Default: %(default)s',
         dest='WARN',
-        type=int,
         default=DEFAULT_WARN,
     )
 
     args, _ = parser.parse_known_args()
     return args
+
+
+def alert_range(value):
+    """Preserve the numeric comparison: alert at or above a single bound."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value or value == '~' or value.lower() == 'none':
+        lib.base.cu('Expected a number or a Nagios range.', traceback=False)
+    spec = value if ':' in value or value.startswith('@') else f'@{value}:'
+    valid, reason = lib.base.match_range(0, spec)
+    if not valid:
+        lib.base.cu(f'Invalid range {value}: {reason}', traceback=False)
+    return spec
 
 
 def main():
@@ -97,6 +111,9 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    args.CRIT_RANGE = alert_range(args.CRIT)
+    args.WARN_RANGE = alert_range(args.WARN)
 
     # fetch data
     path = '/var/log/borg/borg.log'
@@ -153,9 +170,7 @@ def main():
         # backup, because it has not produced a new one either.
         delta = lib.time.timestrdiff(now, starttime)
         running_state = lib.base.get_state(
-            delta,
-            args.WARN * 60 * 60 if args.WARN is not None else None,
-            args.CRIT * 60 * 60 if args.CRIT is not None else None,
+            delta / 3600, args.WARN_RANGE, args.CRIT_RANGE, _operator='range'
         )
         lib.base.oao(
             f'Backup running since {starttime} ({lib.human.seconds2human(delta)})'
@@ -193,9 +208,7 @@ def main():
     delta = lib.time.timestrdiff(now, starttime)
 
     last_starttime_state = lib.base.get_state(
-        delta,
-        args.WARN * 60 * 60 if args.WARN is not None else None,
-        args.CRIT * 60 * 60 if args.CRIT is not None else None,
+        delta / 3600, args.WARN_RANGE, args.CRIT_RANGE, _operator='range'
     )
     state = lib.base.get_worst(state, last_starttime_state)
 
@@ -214,7 +227,10 @@ def main():
     )
     if state != STATE_OK:
         if last_starttime_state != STATE_OK:
-            msg = 'Last backup is too long ago. ' + msg
+            msg = (
+                f'Backup age: {lib.human.seconds2human(delta)}'
+                f'{lib.base.state2str(last_starttime_state, prefix=" ")}. ' + msg
+            )
         else:
             msg = 'One or more errors. ' + msg
     msg += (

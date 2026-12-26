@@ -41,11 +41,14 @@ usage: nodebb-cache [-h] [-V] [--always-ok] [-c CRIT] [--insecure]
 Monitors NodeBB cache usage via the admin API. Alerts when cache utilization
 exceeds the configured thresholds.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
-  -c, --critical CRIT   CRIT threshold in percent. Default: >= 90
+  -c CRIT, --critical CRIT
+                        CRIT threshold in percent. Supports Nagios ranges. A
+                        plain number alerts at or above that value. Default:
+                        90
   --insecure            This option explicitly allows insecure SSL
                         connections.
   --no-perfdata         Suppress the performance data section from the output.
@@ -68,9 +71,13 @@ options:
                         Severity for alerts that do not depend on thresholds.
                         One of "warn" or "crit". Default: warn
   --timeout TIMEOUT     Network timeout in seconds. Default: 3 (seconds)
-  -p, --token TOKEN     NodeBB API bearer token.
+  -p TOKEN, --token TOKEN
+                        NodeBB API bearer token.
   --url URL             NodeBB API URL. Default: http://localhost:4567/forum
-  -w, --warning WARN    WARN threshold in percent. Default: >= 80
+  -w WARN, --warning WARN
+                        WARN threshold in percent. Supports Nagios ranges. A
+                        plain number alerts at or above that value. Default:
+                        80
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/nodebb-cache/
@@ -98,6 +105,8 @@ objectCache ! True    ! 5.97%  ! 2.4K / 40.0K  ! 3.2M   ! 147.5K ! 95.6%
 
 
 ## States
+
+`--warning` and `--critical` accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
 
 * OK if all caches are enabled and usage is below the warning threshold.
 * WARN if any cache is disabled (configurable via `--severity`).

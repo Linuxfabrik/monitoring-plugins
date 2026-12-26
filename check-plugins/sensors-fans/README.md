@@ -36,15 +36,22 @@ usage: sensors-fans [-h] [-V] [--always-ok] [-c CRIT] [--no-perfdata]
 Reports hardware fan speeds in RPM (rounds per minute). Alerts when fan speeds
 fall outside the thresholds reported by the hardware sensors.
 
-options:
-  -h, --help           show this help message and exit
-  -V, --version        show program's version number and exit
-  --always-ok          Always returns OK.
-  -c, --critical CRIT  CRIT threshold for fan speed, in RPM. Default: 20000
-  --no-perfdata        Suppress the performance data section from the output.
-                       The status message and the exit code are unaffected, so
-                       alerting keeps working while trending data is dropped.
-  -w, --warning WARN   WARN threshold for fan speed, in RPM. Default: 10000
+optional arguments:
+  -h, --help            show this help message and exit
+  -V, --version         show program's version number and exit
+  --always-ok           Always returns OK.
+  -c CRIT, --critical CRIT
+                        CRIT threshold for fan speed, in RPM. Supports Nagios
+                        ranges. A plain number alerts at or above that value.
+                        Default: 20000
+  --no-perfdata         Suppress the performance data section from the output.
+                        The status message and the exit code are unaffected,
+                        so alerting keeps working while trending data is
+                        dropped.
+  -w WARN, --warning WARN
+                        WARN threshold for fan speed, in RPM. Supports Nagios
+                        ranges. A plain number alerts at or above that value.
+                        Default: 10000
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/sensors-fans/
@@ -65,6 +72,8 @@ dell_smm: dell_smm = 4714 RPM, dell_smm = 4428 RPM
 
 
 ## States
+
+`--warning` and `--critical` accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
 
 * OK if all fan speeds are below the warning threshold or if no fans are detected.
 * WARN if any fan speed meets or exceeds `--warning` (default: 10000 RPM).

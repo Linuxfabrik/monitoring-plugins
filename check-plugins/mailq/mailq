@@ -27,7 +27,7 @@ import lib.txt
 from lib.globals import STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026100901'
+__version__ = '2026122601'
 
 DESCRIPTION = """Checks how long the oldest mail in the local mail queue has been waiting and
 alerts when it exceeds the configured duration thresholds. On hosts with Postfix, reads
@@ -73,6 +73,7 @@ def parse_args():
         help='CRIT threshold for the age of the oldest mail in the queue. '
         'Accepts a duration with a unit suffix (`Ns`, `Nm`, `Nh`, `ND`, `NW`, '
         '`NM`, `NY`, case-sensitive units). '
+        'Supports Nagios ranges in seconds. A single duration alerts at or above that age. '
         'Example: `--critical=3D` to alert when the oldest mail has been in the '
         'queue for 3 days or more. '
         'Default: %(default)s',
@@ -122,6 +123,7 @@ def parse_args():
         help='WARN threshold for the age of the oldest mail in the queue. '
         'Accepts a duration with a unit suffix (`Ns`, `Nm`, `Nh`, `ND`, `NW`, '
         '`NM`, `NY`, case-sensitive units). '
+        'Supports Nagios ranges in seconds. A single duration alerts at or above that age. '
         'Example: `--warning=1h` to alert when the oldest mail has been in the '
         'queue for an hour or more. '
         'Default: %(default)s',
@@ -271,28 +273,6 @@ def parse_sendmail_mailq(stdout, now):
     return count, max_age
 
 
-def resolve_thresholds(args):
-    """Parse `--warning` and `--critical` as durations via
-    `lib.human.human2seconds()` and exit UNKNOWN with a clear
-    message if either value cannot be decoded. `human2seconds`
-    returns 0 for both valid `'0'` input and invalid garbage, so
-    we check the raw string against `'0'` to distinguish the two.
-    """
-    warn = lib.human.human2seconds(args.WARN)
-    if warn == 0 and args.WARN != '0':
-        lib.base.cu(
-            f'Invalid --warning duration "{args.WARN}": expected `Ns`, '
-            f'`Nm`, `Nh`, `ND`, `NW`, `NM` or `NY`.'
-        )
-    crit = lib.human.human2seconds(args.CRIT)
-    if crit == 0 and args.CRIT != '0':
-        lib.base.cu(
-            f'Invalid --critical duration "{args.CRIT}": expected `Ns`, '
-            f'`Nm`, `Nh`, `ND`, `NW`, `NM` or `NY`.'
-        )
-    return warn, crit
-
-
 def dispatch_parse(stdout, mta, now_ts):
     """Route `stdout` to the parser that matches the detected MTA.
     Postfix goes through `postqueue -j` JSON, exim has its own age
@@ -306,6 +286,19 @@ def dispatch_parse(stdout, mta, now_ts):
     return parse_sendmail_mailq(stdout, now_ts)
 
 
+def age_threshold(value, option):
+    """Keep duration inputs inclusive and explicit ranges in seconds."""
+    if ':' in value or value.startswith('@'):
+        valid, reason = lib.base.match_range(0, value)
+        if not valid:
+            lib.base.cu(f'Invalid {option} range {value}: {reason}', traceback=False)
+        return value, value
+    seconds = lib.human.human2seconds(value)
+    if not seconds and value != '0':
+        lib.base.cu(f'Invalid {option} duration "{value}".', traceback=False)
+    return seconds, f'@{seconds}:'
+
+
 def main():
     """The main function. This is where the magic happens."""
 
@@ -315,8 +308,8 @@ def main():
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
 
-    # resolve duration thresholds (accept `1h`, `3D`, `30m`, ...)
-    warn_sec, crit_sec = resolve_thresholds(args)
+    args.CRIT, args.CRIT_RANGE = age_threshold(args.CRIT, '--critical')
+    args.WARN, args.WARN_RANGE = age_threshold(args.WARN, '--warning')
 
     # resolve the MTA: `--mta` overrides, `auto` probes for binaries
     mta = args.MTA
@@ -350,11 +343,13 @@ def main():
 
     # analyze data
     count, max_age = dispatch_parse(stdout, mta, now_ts)
-    state = lib.base.get_state(max_age, warn_sec, crit_sec, _operator='ge')
+    state = lib.base.get_state(
+        max_age, args.WARN_RANGE, args.CRIT_RANGE, _operator='range'
+    )
 
     # build the message
     if count == 0:
-        msg = 'Mail queue is empty.'
+        msg = 'Mail queue is empty.' + lib.base.state2str(state, prefix=' ')
     else:
         oldest_human = lib.human.seconds2human(max_age)
         msg = (
@@ -376,8 +371,8 @@ def main():
         'oldest_mail_age',
         max_age,
         uom='s',
-        warn=warn_sec,
-        crit=crit_sec,
+        warn=args.WARN,
+        crit=args.CRIT,
         _min=0,
     )
 

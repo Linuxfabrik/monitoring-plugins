@@ -161,7 +161,7 @@ context: OPcache statistics, the largest cached scripts, and the active
 php.ini directives. Alerts on startup errors, missing modules, or insecure
 settings. Requires root or sudo.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
@@ -169,8 +169,10 @@ options:
                         compared, case-insensitive. Can be specified multiple
                         times. Example: `--config=memory_limit=128M`. Without
                         it, only an unset `date.timezone` is reported.
-  -c, --critical CRIT   CRIT threshold for OPcache memory and key usage, in
-                        percent. Default: >= None
+  -c CRIT, --critical CRIT
+                        CRIT threshold for OPcache memory and key usage, in
+                        percent. Supports Nagios ranges. A plain number alerts
+                        at or above that value. Default: None
   --dev                 Development mode. Tolerates `display_errors=On` and
                         `display_startup_errors=On`.
   --extend-module EXTEND_MODULES
@@ -224,8 +226,10 @@ options:
                         per URL. Without it the plugin still works, but with
                         reduced accuracy. Default:
                         http://localhost/monitoring.php
-  -w, --warning WARN    WARN threshold for OPcache memory and key usage, in
-                        percent. Default: >= 95
+  -w WARN, --warning WARN
+                        WARN threshold for OPcache memory and key usage, in
+                        percent. Supports Nagios ranges. A plain number alerts
+                        at or above that value. Default: 95
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/php-status/
@@ -301,6 +305,8 @@ On a host with several PHP-FPM masters the first line confirms the read and then
 
 
 ## States
+
+`--warning` and `--critical` accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
 
 * OK if there are no startup errors, all expected modules are present, the checked php.ini values match, OPcache is healthy and its memory and key usage are below the thresholds.
 * WARN on PHP startup errors.

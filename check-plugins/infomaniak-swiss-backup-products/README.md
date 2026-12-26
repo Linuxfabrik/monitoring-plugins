@@ -59,7 +59,7 @@ a local cache for `--cache-expire` minutes, so several checks against the same
 account, for example one per customer, share one set of API requests and stay
 below the API rate limit.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --account-id ACCOUNT_ID
@@ -69,8 +69,10 @@ options:
                         The amount of time after which the credential/data
                         cache expires, in minutes. `0` disables the cache.
                         Default: 10
-  -c, --critical CRIT   CRIT threshold for the expiration date, in days.
-                        Default: 3
+  -c CRIT, --critical CRIT
+                        CRIT threshold for the expiration date, in days.
+                        Supports Nagios ranges. A plain number alerts at or
+                        below that value. Default: 3
   --ignore-customer IGNORE_CUSTOMER
                         Any product whose customer name matches this Python
                         regex will be ignored. Can be specified multiple
@@ -102,8 +104,10 @@ options:
                         products. Default: warn
   --timeout TIMEOUT     Network timeout in seconds. Default: 8 (seconds)
   --token TOKEN         Infomaniak API token.
-  -w, --warning WARN    WARN threshold for the expiration date, in days.
-                        Default: 5
+  -w WARN, --warning WARN
+                        WARN threshold for the expiration date, in days.
+                        Supports Nagios ranges. A plain number alerts at or
+                        below that value. Default: 5
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/infomaniak-swiss-backup-products/
@@ -131,6 +135,8 @@ ID    ! Customer     ! Tag  ! Size (alloc/avail)  ! Dev ! Maint. ! Locked ! Busy
 
 
 ## States
+
+`--warning` and `--critical` accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or below the specified value. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
 
 * OK if all products are within their expiration thresholds and none are locked, in maintenance, or busy.
 * WARN if `--severity=warn` (default) and a product is locked, in maintenance, or has an operation in progress.

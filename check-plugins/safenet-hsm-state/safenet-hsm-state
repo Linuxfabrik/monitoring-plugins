@@ -22,18 +22,18 @@ from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = """Linuxfabrik GmbH, Zurich/Switzerland;
                 originally written by Dominik Riva, Universitätsspital Basel/Switzerland"""
-__version__ = '2026071201'
+__version__ = '2026122601'
 
 DESCRIPTION = """Checks the current state of a Gemalto SafeNet ProtectServer Network HSM via SSH by
 running a PSESH command on the appliance. Alerts when the HSM adapter reports a
 non-operational state."""
 
 DEFAULT_COMMAND = 'hsm state'
-DEFAULT_CRIT = 90
+DEFAULT_CRIT = '90'
 DEFAULT_SEVERITY = 'crit'
 DEFAULT_TIMEOUT = 3
 DEFAULT_USERNAME = 'pseoperator'
-DEFAULT_WARN = 80
+DEFAULT_WARN = '80'
 
 
 def parse_args():
@@ -62,9 +62,10 @@ def parse_args():
     parser.add_argument(
         '-c',
         '--critical',
-        help=lib.args.help('--critical') + ' Default: >= %(default)s',
+        help=lib.args.help('--critical')
+        + ' Supports Nagios ranges. A plain number alerts at or above that value. '
+        'Default: %(default)s',
         dest='CRIT',
-        type=int,
         default=DEFAULT_CRIT,
     )
 
@@ -127,14 +128,29 @@ def parse_args():
     parser.add_argument(
         '-w',
         '--warning',
-        help=lib.args.help('--warning') + ' Default: >= %(default)s',
+        help=lib.args.help('--warning')
+        + ' Supports Nagios ranges. A plain number alerts at or above that value. '
+        'Default: %(default)s',
         dest='WARN',
-        type=int,
         default=DEFAULT_WARN,
     )
 
     args, _ = parser.parse_known_args()
     return args
+
+
+def alert_range(value):
+    """Preserve the numeric comparison: alert at or above a single bound."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value or value == '~' or value.lower() == 'none':
+        lib.base.cu('Expected a number or a Nagios range.', traceback=False)
+    spec = value if ':' in value or value.startswith('@') else f'@{value}:'
+    valid, reason = lib.base.match_range(0, spec)
+    if not valid:
+        lib.base.cu(f'Invalid range {value}: {reason}', traceback=False)
+    return spec
 
 
 def main():
@@ -145,6 +161,9 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    args.CRIT_RANGE = alert_range(args.CRIT)
+    args.WARN_RANGE = alert_range(args.WARN)
 
     # fetch data
     if args.TEST is None:
@@ -188,7 +207,10 @@ def main():
     value = lib.txt.extract_str(stdout, 'Level=', '%')
     if value:
         state = lib.base.get_worst(
-            state, lib.base.get_state(value, args.WARN, args.CRIT)
+            state,
+            lib.base.get_state(
+                value, args.WARN_RANGE, args.CRIT_RANGE, _operator='range'
+            ),
         )
         perfdata += lib.base.get_perfdata(
             'usage_percent',

@@ -41,15 +41,15 @@ except ImportError:
 
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026083001'
+__version__ = '2026122601'
 
 DESCRIPTION = """Reports battery status information including charge percentage, time remaining, and power
 source (AC or battery). Alerts when the charge left drops to `--warning` or `--critical`;
 a battery that is plugged in, a host without one, and a host whose metrics cannot be
 determined stay OK."""
 
-DEFAULT_WARN = 20  # %
-DEFAULT_CRIT = 5  # %
+DEFAULT_WARN = '20'  # %
+DEFAULT_CRIT = '5'  # %
 
 
 def parse_args():
@@ -78,9 +78,10 @@ def parse_args():
     parser.add_argument(
         '-c',
         '--critical',
-        help='CRIT threshold for battery power left, in percent. Default: %(default)s',
+        help='CRIT threshold for battery power left, in percent. '
+        'Supports Nagios ranges. A plain number alerts at or below that value. '
+        'Default: %(default)s',
         dest='CRIT',
-        type=int,
         default=DEFAULT_CRIT,
     )
 
@@ -102,9 +103,10 @@ def parse_args():
     parser.add_argument(
         '-w',
         '--warning',
-        help='WARN threshold for battery power left, in percent. Default: %(default)s',
+        help='WARN threshold for battery power left, in percent. '
+        'Supports Nagios ranges. A plain number alerts at or below that value. '
+        'Default: %(default)s',
         dest='WARN',
-        type=int,
         default=DEFAULT_WARN,
     )
 
@@ -127,6 +129,20 @@ def _load_battery_fixture(raw_json):
     )
 
 
+def alert_range(value):
+    """Preserve the numeric comparison: alert at or below a single bound."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value or value == '~' or value.lower() == 'none':
+        lib.base.cu('Expected a number or a Nagios range.', traceback=False)
+    spec = value if ':' in value or value.startswith('@') else f'@~:{value}'
+    valid, reason = lib.base.match_range(0, spec)
+    if not valid:
+        lib.base.cu(f'Invalid range {value}: {reason}', traceback=False)
+    return spec
+
+
 def main():
     """The main function. This is where the magic happens."""
 
@@ -135,6 +151,9 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    args.CRIT_RANGE = alert_range(args.CRIT)
+    args.WARN_RANGE = alert_range(args.WARN)
 
     if args.TEST is None and not hasattr(psutil, 'sensors_battery'):
         lib.base.cu('Platform not supported.')
@@ -174,7 +193,9 @@ def main():
         uom='s',
         _min=0,
     )
-    state = lib.base.get_state(batt.percent, args.WARN, args.CRIT, 'le')
+    state = lib.base.get_state(
+        batt.percent, args.WARN_RANGE, args.CRIT_RANGE, _operator='range'
+    )
     msg += lib.base.state2str(state, prefix=' ')
 
     # over and out

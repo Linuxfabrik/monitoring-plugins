@@ -21,7 +21,7 @@ import lib.lftest
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102501'
+__version__ = '2026122601'
 
 DESCRIPTION = """Monitors Java heap and non-heap memory usage of a Keycloak server via its HTTP API.
 Alerts when memory usage exceeds the configured thresholds, and if the server does not
@@ -30,7 +30,7 @@ grants only to an account holding the "manage-realm" role in its administration 
 Tested with Keycloak 17 and later."""
 
 DEFAULT_CLIENT_ID = 'admin-cli'
-DEFAULT_CRIT = 90
+DEFAULT_CRIT = '90'
 DEFAULT_INSECURE = False
 DEFAULT_NO_PROXY = False
 # Keycloak's install-time default password, not a real secret.
@@ -39,7 +39,7 @@ DEFAULT_REALM = 'master'
 DEFAULT_TIMEOUT = 3
 DEFAULT_URL = 'http://127.0.0.1:8080'
 DEFAULT_USERNAME = 'admin'
-DEFAULT_WARN = 80
+DEFAULT_WARN = '80'
 
 
 def parse_args():
@@ -74,7 +74,9 @@ def parse_args():
 
     parser.add_argument(
         '--critical',
-        help=lib.args.help('--critical') + ' Default: >= %(default)s',
+        help=lib.args.help('--critical')
+        + ' Supports Nagios ranges. A plain number alerts at or above that value. '
+        'Default: %(default)s',
         dest='CRIT',
         default=DEFAULT_CRIT,
     )
@@ -156,13 +158,29 @@ def parse_args():
 
     parser.add_argument(
         '--warning',
-        help=lib.args.help('--warning') + ' Default: >= %(default)s',
+        help=lib.args.help('--warning')
+        + ' Supports Nagios ranges. A plain number alerts at or above that value. '
+        'Default: %(default)s',
         dest='WARN',
         default=DEFAULT_WARN,
     )
 
     args, _ = parser.parse_known_args()
     return args
+
+
+def alert_range(value):
+    """Preserve the numeric comparison: alert at or above a single bound."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value or value == '~' or value.lower() == 'none':
+        lib.base.cu('Expected a number or a Nagios range.', traceback=False)
+    spec = value if ':' in value or value.startswith('@') else f'@{value}:'
+    valid, reason = lib.base.match_range(0, spec)
+    if not valid:
+        lib.base.cu(f'Invalid range {value}: {reason}', traceback=False)
+    return spec
 
 
 def main():
@@ -173,6 +191,9 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    args.CRIT_RANGE = alert_range(args.CRIT)
+    args.WARN_RANGE = alert_range(args.WARN)
 
     # fetch data
     if args.TEST is None:
@@ -211,7 +232,9 @@ def main():
     used_percent = 100 - free_percentage
 
     # build the message
-    state = lib.base.get_state(used_percent, args.WARN, args.CRIT, _operator='ge')
+    state = lib.base.get_state(
+        used_percent, args.WARN_RANGE, args.CRIT_RANGE, _operator='range'
+    )
     msg += f'{used_percent}%{lib.base.state2str(state, prefix=" ")} - '
     msg += f'total: {lib.human.bytes2human(mem_total)}, '
     msg += f'used: {lib.human.bytes2human(mem_used)}, '

@@ -56,7 +56,7 @@ in a container with a quota falls to or below the thresholds, or when the
 Swift API cannot be reached in time. Containers without a quota are listed but
 cannot be alerted on. Supports extended reporting via --lengthy.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
@@ -68,13 +68,17 @@ options:
   --cache-expire CACHE_EXPIRE
                         The amount of time after which the credential/data
                         cache expires, in minutes. Default: 50
-  -c, --critical CRIT   CRIT threshold for remaining free space, in GiB. Only
-                        applies to containers that have a quota set. Default:
-                        <= 10
+  -c CRIT, --critical CRIT
+                        CRIT threshold for remaining free space, in GiB. Only
+                        applies to containers that have a quota set. Supports
+                        Nagios ranges. A plain number alerts at or below that
+                        value. Default: 10
   --critical-count CRIT_COUNT
                         CRIT threshold for the remaining number of objects a
                         container may still take. Only applies to containers
-                        that have an object count quota set. Default: <= 1000
+                        that have an object count quota set. Supports Nagios
+                        ranges. A plain number alerts at or below that value.
+                        Default: 1000
   --ignore IGNORE       Any item matching this Python regex will be ignored.
                         Can be specified multiple times. Example:
                         `(?i)linuxfabrik` for a case-insensitive match.
@@ -118,13 +122,17 @@ options:
                         /var/spool/icinga2/.openstack.cnf
   --timeout TIMEOUT     Network timeout in seconds. Applies to the whole run,
                         not to a single request. Default: 50 (seconds)
-  -w, --warning WARN    WARN threshold for remaining free space, in GiB. Only
-                        applies to containers that have a quota set. Default:
-                        <= 50
+  -w WARN, --warning WARN
+                        WARN threshold for remaining free space, in GiB. Only
+                        applies to containers that have a quota set. Supports
+                        Nagios ranges. A plain number alerts at or below that
+                        value. Default: 50
   --warning-count WARN_COUNT
                         WARN threshold for the remaining number of objects a
                         container may still take. Only applies to containers
-                        that have an object count quota set. Default: <= 10000
+                        that have an object count quota set. Supports Nagios
+                        ranges. A plain number alerts at or below that value.
+                        Default: 10000
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/openstack-swift-stat/
@@ -185,6 +193,8 @@ Check only the backup containers of the account, and alert earlier:
 
 
 ## States
+
+`--critical`, `--critical-count`, `--warning`, `--warning-count` accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or below the specified value. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
 
 The overall state is the worst state of all containers that survived `--match` and `--ignore`.
 

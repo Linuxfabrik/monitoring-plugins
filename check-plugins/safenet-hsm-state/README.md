@@ -42,26 +42,32 @@ Checks the current state of a Gemalto SafeNet ProtectServer Network HSM via
 SSH by running a PSESH command on the appliance. Alerts when the HSM adapter
 reports a non-operational state.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
-  -c, --critical CRIT   CRIT threshold in percent. Default: >= 90
-  -H, --hostname HOSTNAME
+  -c CRIT, --critical CRIT
+                        CRIT threshold in percent. Supports Nagios ranges. A
+                        plain number alerts at or above that value. Default:
+                        90
+  -H HOSTNAME, --hostname HOSTNAME
                         SafeNet HSM hostname or IP address.
   --no-perfdata         Suppress the performance data section from the output.
                         The status message and the exit code are unaffected,
                         so alerting keeps working while trending data is
                         dropped.
-  -p, --password PASSWORD
+  -p PASSWORD, --password PASSWORD
                         SafeNet HSM password.
   --severity {warn,crit}
                         Severity for alerting. Default: crit
   --timeout TIMEOUT     Network timeout in seconds. Default: 3 (seconds)
-  -u, --username {admin,pseoperator}
+  -u {admin,pseoperator}, --username {admin,pseoperator}
                         SafeNet HSM username. Example: `--username admin`.
                         Default: pseoperator
-  -w, --warning WARN    WARN threshold in percent. Default: >= 80
+  -w WARN, --warning WARN
+                        WARN threshold in percent. Supports Nagios ranges. A
+                        plain number alerts at or above that value. Default:
+                        80
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/safenet-hsm-state/
@@ -83,8 +89,10 @@ HSM device 0: HSM in NORMAL MODE. RESPONDING to requests. Usage Level=95% [CRITI
 
 ## States
 
+`--warning` and `--critical` accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
+
 * OK if the HSM is in normal mode and usage level is below the warning threshold.
-* WARN or CRIT if usage level is above the configured thresholds (default: WARN >= 80%, CRIT >= 90%).
+* WARN or CRIT if usage level reaches the configured thresholds (default: WARN >= 80%, CRIT >= 90%).
 * WARN or CRIT (depending on `--severity`, default: CRIT) if the HSM is not in normal mode.
 * WARN or CRIT (depending on `--severity`, default: CRIT) if command result is not equal to 0.
 * `--always-ok` suppresses all alerts and always returns OK.

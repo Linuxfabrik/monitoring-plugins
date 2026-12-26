@@ -20,7 +20,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026071201'
+__version__ = '2026122601'
 
 DESCRIPTION = """Checks the replication status of a MySQL/MariaDB replica: I/O thread state, SQL
 thread state, replication lag (`Seconds_Behind_Master` / `Seconds_Behind_Source`),
@@ -31,7 +31,7 @@ configured but not running, or lagging behind."""
 
 DEFAULT_DEFAULTS_FILE = '/var/spool/icinga2/.my.cnf'
 DEFAULT_DEFAULTS_GROUP = 'client'
-DEFAULT_LAG_WARN = 0
+DEFAULT_LAG_WARN = '0'
 DEFAULT_SEVERITY = 'warn'
 DEFAULT_TIMEOUT = 3
 
@@ -74,9 +74,9 @@ def parse_args():
     parser.add_argument(
         '--lag-critical',
         help='Seconds of replication lag at which the CRIT flag is raised. '
-        'If omitted, lag never escalates to CRIT.',
+        'If omitted, lag never escalates to CRIT. '
+        'Supports Nagios ranges. A plain number alerts strictly above that value.',
         dest='LAG_CRIT',
-        type=int,
         default=None,
     )
     parser.add_argument(
@@ -84,9 +84,9 @@ def parse_args():
         help='Seconds of replication lag at which the WARN flag is raised. '
         'A value of 0 means any lag (the historic default; matches the '
         'mysqltuner cut-off). '
+        'Supports Nagios ranges. A plain number alerts strictly above that value. '
         'Default: %(default)s',
         dest='LAG_WARN',
-        type=int,
         default=DEFAULT_LAG_WARN,
     )
     parser.add_argument(
@@ -162,6 +162,20 @@ def either(myvar, *names, default=None):
     return default
 
 
+def alert_range(value):
+    """Preserve the numeric comparison: alert strictly above a single bound."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value or value == '~' or value.lower() == 'none':
+        lib.base.cu('Expected a number or a Nagios range.', traceback=False)
+    spec = value if ':' in value or value.startswith('@') else f'~:{value}'
+    valid, reason = lib.base.match_range(0, spec)
+    if not valid:
+        lib.base.cu(f'Invalid range {value}: {reason}', traceback=False)
+    return spec
+
+
 def main():
     """The main function. This is where the magic happens."""
 
@@ -173,6 +187,9 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    args.LAG_CRIT_RANGE = alert_range(args.LAG_CRIT)
+    args.LAG_WARN_RANGE = alert_range(args.LAG_WARN)
 
     # fetch data
     mysql_connection = {
@@ -316,10 +333,7 @@ def main():
                 # only lag > LAG_WARN flips WARN, matching mysqltuner's
                 # "> 0.000001" intent. `None` LAG_CRIT is skipped by get_state.
                 lag_state = lib.base.get_state(
-                    lag,
-                    args.LAG_WARN,
-                    args.LAG_CRIT,
-                    _operator='gt',
+                    lag, args.LAG_WARN_RANGE, args.LAG_CRIT_RANGE, _operator='range'
                 )
                 facts.append(
                     f'Replica lag: {lag}s behind primary'
@@ -335,7 +349,11 @@ def main():
                     'mysql_replication_seconds_behind',
                     lag,
                     uom='s',
-                    warn=args.LAG_WARN if args.LAG_WARN > 0 else None,
+                    warn=args.LAG_WARN
+                    if ':' in args.LAG_WARN
+                    or args.LAG_WARN.startswith('@')
+                    or float(args.LAG_WARN.rstrip('%')) > 0
+                    else None,
                     crit=args.LAG_CRIT,
                     _min=0,
                 )

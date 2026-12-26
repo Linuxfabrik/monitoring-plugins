@@ -28,7 +28,7 @@ __author__ = """
 Linuxfabrik GmbH, Zurich/Switzerland;
 enhanced by Claudio Kuenzler
 """
-__version__ = '2026120801'
+__version__ = '2026122601'
 
 DESCRIPTION = """Monitors a Valkey server via the INFO command. Reports memory usage, fragmentation
 ratio, keyspace hit rate, connected clients, replication status, and persistence state.
@@ -48,7 +48,7 @@ DEFAULT_IGNORE_THP = False
 DEFAULT_PORT = '6379'
 DEFAULT_TIMEOUT = 8
 DEFAULT_VERBOSE = False
-DEFAULT_WARN = 90
+DEFAULT_WARN = '90'
 
 # Memory the server holds beyond its data counts once it reaches both. 100 MiB is the
 # default of `active-defrag-ignore-bytes`, below which Redis does not defragment
@@ -92,9 +92,10 @@ def parse_args():
     parser.add_argument(
         '-c',
         '--critical',
-        help='CRIT threshold for memory usage as a percentage. Default: >= %(default)s',
+        help='CRIT threshold for memory usage as a percentage. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
+        'Default: %(default)s',
         dest='CRIT',
-        type=int,
         default=DEFAULT_CRIT,
     )
 
@@ -218,9 +219,10 @@ def parse_args():
     parser.add_argument(
         '-w',
         '--warning',
-        help='WARN threshold for memory usage as a percentage. Default: >= %(default)s',
+        help='WARN threshold for memory usage as a percentage. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
+        'Default: %(default)s',
         dest='WARN',
-        type=int,
         default=DEFAULT_WARN,
     )
 
@@ -371,6 +373,20 @@ def run_cli(cmd, env, args):
     return result
 
 
+def alert_range(value):
+    """Preserve the numeric comparison: alert at or above a single bound."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value or value == '~' or value.lower() == 'none':
+        lib.base.cu('Expected a number or a Nagios range.', traceback=False)
+    spec = value if ':' in value or value.startswith('@') else f'@{value}:'
+    valid, reason = lib.base.match_range(0, spec)
+    if not valid:
+        lib.base.cu(f'Invalid range {value}: {reason}', traceback=False)
+    return spec
+
+
 def main():
     """The main function. This is where the magic happens."""
 
@@ -379,6 +395,9 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    args.CRIT_RANGE = alert_range(args.CRIT)
+    args.WARN_RANGE = alert_range(args.WARN)
     args.DEADLINE = time.monotonic() + args.TIMEOUT
 
     # build the base x-cli command line
@@ -538,7 +557,9 @@ def main():
             msg += lib.base.state2str(STATE_WARN, prefix=' ')
             state = lib.base.get_worst(state, STATE_WARN)
         msg += ', '
-    mem_state = lib.base.get_state(mem_usage, args.WARN, args.CRIT)
+    mem_state = lib.base.get_state(
+        mem_usage, args.WARN_RANGE, args.CRIT_RANGE, _operator='range'
+    )
     state = lib.base.get_worst(state, mem_state)
     msg += f'{mem_usage}% memory usage{lib.base.state2str(mem_state, prefix=" ")} ('
     msg += f'{lib.human.bytes2human(result["used_memory"])}/'

@@ -127,26 +127,34 @@ live one, so the window does not end where logrotate last ran. A problem
 Apache reports while loading its configuration counts until the next start or
 reload that no longer reports it. Requires root or sudo.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
   --auth-failures-critical AUTH_FAILURES_CRITICAL
                         Number of authentication failures within `--lookback`
                         that returns CRITICAL. 0 turns the threshold off.
-                        Example: `--auth-failures-critical=200`. Default: 60
+                        Supports Nagios ranges. A plain number alerts at or
+                        above that value. Example: `--auth-failures-
+                        critical=200`. Default: 60
   --auth-failures-warning AUTH_FAILURES_WARNING
                         Number of authentication failures within `--lookback`
                         that returns WARNING. 0 turns the threshold off.
-                        Example: `--auth-failures-warning=20`. Default: 6
+                        Supports Nagios ranges. A plain number alerts at or
+                        above that value. Example: `--auth-failures-
+                        warning=20`. Default: 6
   --client-denials-critical CLIENT_DENIALS_CRITICAL
                         Number of denied requests within `--lookback` that
-                        returns CRITICAL. 0 turns the threshold off. Example:
-                        `--client-denials-critical=200`. Default: 0
+                        returns CRITICAL. 0 turns the threshold off. Supports
+                        Nagios ranges. A plain number alerts at or above that
+                        value. Example: `--client-denials-critical=200`.
+                        Default: 0
   --client-denials-warning CLIENT_DENIALS_WARNING
                         Number of denied requests within `--lookback` that
-                        returns WARNING. 0 turns the threshold off. Example:
-                        `--client-denials-warning=50`. Default: 0
+                        returns WARNING. 0 turns the threshold off. Supports
+                        Nagios ranges. A plain number alerts at or above that
+                        value. Example: `--client-denials-warning=50`.
+                        Default: 0
   --critical-level {emerg,alert,crit,error,warn,none}
                         Least severe Apache log level that returns CRITICAL.
                         Each level includes everything more severe than
@@ -247,27 +255,33 @@ options:
   --proxy-failures-critical PROXY_FAILURES_CRITICAL
                         Number of unreachable backends within `--lookback`
                         that returns CRITICAL. 0 turns the threshold off.
-                        Example: `--proxy-failures-critical=50`. Default: 100
+                        Supports Nagios ranges. A plain number alerts at or
+                        above that value. Example: `--proxy-failures-
+                        critical=50`. Default: 100
   --proxy-failures-warning PROXY_FAILURES_WARNING
                         Number of unreachable backends within `--lookback`
                         that returns WARNING. One of them is a backend being
                         restarted, so this counts how many arrived rather than
-                        that any did. 0 turns the threshold off. Example:
-                        `--proxy-failures-warning=1`. Default: 10
+                        that any did. 0 turns the threshold off. Supports
+                        Nagios ranges. A plain number alerts at or above that
+                        value. Example: `--proxy-failures-warning=1`. Default:
+                        10
   --request-errors-critical REQUEST_ERRORS_CRITICAL
                         Number of failed requests within `--lookback` that
                         returns CRITICAL. Counts what Apache logged about one
                         request and one client, denied requests and failed
                         passwords excluded, as those have counters of their
-                        own. 0 turns the threshold off. Example: `--request-
-                        errors-critical=200`. Default: 60
+                        own. 0 turns the threshold off. Supports Nagios
+                        ranges. A plain number alerts at or above that value.
+                        Example: `--request-errors-critical=200`. Default: 60
   --request-errors-warning REQUEST_ERRORS_WARNING
                         Number of failed requests within `--lookback` that
                         returns WARNING. Counts what Apache logged about one
                         request and one client, denied requests and failed
                         passwords excluded, as those have counters of their
-                        own. 0 turns the threshold off. Example: `--request-
-                        errors-warning=50`. Default: 10
+                        own. 0 turns the threshold off. Supports Nagios
+                        ranges. A plain number alerts at or above that value.
+                        Example: `--request-errors-warning=50`. Default: 10
   --server-log SERVER_LOG
                         Log source to read from. Accepts a file path,
                         `docker:CONTAINER`, `podman:CONTAINER`,
@@ -380,6 +394,8 @@ Read 12 lines from 1 source:
 ```
 
 ## States
+
+The event count thresholds accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. A plain `0` disables the threshold. Explicit ranges also apply to a window with no events. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
 
 * CRIT if the window holds `emerg`, `alert` or `crit` lines, and with `--critical-level` also on the levels below them.
 * WARN if the window holds `error` lines, and with `--warning-level` also on `warn`.

@@ -11,6 +11,7 @@
 """See the check's README for more details."""
 
 import argparse
+import re
 import sys
 
 import lib.args
@@ -20,19 +21,19 @@ import lib.wildfly
 from lib.globals import STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026083001'
+__version__ = '2026122601'
 
 DESCRIPTION = """Reports the uptime of a WildFly/JBoss AS server via its HTTP management API. Alerts
 when the uptime exceeds the configured thresholds (useful for detecting application
 servers that have not been restarted after deployments)."""
 
-DEFAULT_CRIT = 366
+DEFAULT_CRIT = '366'
 DEFAULT_INSECURE = False
 DEFAULT_NO_PROXY = False
 DEFAULT_TIMEOUT = 3
 DEFAULT_URL = 'http://localhost:9990'
 DEFAULT_USERNAME = 'wildfly-monitoring'
-DEFAULT_WARN = 180
+DEFAULT_WARN = '180'
 
 
 def parse_args():
@@ -60,7 +61,9 @@ def parse_args():
 
     parser.add_argument(
         '--critical',
-        help=lib.args.help('--critical') + ' Default: >= %(default)s',
+        help='CRIT threshold for uptime in days. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
+        'Default: %(default)s',
         dest='CRIT',
         default=DEFAULT_CRIT,
     )
@@ -149,13 +152,39 @@ def parse_args():
 
     parser.add_argument(
         '--warning',
-        help=lib.args.help('--warning') + ' Default: >= %(default)s',
+        help='WARN threshold for uptime in days. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
+        'Default: %(default)s',
         dest='WARN',
         default=DEFAULT_WARN,
     )
 
     args, _ = parser.parse_known_args()
     return args
+
+
+def alert_range(value):
+    """Preserve the numeric comparison: alert at or above a single bound."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value or value == '~' or value.lower() == 'none':
+        lib.base.cu('Expected a number or a Nagios range.', traceback=False)
+    spec = value if ':' in value or value.startswith('@') else f'@{value}:'
+    valid, reason = lib.base.match_range(0, spec)
+    if not valid:
+        lib.base.cu(f'Invalid range {value}: {reason}', traceback=False)
+    return spec
+
+
+def scale_range(spec):
+    """Convert validated days to seconds without changing range markers."""
+
+    def scale(match):
+        bound = float(match[0].rstrip('%')) * 86400
+        return str(int(bound)) if bound.is_integer() else str(bound)
+
+    return re.sub(r'[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?%?', scale, str(spec))
 
 
 def main():
@@ -166,6 +195,9 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    args.CRIT_RANGE = alert_range(args.CRIT)
+    args.WARN_RANGE = alert_range(args.WARN)
 
     # fetch data
     # https://docs.wildfly.org/23/Admin_Guide.html
@@ -180,12 +212,14 @@ def main():
     res = lib.wildfly.get_data(args, data)
 
     # init some vars
-    CRIT = int(args.CRIT) * 24 * 60 * 60
-    WARN = int(args.WARN) * 24 * 60 * 60
+    CRIT = scale_range(args.CRIT)
+    WARN = scale_range(args.WARN)
 
     # analyze data
     uptime = res['uptime'] / 1000
-    state = lib.base.get_state(uptime, WARN, CRIT)
+    state = lib.base.get_state(
+        uptime / 86400, args.WARN_RANGE, args.CRIT_RANGE, _operator='range'
+    )
 
     # build the message
     msg = f'Up {lib.human.seconds2human(uptime)}'

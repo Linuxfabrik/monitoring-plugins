@@ -112,7 +112,7 @@ own messages go to the `error_log` file each pool names, which is read along
 with it; only its fatal errors are counted there. A start PHP-FPM refused
 counts until it is running again. Requires root or sudo.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
@@ -127,13 +127,15 @@ options:
   --fatal-errors-critical FATAL_ERRORS_CRITICAL
                         Number of PHP fatal errors in the `error_log` of the
                         pools within `--lookback` that returns CRITICAL. 0
-                        turns the threshold off. Example: `--fatal-errors-
-                        critical=50`. Default: 100
+                        turns the threshold off. Supports Nagios ranges. A
+                        plain number alerts at or above that value. Example:
+                        `--fatal-errors-critical=50`. Default: 100
   --fatal-errors-warning FATAL_ERRORS_WARNING
                         Number of PHP fatal errors in the `error_log` of the
                         pools within `--lookback` that returns WARNING. 0
-                        turns the threshold off. Example: `--fatal-errors-
-                        warning=1`. Default: 10
+                        turns the threshold off. Supports Nagios ranges. A
+                        plain number alerts at or above that value. Example:
+                        `--fatal-errors-warning=1`. Default: 10
   --icinga-callback     Ask the monitoring server whether the service running
                         this check is acknowledged. Where it is, what this run
                         reports is remembered as already handled, so it no
@@ -211,12 +213,16 @@ options:
                         `--proxy=http://proxy.example.com:3128`.
   --request-timeouts-critical REQUEST_TIMEOUTS_CRITICAL
                         Number of terminated requests within `--lookback` that
-                        returns CRITICAL. 0 turns the threshold off. Example:
-                        `--request-timeouts-critical=20`. Default: 50
+                        returns CRITICAL. 0 turns the threshold off. Supports
+                        Nagios ranges. A plain number alerts at or above that
+                        value. Example: `--request-timeouts-critical=20`.
+                        Default: 50
   --request-timeouts-warning REQUEST_TIMEOUTS_WARNING
                         Number of terminated requests within `--lookback` that
-                        returns WARNING. 0 turns the threshold off. Example:
-                        `--request-timeouts-warning=1`. Default: 5
+                        returns WARNING. 0 turns the threshold off. Supports
+                        Nagios ranges. A plain number alerts at or above that
+                        value. Example: `--request-timeouts-warning=1`.
+                        Default: 5
   --server-log SERVER_LOG
                         Log source to read from. Accepts a file path,
                         `docker:CONTAINER`, `podman:CONTAINER`,
@@ -232,23 +238,30 @@ options:
                         Example: `--server-log=systemd:php-fpm.service`.
   --slow-requests-critical SLOW_REQUESTS_CRITICAL
                         Number of slow requests within `--lookback` that
-                        returns CRITICAL. 0 turns the threshold off. Example:
-                        `--slow-requests-critical=100`. Default: 200
+                        returns CRITICAL. 0 turns the threshold off. Supports
+                        Nagios ranges. A plain number alerts at or above that
+                        value. Example: `--slow-requests-critical=100`.
+                        Default: 200
   --slow-requests-warning SLOW_REQUESTS_WARNING
                         Number of slow requests within `--lookback` that
-                        returns WARNING. 0 turns the threshold off. Example:
-                        `--slow-requests-warning=5`. Default: 20
+                        returns WARNING. 0 turns the threshold off. Supports
+                        Nagios ranges. A plain number alerts at or above that
+                        value. Example: `--slow-requests-warning=5`. Default:
+                        20
   --spawn-pressure-critical SPAWN_PRESSURE_CRITICAL
                         Number of spawn pressure warnings within `--lookback`
                         that returns CRITICAL. 0 turns the threshold off.
-                        Example: `--spawn-pressure-critical=50`. Default: 100
+                        Supports Nagios ranges. A plain number alerts at or
+                        above that value. Example: `--spawn-pressure-
+                        critical=50`. Default: 100
   --spawn-pressure-warning SPAWN_PRESSURE_WARNING
                         Number of spawn pressure warnings within `--lookback`
                         that returns WARNING. A pool logs one of these per
                         second while it is spawning in bursts, so this counts
                         how many arrived rather than that any did. 0 turns the
-                        threshold off. Example: `--spawn-pressure-warning=30`.
-                        Default: 10
+                        threshold off. Supports Nagios ranges. A plain number
+                        alerts at or above that value. Example: `--spawn-
+                        pressure-warning=30`. Default: 10
   --timeout TIMEOUT     Network timeout in seconds. Default: 8 (seconds)
   --warning-level {ALERT,ERROR,WARNING,none}
                         Least severe PHP-FPM log level that returns WARNING.
@@ -344,6 +357,8 @@ Read 9 lines from 1 source:
 ```
 
 ## States
+
+The event count thresholds accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. A plain `0` disables the threshold. Explicit ranges also apply to a window with no events. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
 
 * CRIT if the window holds `ALERT` lines. PHP-FPM only writes those when it rejects its own configuration, and it refuses to start afterwards. The lines of a start it refused stop counting once it is running again.
 * CRIT if the window holds `ERROR` lines, and with `--critical-level` also on `WARNING`.

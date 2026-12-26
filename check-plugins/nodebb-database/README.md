@@ -40,11 +40,14 @@ usage: nodebb-database [-h] [-V] [--always-ok] [-c CRIT] [--insecure]
 Monitors NodeBB database statistics via the admin API, including memory usage
 and connection counts. Alerts when thresholds are exceeded.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
-  -c, --critical CRIT   CRIT threshold in percent. Default: >= 95
+  -c CRIT, --critical CRIT
+                        CRIT threshold in percent. Supports Nagios ranges. A
+                        plain number alerts at or above that value. Default:
+                        95
   --insecure            This option explicitly allows insecure SSL
                         connections.
   --no-perfdata         Suppress the performance data section from the output.
@@ -67,9 +70,13 @@ options:
                         Severity for alerts that do not depend on thresholds.
                         One of "warn" or "crit". Default: warn
   --timeout TIMEOUT     Network timeout in seconds. Default: 3 (seconds)
-  -p, --token TOKEN     NodeBB API bearer token.
+  -p TOKEN, --token TOKEN
+                        NodeBB API bearer token.
   --url URL             NodeBB API URL. Default: http://localhost:4567/forum
-  -w, --warning WARN    WARN threshold in percent. Default: >= 90
+  -w WARN, --warning WARN
+                        WARN threshold in percent. Supports Nagios ranges. A
+                        plain number alerts at or above that value. Default:
+                        90
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/nodebb-database/
@@ -90,6 +97,8 @@ MongoDB "myforum": 20.9% Disk Usage (41.3GiB/197.4GiB), 5 collections, 11 indexe
 
 
 ## States
+
+`--warning` and `--critical` accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
 
 * OK if the database connection is ok and filesystem usage is below the warning threshold.
 * WARN if the database connection is not ok (configurable via `--severity`).

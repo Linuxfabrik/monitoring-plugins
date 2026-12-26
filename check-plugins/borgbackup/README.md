@@ -42,17 +42,22 @@ the last backup started longer ago than a configurable threshold (default: 24
 hours), also while it is still running. Also detects active borg mounts in
 /proc/mounts. Requires root or sudo.
 
-options:
-  -h, --help           show this help message and exit
-  -V, --version        show program's version number and exit
-  --always-ok          Always returns OK.
-  -c, --critical CRIT  CRIT threshold for the time since the last backup
-                       started, in hours. Default: None
-  --no-perfdata        Suppress the performance data section from the output.
-                       The status message and the exit code are unaffected, so
-                       alerting keeps working while trending data is dropped.
-  -w, --warning WARN   WARN threshold for the time since the last backup
-                       started, in hours. Default: 24
+optional arguments:
+  -h, --help            show this help message and exit
+  -V, --version         show program's version number and exit
+  --always-ok           Always returns OK.
+  -c CRIT, --critical CRIT
+                        CRIT threshold for the time since the last backup
+                        started, in hours. Supports Nagios ranges. A plain
+                        number alerts at or above that value. Default: None
+  --no-perfdata         Suppress the performance data section from the output.
+                        The status message and the exit code are unaffected,
+                        so alerting keeps working while trending data is
+                        dropped.
+  -w WARN, --warning WARN
+                        WARN threshold for the time since the last backup
+                        started, in hours. Supports Nagios ranges. A plain
+                        number alerts at or above that value. Default: 24
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/borgbackup/
@@ -76,12 +81,14 @@ Last Backup started 2021-06-02 23:05:07, ended 2021-06-02 23:05:43, took 36s.
 
 ## States
 
+`--warning` and `--critical` accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. Both forms use the age in fractional hours.
+
 * OK if the last backup completed successfully (return codes < 2) and is within the time threshold.
-* OK with "Backup running since ..." while a backup is running; WARN or CRIT if it has been running for longer than `--warning` or `--critical` hours.
+* OK with "Backup running since ..." while a backup is running; WARN or CRIT if it has been running for at least `--warning` or `--critical` hours.
 * WARN if active `borgfs` mounts are detected.
 * WARN if `create_retc` or `prune_retc` is >= 2.
-* WARN if the last backup started more than `--warning` hours ago (default: 24).
-* CRIT if the last backup started more than `--critical` hours ago (default: None).
+* WARN if the last backup started at least `--warning` hours ago (default: 24).
+* CRIT if the last backup started at least `--critical` hours ago (default: None).
 * UNKNOWN if the logfile `/var/log/borg/borg.log` is not found, empty, or missing expected fields.
 
 

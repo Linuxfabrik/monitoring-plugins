@@ -46,13 +46,15 @@ authenticates with, which Keycloak grants only to an account holding the
 "manage-realm" role in its administration realm. Tested with Keycloak 17 and
 later.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
   --client-id CLIENT_ID
                         Keycloak API Client-ID. Default: admin-cli
-  --critical CRIT       CRIT threshold in percent. Default: >= 90
+  --critical CRIT       CRIT threshold in percent. Supports Nagios ranges. A
+                        plain number alerts at or above that value. Default:
+                        90
   --insecure            This option explicitly allows insecure SSL
                         connections.
   --no-perfdata         Suppress the performance data section from the output.
@@ -61,7 +63,7 @@ options:
                         dropped.
   --no-proxy            Do not use a proxy, not even one the environment
                         names. Overrides `--proxy`.
-  -p, --password PASSWORD
+  -p PASSWORD, --password PASSWORD
                         Keycloak API password. Default: admin
   --proxy PROXY         Proxy to reach the target through. The scheme defaults
                         to `http` when omitted. Overrides the proxy the
@@ -77,7 +79,9 @@ options:
   --timeout TIMEOUT     Network timeout in seconds. Default: 3 (seconds)
   --url URL             Keycloak API URL. Default: http://127.0.0.1:8080
   --username USERNAME   Keycloak API username. Default: admin
-  --warning WARN        WARN threshold in percent. Default: >= 80
+  --warning WARN        WARN threshold in percent. Supports Nagios ranges. A
+                        plain number alerts at or above that value. Default:
+                        80
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/keycloak-memory-usage/
@@ -98,6 +102,8 @@ Output:
 
 
 ## States
+
+`--warning` and `--critical` accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
 
 * OK if memory usage is below `--warning` (default: 80%).
 * WARN if memory usage is >= `--warning` (default: 80%).

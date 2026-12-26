@@ -38,17 +38,22 @@ remaining, and power source (AC or battery). Alerts when the charge left drops
 to `--warning` or `--critical`; a battery that is plugged in, a host without
 one, and a host whose metrics cannot be determined stay OK.
 
-options:
-  -h, --help           show this help message and exit
-  -V, --version        show program's version number and exit
-  --always-ok          Always returns OK.
-  -c, --critical CRIT  CRIT threshold for battery power left, in percent.
-                       Default: 5
-  --no-perfdata        Suppress the performance data section from the output.
-                       The status message and the exit code are unaffected, so
-                       alerting keeps working while trending data is dropped.
-  -w, --warning WARN   WARN threshold for battery power left, in percent.
-                       Default: 20
+optional arguments:
+  -h, --help            show this help message and exit
+  -V, --version         show program's version number and exit
+  --always-ok           Always returns OK.
+  -c CRIT, --critical CRIT
+                        CRIT threshold for battery power left, in percent.
+                        Supports Nagios ranges. A plain number alerts at or
+                        below that value. Default: 5
+  --no-perfdata         Suppress the performance data section from the output.
+                        The status message and the exit code are unaffected,
+                        so alerting keeps working while trending data is
+                        dropped.
+  -w WARN, --warning WARN
+                        WARN threshold for battery power left, in percent.
+                        Supports Nagios ranges. A plain number alerts at or
+                        below that value. Default: 20
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/sensors-battery/
@@ -70,7 +75,9 @@ Output:
 
 ## States
 
-* OK if battery power is above the warning threshold or if the battery is plugged in.
+`--warning` and `--critical` accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or below the specified value. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
+
+* OK if neither threshold alerts. The check evaluates battery power even when plugged in.
 * OK if no battery is installed.
 * WARN if battery power left is at or below `--warning` (default: 20%).
 * CRIT if battery power left is at or below `--critical` (default: 5%).

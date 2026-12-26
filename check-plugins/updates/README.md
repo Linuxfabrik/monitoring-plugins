@@ -36,17 +36,23 @@ usage: updates [-h] [-V] [--always-ok] [-c CRIT] [--no-perfdata]
 Checks the number of pending Windows updates. Alerts when the update count
 exceeds the configured thresholds.
 
-options:
-  -h, --help           show this help message and exit
-  -V, --version        show program's version number and exit
-  --always-ok          Always returns OK.
-  -c, --critical CRIT  Threshold for the number of pending updates. Default:
-                       50
-  --no-perfdata        Suppress the performance data section from the output.
-                       The status message and the exit code are unaffected, so
-                       alerting keeps working while trending data is dropped.
-  --timeout TIMEOUT    Network timeout in seconds. Default: 300 (seconds)
-  -w, --warning WARN   Threshold for the number of pending updates. Default: 2
+optional arguments:
+  -h, --help            show this help message and exit
+  -V, --version         show program's version number and exit
+  --always-ok           Always returns OK.
+  -c CRIT, --critical CRIT
+                        Threshold for the number of pending updates. Supports
+                        Nagios ranges. A plain number alerts at or above that
+                        value. Default: 50
+  --no-perfdata         Suppress the performance data section from the output.
+                        The status message and the exit code are unaffected,
+                        so alerting keeps working while trending data is
+                        dropped.
+  --timeout TIMEOUT     Network timeout in seconds. Default: 300 (seconds)
+  -w WARN, --warning WARN
+                        Threshold for the number of pending updates. Supports
+                        Nagios ranges. A plain number alerts at or above that
+                        value. Default: 2
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/updates/
@@ -72,7 +78,9 @@ There are 3 pending updates:
 
 ## States
 
-* OK if no pending updates or the count is below the warning threshold.
+`--warning` and `--critical` accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
+
+* OK if neither threshold alerts. With no pending updates, only explicit ranges are evaluated against zero.
 * WARN if the number of pending updates is >= `--warning` (default: 2).
 * CRIT if the number of pending updates is >= `--critical` (default: 50).
 * WARN if the Windows Update service (wuauserv) is disabled: the host then neither searches for nor installs updates.

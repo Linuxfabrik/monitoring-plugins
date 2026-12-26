@@ -73,11 +73,14 @@ URL before the request is sent and carried in an `Authorization: Basic`
 header, so they never reach the request line or any proxy access log. Supports
 extended reporting via --lengthy.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
-  -c, --critical CRIT   CRIT threshold in percent. Default: >= 95
+  -c CRIT, --critical CRIT
+                        CRIT threshold in percent. Supports Nagios ranges. A
+                        plain number alerts at or above that value. Default:
+                        95
   --ignore IGNORE       Ignore proxies, frontends, backends or servers
                         matching this Python regular expression on the
                         combined `<proxy>/<svname>` identifier (where `svname`
@@ -117,7 +120,7 @@ options:
                         visible to every user on the host. Example:
                         `--proxy=http://proxy.example.com:3128`.
   --timeout TIMEOUT     Network timeout in seconds. Default: 3 (seconds)
-  -u, --url URL         HAProxy stats URI. Accepts
+  -u URL, --url URL     HAProxy stats URI. Accepts
                         `unix:///path/to/haproxy.sock` or an HTTP(S) URL. For
                         HTTP basic auth, put the user name into the URL and
                         the password into `--password-file`, or both into the
@@ -126,10 +129,12 @@ options:
                         Basic` header. Example:
                         `--url=https://webserver:8443/server-status`. Example:
                         `--url=https://stats@webserver:8443/server-status`.
-                        Example: `--
-                        url=https://stats:linuxfabrik@webserver:8443/server-
-                        status`. Default: unix:///run/haproxy.sock
-  -w, --warning WARN    WARN threshold in percent. Default: >= 80
+                        Example: `--url=https://stats:linuxfabrik@webserver:84
+                        43/server-status`. Default: unix:///run/haproxy.sock
+  -w WARN, --warning WARN
+                        WARN threshold in percent. Supports Nagios ranges. A
+                        plain number alerts at or above that value. Default:
+                        80
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/haproxy-status/
@@ -182,6 +187,8 @@ stats      ! BACKEND     ! 0      ! 0/300    ! 443.2KiB ! 8.6MiB   ! 0    ! 0   
 
 
 ## States
+
+`--warning` and `--critical` accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
 
 * OK if all backends/servers are UP or OPEN and all utilization metrics are below thresholds.
 * WARN if any backend or server status is not in "OPEN", "UP", or "no check".

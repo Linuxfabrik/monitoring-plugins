@@ -21,18 +21,18 @@ import lib.nodebb
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026082501'
+__version__ = '2026122601'
 
 DESCRIPTION = """Retrieves NodeBB process and system information via the admin API, including Node.js
 version, uptime, memory usage, and Git commit hash.
 Alerts when memory usage exceeds the configured thresholds."""
 
-DEFAULT_CRIT = 95
+DEFAULT_CRIT = '95'
 DEFAULT_INSECURE = False
 DEFAULT_NO_PROXY = False
 DEFAULT_TIMEOUT = 3
 DEFAULT_URL = 'http://localhost:4567/forum'
-DEFAULT_WARN = 90
+DEFAULT_WARN = '90'
 
 
 def parse_args():
@@ -61,9 +61,10 @@ def parse_args():
     parser.add_argument(
         '-c',
         '--critical',
-        help=lib.args.help('--critical') + ' Default: >= %(default)s',
+        help=lib.args.help('--critical')
+        + ' Supports Nagios ranges. A plain number alerts at or above that value. '
+        'Default: %(default)s',
         dest='CRIT',
-        type=int,
         default=DEFAULT_CRIT,
     )
 
@@ -131,14 +132,29 @@ def parse_args():
     parser.add_argument(
         '-w',
         '--warning',
-        help=lib.args.help('--warning') + ' Default: >= %(default)s',
+        help=lib.args.help('--warning')
+        + ' Supports Nagios ranges. A plain number alerts at or above that value. '
+        'Default: %(default)s',
         dest='WARN',
-        type=int,
         default=DEFAULT_WARN,
     )
 
     args, _ = parser.parse_known_args()
     return args
+
+
+def alert_range(value):
+    """Preserve the numeric comparison: alert at or above a single bound."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value or value == '~' or value.lower() == 'none':
+        lib.base.cu('Expected a number or a Nagios range.', traceback=False)
+    spec = value if ':' in value or value.startswith('@') else f'@{value}:'
+    valid, reason = lib.base.match_range(0, spec)
+    if not valid:
+        lib.base.cu(f'Invalid range {value}: {reason}', traceback=False)
+    return spec
 
 
 def main():
@@ -149,6 +165,9 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    args.CRIT_RANGE = alert_range(args.CRIT)
+    args.WARN_RANGE = alert_range(args.WARN)
 
     # fetch data
     if args.TEST is None:
@@ -175,7 +194,12 @@ def main():
                     * 100,
                     1,
                 )
-                heap_state = lib.base.get_state(heap_used_percent, args.WARN, args.CRIT)
+                heap_state = lib.base.get_state(
+                    heap_used_percent,
+                    args.WARN_RANGE,
+                    args.CRIT_RANGE,
+                    _operator='range',
+                )
                 state = lib.base.get_worst(state, heap_state)
                 mem = proc['process']['memoryUsage']
 

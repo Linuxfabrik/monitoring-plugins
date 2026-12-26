@@ -63,7 +63,7 @@ customer, name, tag, or user. API answers are kept in a local cache for
 example one per customer, share one set of API requests and stay below the API
 rate limit.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --account-id ACCOUNT_ID
@@ -73,7 +73,10 @@ options:
                         The amount of time after which the credential/data
                         cache expires, in minutes. `0` disables the cache.
                         Default: 10
-  -c, --critical CRIT   CRIT threshold in percent. Default: >= 95
+  -c CRIT, --critical CRIT
+                        CRIT threshold in percent. Supports Nagios ranges. A
+                        plain number alerts at or above that value. Default:
+                        95
   --ignore-customer IGNORE_CUSTOMER
                         Any device whose product customer name matches this
                         Python regex will be ignored. Can be specified
@@ -113,7 +116,10 @@ options:
                         Severity for alerting on locked devices. Default: warn
   --timeout TIMEOUT     Network timeout in seconds. Default: 8 (seconds)
   --token TOKEN         Infomaniak API token.
-  -w, --warning WARN    WARN threshold in percent. Default: >= 90
+  -w WARN, --warning WARN
+                        WARN threshold in percent. Supports Nagios ranges. A
+                        plain number alerts at or above that value. Default:
+                        90
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/infomaniak-swiss-backup-devices/
@@ -140,6 +146,8 @@ ID    ! Customer     ! Tag   ! User         ! Name   ! Type  ! Locked ! Usage Up
 
 
 ## States
+
+`--warning` and `--critical` accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
 
 * OK if all devices are within their usage thresholds, are not locked, and have data stored.
 * WARN if a device's storage usage is >= `--warning` (default: 90%).

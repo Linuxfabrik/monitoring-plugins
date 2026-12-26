@@ -20,15 +20,15 @@ import lib.url
 from lib.globals import STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026083001'
+__version__ = '2026122601'
 
 DESCRIPTION = """Monitors memory utilization on FortiGate appliances running FortiOS via the REST API.
 First checks against the globally configured memory-use-threshold on the appliance, then
 falls back to command-line thresholds if no global configuration exists. Alerts when
 memory usage exceeds the configured thresholds."""
 
-DEFAULT_WARN = 82  # %
-DEFAULT_CRIT = 88  # %
+DEFAULT_WARN = '82'  # %
+DEFAULT_CRIT = '88'  # %
 DEFAULT_INSECURE = False
 DEFAULT_NO_PROXY = False
 DEFAULT_TIMEOUT = 3
@@ -64,9 +64,9 @@ def parse_args():
         'The plugin first checks against the globally configured '
         '`memory-use-threshold-red` on the appliance; this value is only used '
         'if no global threshold exists. '
+        'Supports Nagios ranges. A plain number alerts strictly above that value. '
         'Default: %(default)s',
         dest='CRIT',
-        type=int,
         default=DEFAULT_CRIT,
     )
 
@@ -132,14 +132,28 @@ def parse_args():
         'The plugin first checks against the globally configured '
         '`memory-use-threshold-green` on the appliance; this value is only used '
         'if no global threshold exists. '
+        'Supports Nagios ranges. A plain number alerts strictly above that value. '
         'Default: %(default)s',
         dest='WARN',
-        type=int,
         default=DEFAULT_WARN,
     )
 
     args, _ = parser.parse_known_args()
     return args
+
+
+def alert_range(value):
+    """Preserve the numeric comparison: alert strictly above a single bound."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value or value == '~' or value.lower() == 'none':
+        lib.base.cu('Expected a number or a Nagios range.', traceback=False)
+    spec = value if ':' in value or value.startswith('@') else f'~:{value}'
+    valid, reason = lib.base.match_range(0, spec)
+    if not valid:
+        lib.base.cu(f'Invalid range {value}: {reason}', traceback=False)
+    return spec
 
 
 def main():
@@ -150,6 +164,9 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    crit_range = alert_range(args.CRIT)
+    warn_range = alert_range(args.WARN)
 
     # fetch data
     # Resource to get usage data for [cpu|memory|disk|sessions|lograte].
@@ -186,7 +203,14 @@ def main():
     warn = thresholds['results'].get('memory-use-threshold-green', args.WARN)
     crit = thresholds['results'].get('memory-use-threshold-red', args.CRIT)
 
-    state = lib.base.get_state(stats['usage_percent'], warn, crit, _operator='gt')
+    if 'memory-use-threshold-green' in thresholds['results']:
+        warn_range = alert_range(warn)
+    if 'memory-use-threshold-red' in thresholds['results']:
+        crit_range = alert_range(crit)
+
+    state = lib.base.get_state(
+        stats['usage_percent'], warn_range, crit_range, _operator='range'
+    )
 
     # build the message
     msg = f'{stats["usage_percent"]}%'

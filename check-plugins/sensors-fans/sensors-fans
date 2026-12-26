@@ -41,13 +41,13 @@ except ImportError:
 
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026081401'
+__version__ = '2026122601'
 
 DESCRIPTION = """Reports hardware fan speeds in RPM (rounds per minute). Alerts when fan speeds fall
 outside the thresholds reported by the hardware sensors."""
 
-DEFAULT_WARN = 10000  # RPM
-DEFAULT_CRIT = 20000  # RPM
+DEFAULT_WARN = '10000'  # RPM
+DEFAULT_CRIT = '20000'  # RPM
 
 
 def parse_args():
@@ -76,9 +76,10 @@ def parse_args():
     parser.add_argument(
         '-c',
         '--critical',
-        help='CRIT threshold for fan speed, in RPM. Default: %(default)s',
+        help='CRIT threshold for fan speed, in RPM. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
+        'Default: %(default)s',
         dest='CRIT',
-        type=int,
         default=DEFAULT_CRIT,
     )
 
@@ -100,9 +101,10 @@ def parse_args():
     parser.add_argument(
         '-w',
         '--warning',
-        help='WARN threshold for fan speed, in RPM. Default: %(default)s',
+        help='WARN threshold for fan speed, in RPM. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
+        'Default: %(default)s',
         dest='WARN',
-        type=int,
         default=DEFAULT_WARN,
     )
 
@@ -150,6 +152,20 @@ def _perfdata_labels(chip, labels):
     return unique
 
 
+def alert_range(value):
+    """Preserve the numeric comparison: alert at or above a single bound."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value or value == '~' or value.lower() == 'none':
+        lib.base.cu('Expected a number or a Nagios range.', traceback=False)
+    spec = value if ':' in value or value.startswith('@') else f'@{value}:'
+    valid, reason = lib.base.match_range(0, spec)
+    if not valid:
+        lib.base.cu(f'Invalid range {value}: {reason}', traceback=False)
+    return spec
+
+
 def main():
     """The main function. This is where the magic happens."""
 
@@ -158,6 +174,9 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    args.CRIT_RANGE = alert_range(args.CRIT)
+    args.WARN_RANGE = alert_range(args.WARN)
 
     if args.TEST is None and not hasattr(psutil, 'sensors_fans'):
         lib.base.cu('Platform not supported.')
@@ -188,7 +207,9 @@ def main():
                 crit=args.CRIT,
                 _min=0,
             )
-            sensor_state = lib.base.get_state(entry.current, args.WARN, args.CRIT, 'ge')
+            sensor_state = lib.base.get_state(
+                entry.current, args.WARN_RANGE, args.CRIT_RANGE, _operator='range'
+            )
             msg += f'{entry.label or name} = {entry.current} RPM{lib.base.state2str(sensor_state, prefix=" (", suffix=")")}, '
             state = lib.base.get_worst(state, sensor_state)
         msg = msg[:-2] + '; '

@@ -107,6 +107,16 @@ CASES = [
         'assert-in': ['is empty. Assuming log-rotation.'],
     },
     {
+        'id': 'warn-empty-log-judges-explicit-ranges-only',
+        'params': [
+            f'--server-log={fixture("empty.txt")}',
+            '--client-denials-warning=1:',
+            '--client-denials-critical=-1',
+        ],
+        'assert-retc': STATE_WARN,
+        'assert-in': ['0 client denials [WARNING]'],
+    },
+    {
         # copytruncate leaves an empty log right after logrotate ran. The window
         # still spans the rotation, or an empty file would hide what the
         # predecessor holds until the first line lands in the live file.
@@ -827,6 +837,18 @@ class TestArrivalRate(unittest.TestCase):
         self.assertEqual(returncode, STATE_WARN, combined)
         self.assertIn('Last 10m: 20 client denials from 198.51.100.7', combined)
         self.assertIn('walking the site', combined)
+
+    def test_zero_rate_can_trigger_a_range_but_zero_limit_is_disabled(self):
+        path = self._write_denials(count=20, minutes_ago=60)
+        returncode, combined = _run(
+            [
+                f'--server-log={path}',
+                '--client-denials-warning=@0:0',
+                '--client-denials-critical=0',
+            ]
+        )
+        self.assertEqual(returncode, STATE_WARN, combined)
+        self.assertIn("'apache_httpd_client_denials'=0;@0:0;;0", combined)
 
     def test_burst_within_the_window_crits_above_the_threshold(self):
         path = self._write_denials(count=20, minutes_ago=5)

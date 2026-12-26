@@ -54,33 +54,39 @@ connections, accepts, handled requests, and connection states (reading,
 writing, waiting). Alerts when active connections exceed the configured
 thresholds.
 
-options:
-  -h, --help           show this help message and exit
-  -V, --version        show program's version number and exit
-  --always-ok          Always returns OK.
-  -c, --critical CRIT  CRIT threshold for the number of active connections.
-                       Default: >= 486
-  --insecure           This option explicitly allows insecure SSL connections.
-  --no-perfdata        Suppress the performance data section from the output.
-                       The status message and the exit code are unaffected, so
-                       alerting keeps working while trending data is dropped.
-  --no-proxy           Do not use a proxy, not even one the environment names.
-                       Overrides `--proxy`.
-  --proxy PROXY        Proxy to reach the target through. The scheme defaults
-                       to `http` when omitted. Overrides the proxy the
-                       environment names (`http_proxy`, `https_proxy`,
-                       `all_proxy`) together with the exceptions it lists in
-                       `no_proxy`, and is itself overridden by `--no-proxy`.
-                       Without either parameter the environment applies.
-                       Credentials belong into the environment variable rather
-                       than here, because a command-line argument is visible
-                       to every user on the host. Example:
-                       `--proxy=http://proxy.example.com:3128`.
-  --timeout TIMEOUT    Network timeout in seconds. Default: 3 (seconds)
-  -u, --url URL        NGINX stub_status URL. Default:
-                       http://localhost/server-status
-  -w, --warning WARN   WARN threshold for the number of active connections.
-                       Default: >= 460
+optional arguments:
+  -h, --help            show this help message and exit
+  -V, --version         show program's version number and exit
+  --always-ok           Always returns OK.
+  -c CRIT, --critical CRIT
+                        CRIT threshold for the number of active connections.
+                        Supports Nagios ranges. A plain number alerts at or
+                        above that value. Default: 486
+  --insecure            This option explicitly allows insecure SSL
+                        connections.
+  --no-perfdata         Suppress the performance data section from the output.
+                        The status message and the exit code are unaffected,
+                        so alerting keeps working while trending data is
+                        dropped.
+  --no-proxy            Do not use a proxy, not even one the environment
+                        names. Overrides `--proxy`.
+  --proxy PROXY         Proxy to reach the target through. The scheme defaults
+                        to `http` when omitted. Overrides the proxy the
+                        environment names (`http_proxy`, `https_proxy`,
+                        `all_proxy`) together with the exceptions it lists in
+                        `no_proxy`, and is itself overridden by `--no-proxy`.
+                        Without either parameter the environment applies.
+                        Credentials belong into the environment variable
+                        rather than here, because a command-line argument is
+                        visible to every user on the host. Example:
+                        `--proxy=http://proxy.example.com:3128`.
+  --timeout TIMEOUT     Network timeout in seconds. Default: 3 (seconds)
+  -u URL, --url URL     NGINX stub_status URL. Default:
+                        http://localhost/server-status
+  -w WARN, --warning WARN
+                        WARN threshold for the number of active connections.
+                        Supports Nagios ranges. A plain number alerts at or
+                        above that value. Default: 460
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/nginx-status/
@@ -102,9 +108,11 @@ Output:
 
 ## States
 
+`--warning` and `--critical` accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
+
 * OK if handled connections equal accepted connections and active connections are below thresholds.
 * WARN if the number of total handled connections is not equal to the number of total accepted connections.
-* WARN or CRIT if the active connections exceed the specified thresholds.
+* WARN or CRIT if the the number of active connections reaches the specified thresholds.
 * `--always-ok` suppresses all alerts and always returns OK.
 
 

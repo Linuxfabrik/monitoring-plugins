@@ -40,10 +40,9 @@ ID DIACOS is a coding software for accurate and fast invoicing in hospitals, all
 
 ```text
 usage: diacos [-h] [-V] [--always-ok] [-c CRITICAL] [--insecure]
-              [--login-computer COMPUTER] [--login-ip IP]
-              --login-licence LICENCE --login-name NAME [--no-perfdata]
-              [--no-proxy] [--proxy PROXY]
-              [--search-concept-filter CONCEPT_FILTER]
+              [--login-computer COMPUTER] [--login-ip IP] --login-licence
+              LICENCE --login-name NAME [--no-perfdata] [--no-proxy]
+              [--proxy PROXY] [--search-concept-filter CONCEPT_FILTER]
               [--search-country COUNTRY] [--search-format FORMAT]
               [--search-searchtext SEARCHTEXT] [--search-sort-mode SORT_MODE]
               [--search-year YEAR] [--timeout TIMEOUT] [--url URL]
@@ -54,13 +53,15 @@ performing a full login, diagnosis search, and logout cycle. Alerts if the
 total response time exceeds the configured thresholds. Useful for monitoring
 the health of DIACOS medical billing systems.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
-  -c, --critical CRITICAL
+  -c CRITICAL, --critical CRITICAL
                         CRIT threshold for the total duration of login,
-                        search, and logout, in milliseconds. Default: 6000
+                        search, and logout, in milliseconds. Supports Nagios
+                        ranges. A plain number alerts at or above that value.
+                        Default: 6000
   --insecure            This option explicitly allows insecure SSL
                         connections.
   --login-computer COMPUTER
@@ -108,9 +109,11 @@ options:
                         API call. Default: 2020
   --timeout TIMEOUT     Network timeout in seconds. Default: 7 (seconds)
   --url URL             ID DIACOS base URL. Default: http://localhost:9999
-  -w, --warning WARNING
+  -w WARNING, --warning WARNING
                         WARN threshold for the total duration of login,
-                        search, and logout, in milliseconds. Default: 3000
+                        search, and logout, in milliseconds. Supports Nagios
+                        ranges. A plain number alerts at or above that value.
+                        Default: 3000
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/diacos/
@@ -145,6 +148,8 @@ Output:
 
 
 ## States
+
+`--warning` and `--critical` accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
 
 * OK if the total runtime is below `--warning` (default: 3000ms).
 * WARN if the total runtime is >= `--warning` (default: 3000ms).

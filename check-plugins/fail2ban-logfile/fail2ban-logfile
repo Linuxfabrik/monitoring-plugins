@@ -29,7 +29,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122201'
+__version__ = '2026122601'
 
 DESCRIPTION = """Scans the log of fail2ban for the problems that leave a host unprotected
 while fail2ban itself keeps running and its jails keep listing bans: ban actions that fail,
@@ -60,8 +60,8 @@ DEFAULT_ICINGA_CALLBACK = False
 # clients showed up in the log late enough for fail2ban to warn in almost every hour,
 # up to 289 times an hour. Healthy hosts showed none for weeks; a single long request
 # finishing after the ban of its client can still produce one, hence some headroom.
-DEFAULT_INEFFECTIVE_BANS_CRITICAL = 0
-DEFAULT_INEFFECTIVE_BANS_WARNING = 10
+DEFAULT_INEFFECTIVE_BANS_CRITICAL = '0'
+DEFAULT_INEFFECTIVE_BANS_WARNING = '10'
 DEFAULT_INSECURE = True
 DEFAULT_LOOKBACK = 3600  # seconds
 DEFAULT_NO_MATCH_SEVERITY = 'ok'
@@ -520,10 +520,10 @@ def parse_args():
         help='Number of banned clients that showed up in the logs again more than '
         'a minute after their ban within `--lookback` that returns CRITICAL. '
         '0 turns the threshold off. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Example: `--ineffective-bans-critical=100`. '
         'Default: %(default)s',
         dest='INEFFECTIVE_BANS_CRITICAL',
-        type=int,
         default=DEFAULT_INEFFECTIVE_BANS_CRITICAL,
     )
 
@@ -532,10 +532,10 @@ def parse_args():
         help='Number of banned clients that showed up in the logs again more than '
         'a minute after their ban within `--lookback` that returns WARNING. '
         '0 turns the threshold off. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Example: `--ineffective-bans-warning=50`. '
         'Default: %(default)s',
         dest='INEFFECTIVE_BANS_WARNING',
-        type=int,
         default=DEFAULT_INEFFECTIVE_BANS_WARNING,
     )
 
@@ -798,6 +798,24 @@ def get_server_logs(config_root=''):
     return sources
 
 
+def alert_range(value, empty=False):
+    """Preserve the numeric comparison: alert at or above a single bound."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value or value == '~' or value.lower() == 'none':
+        lib.base.cu('Expected a number or a Nagios range.', traceback=False)
+    explicit = ':' in value or value.startswith('@')
+    spec = value if explicit else f'@{value}:'
+    valid, reason = lib.base.match_range(0, spec)
+    if not valid:
+        lib.base.cu(f'Invalid range {value}: {reason}', traceback=False)
+    # An empty window used to skip numeric limits altogether.
+    if not explicit and (empty or float(value.rstrip('%')) == 0):
+        return None
+    return spec
+
+
 def main():
     """The main function. This is where the magic happens."""
 
@@ -806,6 +824,17 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    def rate_limits(event, empty=False):
+        return (
+            alert_range(getattr(args, event['warning']), empty),
+            alert_range(getattr(args, event['critical']), empty),
+        )
+
+    rate_ranges = {event['key']: rate_limits(event) for event in RATE_EVENTS}
+    empty_ranges = {
+        event['key']: rate_limits(event, empty=True) for event in RATE_EVENTS
+    }
 
     if args.LOOKBACK < 1:
         lib.base.cu('--lookback must be at least 1 second.')
@@ -1062,18 +1091,16 @@ def main():
             found[event['key']], rate_since, parse_line=parse_timestamp
         )
         rate_counts[event['key']] = window['count']
-        rate_states[event['key']] = STATE_OK
-        if not window['total'] and not window['undated']:
-            continue
+        limits = rate_ranges if window['total'] or window['undated'] else empty_ranges
         rate_state = lib.base.get_state(
-            window['count'],
-            getattr(args, event['warning']) or None,
-            getattr(args, event['critical']) or None,
+            window['count'], *limits[event['key']], _operator='range'
         )
         rate_states[event['key']] = rate_state
+        if rate_state == STATE_OK and not window['total'] and not window['undated']:
+            continue
         state = lib.base.get_worst(state, rate_state)
         # what arrived before the rate window is history the perfdata trends
-        if not window['count'] and not window['undated']:
+        if rate_state == STATE_OK and not window['count'] and not window['undated']:
             continue
         fact = (
             f'{window["count"]} '
@@ -1297,8 +1324,12 @@ def main():
             event['perfdata'],
             rate_counts[event['key']],
             uom=None,
-            warn=getattr(args, event['warning']) or None,
-            crit=getattr(args, event['critical']) or None,
+            warn=getattr(args, event['warning'])
+            if rate_ranges[event['key']][0] is not None
+            else None,
+            crit=getattr(args, event['critical'])
+            if rate_ranges[event['key']][1] is not None
+            else None,
             _min=0,
         )
     for item in LIFECYCLE:

@@ -31,16 +31,16 @@ except ImportError:
 
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026083001'
+__version__ = '2026122601'
 
 DESCRIPTION = """Checks the system-wide file descriptor usage as a percentage of the kernel maximum.
 Also lists the top processes consuming the most file descriptors to help identify
 the source of high usage.
 Alerts when usage exceeds the configured thresholds."""
 
-DEFAULT_CRIT = 95  # %
+DEFAULT_CRIT = '95'  # %
 DEFAULT_TOP = 5
-DEFAULT_WARN = 90  # %
+DEFAULT_WARN = '90'  # %
 
 
 def parse_args():
@@ -68,9 +68,9 @@ def parse_args():
         '-c',
         '--critical',
         help='CRIT threshold for file descriptor usage in percent. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Default: %(default)s',
         dest='CRIT',
-        type=int,
         default=DEFAULT_CRIT,
     )
     parser.add_argument(
@@ -98,9 +98,9 @@ def parse_args():
         '-w',
         '--warning',
         help='WARN threshold for file descriptor usage in percent. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Default: %(default)s',
         dest='WARN',
-        type=int,
         default=DEFAULT_WARN,
     )
 
@@ -150,6 +150,20 @@ def top(count):
     return msg
 
 
+def alert_range(value):
+    """Preserve the numeric comparison: alert at or above a single bound."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value or value == '~' or value.lower() == 'none':
+        lib.base.cu('Expected a number or a Nagios range.', traceback=False)
+    spec = value if ':' in value or value.startswith('@') else f'@{value}:'
+    valid, reason = lib.base.match_range(0, spec)
+    if not valid:
+        lib.base.cu(f'Invalid range {value}: {reason}', traceback=False)
+    return spec
+
+
 def main():
     """The main function. This is where the magic happens."""
 
@@ -158,6 +172,9 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    args.CRIT_RANGE = alert_range(args.CRIT)
+    args.WARN_RANGE = alert_range(args.WARN)
 
     # fetch data
     if args.TEST is None:
@@ -202,7 +219,9 @@ def main():
         _min=0,
         _max=100,
     )
-    state = lib.base.get_state(files_percent, args.WARN, args.CRIT, 'ge')
+    state = lib.base.get_state(
+        files_percent, args.WARN_RANGE, args.CRIT_RANGE, _operator='range'
+    )
 
     # Top X processes opening file descriptors
     msg += top(args.TOP)

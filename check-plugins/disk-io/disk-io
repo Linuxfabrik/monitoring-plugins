@@ -13,6 +13,7 @@
 import argparse
 import os
 import platform
+import re
 import sys
 
 import lib.args
@@ -34,7 +35,7 @@ except ImportError:
 
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102402'
+__version__ = '2026122601'
 
 DESCRIPTION = """Checks disk I/O bandwidth over time and alerts on sustained saturation, not short spikes.
 The check records per-disk read/write counters and then derives current (R1/W1) and period
@@ -81,7 +82,7 @@ DEFAULT_INCLUDE_UNMOUNTED = False
 DEFAULT_MATCH = ''
 DEFAULT_NO_MATCH_SEVERITY = 'ok'
 DEFAULT_TOP = 5
-DEFAULT_WARN = 80  # %
+DEFAULT_WARN = '80'  # %
 
 # How long a disk's maximum bandwidth is learned before the saturation warning may fire.
 # RWmax is the busiest period observed so far, and on a young host (or after the key
@@ -228,9 +229,9 @@ def parse_args():
         '--warning',
         help='WARN threshold for disk bandwidth saturation as a percentage of the observed maximum, '
         'measured over the last `--count` runs. '
-        'Default: >= %(default)s',
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
+        'Default: %(default)s',
         dest='WARN',
-        type=int,
         default=DEFAULT_WARN,
     )
 
@@ -393,6 +394,30 @@ def top(count):
     return msg
 
 
+def alert_range(value):
+    """Preserve the numeric comparison: alert at or above a single bound."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value or value == '~' or value.lower() == 'none':
+        lib.base.cu('Expected a number or a Nagios range.', traceback=False)
+    spec = value if ':' in value or value.startswith('@') else f'@{value}:'
+    valid, reason = lib.base.match_range(0, spec)
+    if not valid:
+        lib.base.cu(f'Invalid range {value}: {reason}', traceback=False)
+    return spec
+
+
+def scale_range(spec, maximum):
+    """Convert validated percentages to rates without changing range markers."""
+
+    def scale(match):
+        bound = maximum * float(match[0].rstrip('%')) / 100
+        return str(int(bound)) if bound.is_integer() else str(bound)
+
+    return re.sub(r'[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?%?', scale, str(spec))
+
+
 def main():
     """The main function. This is where the magic happens."""
 
@@ -401,6 +426,8 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    args.WARN_RANGE = alert_range(args.WARN)
 
     # On Windows we can work with what psutil returns, but on Linux psutil returns too much noise
     # from devices of all kinds. There we use a different approach, but therefore we have
@@ -726,8 +753,15 @@ def main():
         # disk's own observed maximum is a saturation/trending signal to
         # investigate, not a wake-up-at-night event.
         # not before the maximum is known, see BANDWIDTH_WARMUP
-        bandwidth_warn = bandwidth_max * args.WARN / 100 if learning_left <= 0 else None
-        local_state = lib.base.get_state(bandwidth15, bandwidth_warn, None)
+        bandwidth_warn = (
+            scale_range(args.WARN, bandwidth_max) if learning_left <= 0 else None
+        )
+        local_state = lib.base.get_state(
+            bandwidth15,
+            scale_range(args.WARN_RANGE, bandwidth_max) if learning_left <= 0 else None,
+            None,
+            _operator='range',
+        )
         state = lib.base.get_worst(local_state, state)
 
         # I/O latency (await) over the period, averaged across reads and writes.
@@ -857,7 +891,7 @@ def main():
             f'{bd}_throughput15',
             bandwidth15,
             uom='B',
-            warn=None if bandwidth_warn is None else int(bandwidth_warn),
+            warn=bandwidth_warn,
             _min=0,
         )
         # IOPS as per-second gauges, never the raw cumulative counters. No

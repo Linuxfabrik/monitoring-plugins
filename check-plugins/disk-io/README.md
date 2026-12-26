@@ -80,7 +80,7 @@ help identify offenders. This check is cross-platform and works on Linux,
 Windows, and all psutil-supported systems. The check stores its short trend
 state locally in an SQLite DB to evaluate sustained load across runs.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
@@ -135,7 +135,8 @@ options:
                         `--top=0` to disable. Default: 5
   --warning WARN        WARN threshold for disk bandwidth saturation as a
                         percentage of the observed maximum, measured over the
-                        last `--count` runs. Default: >= 80
+                        last `--count` runs. Supports Nagios ranges. A plain
+                        number alerts at or above that value. Default: 80
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/disk-io/
@@ -190,6 +191,8 @@ Top 5 processes that generate the most I/O traffic (r/w):
 
 
 ## States
+
+`--warning` accepts [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
 
 * OK if every disk's bandwidth period average is below `--warning` (default: 80%) of the observed maximum, and I/O latency (await) is below the await thresholds (both off by default).
 * OK with "Waiting for more data." on the first run or after a reboot.

@@ -53,6 +53,7 @@ Build, CI/CD:
 Monitoring Plugins:
 
 * Log checks list what they alert on, repeated lines grouped and counted, and keep the first line short (logfile and the `*-logfile` checks for Apache, MySQL, PHP-FPM, Postfix and sshd).
+* Nagios ranges are accepted alongside numeric warning and critical thresholds by 57 more checks ([#1067](https://github.com/Linuxfabrik/monitoring-plugins/issues/1067)).
 * `--insecure` only applies to the monitored product, the certificates of endoflife.date and GitHub are always verified (all \*-version checks, icingaweb2-module-updates, [#1777](https://github.com/Linuxfabrik/monitoring-plugins/issues/1777)).
 * about-me: `--tags` proposes the new `data-partition` tag on hosts with a partition mounted at `/data`, and the new `bitwarden-server`, `blocky`, `certmonger`, `icinga-director`, `laravel`, `regula-document-reader`, `regula-face-sdk` and `supervisor` tags.
 * apache-httpd-logfile: Denied requests and path scans Apache rejects by itself no longer alert by default, other failed requests only from 10 on.

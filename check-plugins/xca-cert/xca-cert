@@ -22,17 +22,17 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026092801'
+__version__ = '2026122601'
 
 DESCRIPTION = """Checks the expiration dates of certificates stored in a XCA-managed MySQL/MariaDB
 database. Alerts when certificates are about to expire or have already expired."""
 
-DEFAULT_CRIT = 5  # days
+DEFAULT_CRIT = '5'  # days
 DEFAULT_DEFAULTS_FILE = '/var/spool/icinga2/.my.cnf'
 DEFAULT_DEFAULTS_GROUP = 'client'
 DEFAULT_PREFIX = ''
 DEFAULT_TIMEOUT = 3
-DEFAULT_WARN = 14  # days
+DEFAULT_WARN = '14'  # days
 
 
 def parse_args():
@@ -61,9 +61,10 @@ def parse_args():
     parser.add_argument(
         '-c',
         '--critical',
-        help='CRIT threshold for certificate expiration in days. Default: %(default)s',
+        help='CRIT threshold for certificate expiration in days. '
+        'Supports Nagios ranges. A plain number alerts at or below that value. '
+        'Default: %(default)s',
         dest='CRIT',
-        type=int,
         default=DEFAULT_CRIT,
     )
 
@@ -102,9 +103,10 @@ def parse_args():
     parser.add_argument(
         '-w',
         '--warning',
-        help='WARN threshold for certificate expiration in days. Default: %(default)s',
+        help='WARN threshold for certificate expiration in days. '
+        'Supports Nagios ranges. A plain number alerts at or below that value. '
+        'Default: %(default)s',
         dest='WARN',
-        type=int,
         default=DEFAULT_WARN,
     )
 
@@ -152,7 +154,7 @@ def check_crts(conn, args, state):
             timestr = lib.time.timestr2datetime(timestr, pattern='%b %d %H:%M:%S %Y %Z')
             delta = timestr - lib.time.now(as_type='datetime')
             local_state = lib.base.get_state(
-                delta.days, args.WARN, args.CRIT, _operator='le'
+                delta.days, args.WARN_RANGE, args.CRIT_RANGE, _operator='range'
             )
             table_crts.append(
                 {
@@ -202,7 +204,7 @@ def check_crls(conn, args, state):
             timestr = lib.time.timestr2datetime(timestr, pattern='%b %d %H:%M:%S %Y %Z')
             delta = timestr - lib.time.now(as_type='datetime')
             local_state = lib.base.get_state(
-                delta.days, args.WARN, args.CRIT, _operator='le'
+                delta.days, args.WARN_RANGE, args.CRIT_RANGE, _operator='range'
             )
             table_crls.append(
                 {
@@ -218,6 +220,20 @@ def check_crls(conn, args, state):
     return state, crls, expiring_crls, table_crls
 
 
+def alert_range(value):
+    """Preserve the numeric comparison: alert at or below a single bound."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value or value == '~' or value.lower() == 'none':
+        lib.base.cu('Expected a number or a Nagios range.', traceback=False)
+    spec = value if ':' in value or value.startswith('@') else f'@~:{value}'
+    valid, reason = lib.base.match_range(0, spec)
+    if not valid:
+        lib.base.cu(f'Invalid range {value}: {reason}', traceback=False)
+    return spec
+
+
 def main():
     """The main function. This is where the magic happens."""
 
@@ -226,6 +242,9 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    args.CRIT_RANGE = alert_range(args.CRIT)
+    args.WARN_RANGE = alert_range(args.WARN)
 
     # fetch data
     mysql_connection = {

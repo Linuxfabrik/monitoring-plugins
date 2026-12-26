@@ -22,7 +22,7 @@ import lib.powershell
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102501'
+__version__ = '2026122601'
 
 DESCRIPTION = """Monitors IPv4 DHCP scope usage on a Windows DHCP server. Runs locally on the
 DHCP server or connects via WinRM, and queries scope statistics using PowerShell. On
@@ -31,14 +31,14 @@ output only lists scopes in WARN/CRIT state.
 Alerts when the address pool usage of any scope exceeds the configured thresholds
 (default: WARN at 80%, CRIT at 90%)."""
 
-DEFAULT_CRIT = 90
+DEFAULT_CRIT = '90'
 DEFAULT_HOSTNAME = 'localhost'
 # Loading the DhcpServer module alone takes 15 to 22 seconds per PowerShell session on
 # Windows Server 2025 (any CDXML module does, measured locally and over WinRM on a
 # 4 vCPU VM), against well below a second on Server 2016 to 2022. The cmdlets
 # themselves answer within 0.3 seconds.
 DEFAULT_TIMEOUT = 25
-DEFAULT_WARN = 80
+DEFAULT_WARN = '80'
 DEFAULT_WINRM_DOMAIN = None
 DEFAULT_WINRM_TRANSPORT = 'ntlm'
 DEFAULT_WINRM_USERNAME = 'Administrator'
@@ -80,9 +80,10 @@ def parse_args():
     parser.add_argument(
         '-c',
         '--critical',
-        help=lib.args.help('--critical') + ' Default: >= %(default)s',
+        help=lib.args.help('--critical')
+        + ' Supports Nagios ranges. A plain number alerts at or above that value. '
+        'Default: %(default)s',
         dest='CRIT',
-        type=int,
         default=DEFAULT_CRIT,
     )
 
@@ -120,9 +121,10 @@ def parse_args():
     parser.add_argument(
         '-w',
         '--warning',
-        help=lib.args.help('--warning') + ' Default: >= %(default)s',
+        help=lib.args.help('--warning')
+        + ' Supports Nagios ranges. A plain number alerts at or above that value. '
+        'Default: %(default)s',
         dest='WARN',
-        type=int,
         default=DEFAULT_WARN,
     )
 
@@ -177,6 +179,20 @@ def run_ps_via_winrm(args, cmd):
     return lib.winrm.run_ps(args, cmd, timeout=args.TIMEOUT)
 
 
+def alert_range(value):
+    """Preserve the numeric comparison: alert at or above a single bound."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value or value == '~' or value.lower() == 'none':
+        lib.base.cu('Expected a number or a Nagios range.', traceback=False)
+    spec = value if ':' in value or value.startswith('@') else f'@{value}:'
+    valid, reason = lib.base.match_range(0, spec)
+    if not valid:
+        lib.base.cu(f'Invalid range {value}: {reason}', traceback=False)
+    return spec
+
+
 def main():
     """The main function. This is where the magic happens."""
 
@@ -185,6 +201,9 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    args.CRIT_RANGE = alert_range(args.CRIT)
+    args.WARN_RANGE = alert_range(args.WARN)
 
     # --hostname ends up in the PowerShell script that runs on the WinRM host, so only
     # the characters of a DNS name or an IP address are let through; a quote or a
@@ -295,7 +314,9 @@ def main():
 
     # get state and collect per-scope rows
     for scope_id, scope_used in scopes:
-        scope_state = lib.base.get_state(scope_used, args.WARN, args.CRIT)
+        scope_state = lib.base.get_state(
+            scope_used, args.WARN_RANGE, args.CRIT_RANGE, _operator='range'
+        )
         state = lib.base.get_worst(scope_state, state)
 
         # Perfdata is emitted for every scope regardless of --brief so

@@ -101,7 +101,7 @@ dropped cross their rates within `--lookback`, when a configured log is
 missing or unreadable, and when an on-disk log has grown past 32 MiB. Requires
 root or sudo.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --aborted-connections-critical ABORTED_CONNECTIONS_CRITICAL
@@ -109,27 +109,32 @@ options:
                         `--lookback` that returns CRITICAL. Counted per client
                         host, so one application falling over reaches it while
                         the same number spread over a fleet does not. 0 turns
-                        the threshold off. Example: `--aborted-connections-
-                        critical=500`. Default: 200
+                        the threshold off. Supports Nagios ranges. A plain
+                        number alerts at or above that value. Example:
+                        `--aborted-connections-critical=500`. Default: 200
   --aborted-connections-warning ABORTED_CONNECTIONS_WARNING
                         Number of connections the clients dropped within
                         `--lookback` that returns WARNING. Counted per client
                         host, so one application falling over reaches it while
                         the same number spread over a fleet does not. 0 turns
-                        the threshold off. Example: `--aborted-connections-
-                        warning=50`. Default: 20
+                        the threshold off. Supports Nagios ranges. A plain
+                        number alerts at or above that value. Example:
+                        `--aborted-connections-warning=50`. Default: 20
   --access-denied-critical ACCESS_DENIED_CRITICAL
                         Number of logins the server turned away within
                         `--lookback` that returns CRITICAL. 0 turns the
-                        threshold off. Example: `--access-denied-
-                        critical=200`. Default: 60
+                        threshold off. Supports Nagios ranges. A plain number
+                        alerts at or above that value. Example: `--access-
+                        denied-critical=200`. Default: 60
   --access-denied-warning ACCESS_DENIED_WARNING
                         Number of logins the server turned away within
                         `--lookback` that returns WARNING. Counted per source
                         address, so a run against one account from one host
                         reaches it while the same number of typos across a
-                        fleet does not. 0 turns the threshold off. Example:
-                        `--access-denied-warning=1`. Default: 6
+                        fleet does not. 0 turns the threshold off. Supports
+                        Nagios ranges. A plain number alerts at or above that
+                        value. Example: `--access-denied-warning=1`. Default:
+                        6
   --always-ok           Always returns OK.
   --cache-expire CACHE_EXPIRE
                         The amount of time after which the credential/data
@@ -144,7 +149,7 @@ options:
   --defaults-group DEFAULTS_GROUP
                         Group/section to read from in the cnf file. Default:
                         client
-  -H, --hostname HOSTNAME
+  -H HOSTNAME, --hostname HOSTNAME
                         MySQL/MariaDB hostname or IP address. Default:
                         127.0.0.1
   --icinga-callback     Ask the monitoring server whether the service running
@@ -282,6 +287,8 @@ Read 9 lines from 1 source:
 
 
 ## States
+
+The event count thresholds accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. A plain `0` disables the threshold. Explicit ranges also apply to a window with no events. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
 
 * CRIT if the log contains `[ERROR]`-tagged lines.
 * WARN if the log contains `[Warning]`-tagged lines. A login the server turned away and a connection a client dropped are not among them, however MariaDB tags them; those are counted below instead.

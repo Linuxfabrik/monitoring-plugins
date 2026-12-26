@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8; py-indent-offset: 4 -*-
+#
+# Author:  Linuxfabrik GmbH, Zurich, Switzerland
+# Contact: info (at) linuxfabrik (dot) ch
+#          https://www.linuxfabrik.ch/
+# License: The Unlicense, see LICENSE file.
+
+# https://github.com/Linuxfabrik/monitoring-plugins/blob/main/CONTRIBUTING.md
+
+import io
+import runpy
+import sys
+import unittest
+from contextlib import redirect_stdout
+from unittest.mock import patch
+
+sys.path.insert(0, '..')
+
+import lib.url
+from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
+
+
+class TestThresholds(unittest.TestCase):
+    def check_memory(self, *options, appliance=None):
+        argv = [
+            '../fortios-memory-usage',
+            '--hostname=example.com',
+            '--password=linuxfabrik',
+            *options,
+        ]
+        responses = [
+            (True, {'results': {'mem': [{'current': 82}]}}),
+            (True, {'results': appliance or {}}),
+        ]
+        with (
+            patch.object(sys, 'argv', argv),
+            patch.object(lib.url, 'fetch_json', side_effect=responses) as fetch,
+            redirect_stdout(io.StringIO()) as output,
+            self.assertRaises(SystemExit) as result,
+        ):
+            runpy.run_path(argv[0], run_name='__main__')
+        return result.exception.code, output.getvalue(), fetch.call_count
+
+    def test_ok_at_numeric_limit(self):
+        state, _, _ = self.check_memory('--warning=82')
+        self.assertEqual(state, STATE_OK)
+
+    def test_warn_above_numeric_limit_at_critical_range_end(self):
+        state, _, _ = self.check_memory('--warning=81', '--critical=~:82')
+        self.assertEqual(state, STATE_WARN)
+
+    def test_crit_range_with_appliance_warning_override(self):
+        state, output, _ = self.check_memory(
+            '--warning=0:50',
+            '--critical=@82:90',
+            appliance={'memory-use-threshold-green': 82},
+        )
+        self.assertEqual(state, STATE_CRIT)
+        self.assertIn(';82;@82:90;', output)
+
+    def test_unknown_invalid_range_before_contacting_device(self):
+        state, output, calls = self.check_memory('--critical=90:80')
+        self.assertEqual(state, STATE_UNKNOWN)
+        self.assertIn('90:80', output)
+        self.assertEqual(calls, 0)
+
+
+if __name__ == '__main__':
+    unittest.main()

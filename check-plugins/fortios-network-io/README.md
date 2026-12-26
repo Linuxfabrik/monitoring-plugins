@@ -34,9 +34,9 @@ Monitors network I/O and link states on all interfaces of FortiGate appliances r
 ## Help
 
 ```text
-usage: fortios-network-io [-h] [-V] [--always-ok] [--count COUNT] [-c CRIT]
-                          -H HOSTNAME [--insecure] [--no-perfdata]
-                          [--no-proxy] --password PASSWORD [--proxy PROXY]
+usage: fortios-network-io [-h] [-V] [--always-ok] [--count COUNT] [-c CRIT] -H
+                          HOSTNAME [--insecure] [--no-perfdata] [--no-proxy]
+                          --password PASSWORD [--proxy PROXY]
                           [--timeout TIMEOUT] [-w WARN]
 
 Monitors network I/O and link states on all interfaces of FortiGate appliances
@@ -45,16 +45,18 @@ been exceeded for a configurable number of consecutive check runs (default:
 5), suppressing short spikes. Reports per-interface traffic counters, error
 rates, and link status.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
   --count COUNT         Number of consecutive checks the threshold must be
                         exceeded before alerting. Default: 5
-  -c, --critical CRIT   CRIT threshold for link bandwidth saturation in bits
+  -c CRIT, --critical CRIT
+                        CRIT threshold for link bandwidth saturation in bits
                         per second. Applied over the last `--count`
-                        measurements. Default: 900000000
-  -H, --hostname HOSTNAME
+                        measurements. Supports Nagios ranges. A plain number
+                        alerts at or above that value. Default: 900000000
+  -H HOSTNAME, --hostname HOSTNAME
                         FortiOS-based appliance address, optionally including
                         port. Example: `--hostname 192.168.1.1:443`.
   --insecure            This option explicitly allows insecure SSL
@@ -77,9 +79,11 @@ options:
                         visible to every user on the host. Example:
                         `--proxy=http://proxy.example.com:3128`.
   --timeout TIMEOUT     Network timeout in seconds. Default: 3 (seconds)
-  -w, --warning WARN    WARN threshold for link bandwidth saturation in bits
+  -w WARN, --warning WARN
+                        WARN threshold for link bandwidth saturation in bits
                         per second. Applied over the last `--count`
-                        measurements. Default: 800000000
+                        measurements. Supports Nagios ranges. A plain number
+                        alerts at or above that value. Default: 800000000
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/fortios-network-io/
@@ -115,6 +119,8 @@ port8       ! 338.9KiB ! 33.4KiB ! 334.0KiB ! 33.3KiB
 
 
 ## States
+
+`--warning` and `--critical` accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
 
 * OK if all interfaces are below the warning threshold and no link state changes are detected.
 * OK with "Waiting for more data." on the first run or when insufficient measurements are available.

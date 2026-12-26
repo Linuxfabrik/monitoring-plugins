@@ -20,18 +20,18 @@ import lib.wildfly
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026083001'
+__version__ = '2026122601'
 
 DESCRIPTION = """Checks Java heap and non-heap memory usage on a WildFly/JBoss AS server via its HTTP
 management API. Alerts when memory usage exceeds the configured thresholds."""
 
-DEFAULT_CRIT = 90
+DEFAULT_CRIT = '90'
 DEFAULT_INSECURE = False
 DEFAULT_NO_PROXY = False
 DEFAULT_TIMEOUT = 3
 DEFAULT_URL = 'http://localhost:9990'
 DEFAULT_USERNAME = 'wildfly-monitoring'
-DEFAULT_WARN = 80
+DEFAULT_WARN = '80'
 
 
 def parse_args():
@@ -59,7 +59,9 @@ def parse_args():
 
     parser.add_argument(
         '--critical',
-        help=lib.args.help('--critical') + ' Default: >= %(default)s',
+        help=lib.args.help('--critical')
+        + ' Supports Nagios ranges. A plain number alerts at or above that value. '
+        'Default: %(default)s',
         dest='CRIT',
         default=DEFAULT_CRIT,
     )
@@ -148,13 +150,29 @@ def parse_args():
 
     parser.add_argument(
         '--warning',
-        help=lib.args.help('--warning') + ' Default: >= %(default)s',
+        help=lib.args.help('--warning')
+        + ' Supports Nagios ranges. A plain number alerts at or above that value. '
+        'Default: %(default)s',
         dest='WARN',
         default=DEFAULT_WARN,
     )
 
     args, _ = parser.parse_known_args()
     return args
+
+
+def alert_range(value):
+    """Preserve the numeric comparison: alert at or above a single bound."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value or value == '~' or value.lower() == 'none':
+        lib.base.cu('Expected a number or a Nagios range.', traceback=False)
+    spec = value if ':' in value or value.startswith('@') else f'@{value}:'
+    valid, reason = lib.base.match_range(0, spec)
+    if not valid:
+        lib.base.cu(f'Invalid range {value}: {reason}', traceback=False)
+    return spec
 
 
 def main():
@@ -165,6 +183,9 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    args.CRIT_RANGE = alert_range(args.CRIT)
+    args.WARN_RANGE = alert_range(args.WARN)
 
     # fetch data
     # https://docs.wildfly.org/23/Admin_Guide.html
@@ -183,9 +204,13 @@ def main():
     mem_max = res['heap-memory-usage']['max']
 
     used_percent = round((float(mem_used) / float(mem_max) * 100), 2)
-    used_state = lib.base.get_state(used_percent, args.WARN, args.CRIT, 'ge')
+    used_state = lib.base.get_state(
+        used_percent, args.WARN_RANGE, args.CRIT_RANGE, _operator='range'
+    )
     committed_percent = round((float(mem_committed) / float(mem_max) * 100), 2)
-    committed_state = lib.base.get_state(committed_percent, args.WARN, args.CRIT, 'ge')
+    committed_state = lib.base.get_state(
+        committed_percent, args.WARN_RANGE, args.CRIT_RANGE, _operator='range'
+    )
 
     # init some vars
     msg = ''
@@ -250,9 +275,13 @@ def main():
     mem_max = res['non-heap-memory-usage']['max']
 
     used_percent = round((float(mem_used) / float(mem_max) * 100), 2)
-    used_state = lib.base.get_state(used_percent, args.WARN, args.CRIT, 'ge')
+    used_state = lib.base.get_state(
+        used_percent, args.WARN_RANGE, args.CRIT_RANGE, _operator='range'
+    )
     committed_percent = round((float(mem_committed) / float(mem_max) * 100), 2)
-    committed_state = lib.base.get_state(committed_percent, args.WARN, args.CRIT, 'ge')
+    committed_state = lib.base.get_state(
+        committed_percent, args.WARN_RANGE, args.CRIT_RANGE, _operator='range'
+    )
 
     msg += (
         f'Non-Heap used: {used_percent}%'

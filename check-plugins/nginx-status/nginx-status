@@ -23,18 +23,18 @@ import lib.url
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102501'
+__version__ = '2026122601'
 
 DESCRIPTION = """Monitors NGINX performance via the stub_status module. Reports active connections,
 accepts, handled requests, and connection states (reading, writing, waiting). Alerts
 when active connections exceed the configured thresholds."""
 
-DEFAULT_CRIT = 486  # active connections
+DEFAULT_CRIT = '486'  # active connections
 DEFAULT_INSECURE = False
 DEFAULT_NO_PROXY = False
 DEFAULT_TIMEOUT = 3
 DEFAULT_URL = 'http://localhost/server-status'
-DEFAULT_WARN = 460  # active connections
+DEFAULT_WARN = '460'  # active connections
 
 
 def parse_args():
@@ -62,9 +62,9 @@ def parse_args():
         '-c',
         '--critical',
         help='CRIT threshold for the number of active connections. '
-        'Default: >= %(default)s',
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
+        'Default: %(default)s',
         dest='CRIT',
-        type=int,
         default=DEFAULT_CRIT,
     )
     parser.add_argument(
@@ -119,14 +119,28 @@ def parse_args():
         '-w',
         '--warning',
         help='WARN threshold for the number of active connections. '
-        'Default: >= %(default)s',
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
+        'Default: %(default)s',
         dest='WARN',
-        type=int,
         default=DEFAULT_WARN,
     )
 
     args, _ = parser.parse_known_args()
     return args
+
+
+def alert_range(value):
+    """Preserve the numeric comparison: alert at or above a single bound."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value or value == '~' or value.lower() == 'none':
+        lib.base.cu('Expected a number or a Nagios range.', traceback=False)
+    spec = value if ':' in value or value.startswith('@') else f'@{value}:'
+    valid, reason = lib.base.match_range(0, spec)
+    if not valid:
+        lib.base.cu(f'Invalid range {value}: {reason}', traceback=False)
+    return spec
 
 
 def main():
@@ -137,6 +151,9 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    args.CRIT_RANGE = alert_range(args.CRIT)
+    args.WARN_RANGE = alert_range(args.WARN)
 
     # fetch data
     if args.TEST is None:
@@ -194,7 +211,7 @@ def main():
         state = STATE_WARN
         msg += 'Some resource limits have been reached (for example, the worker_connections limit). '
     conn_state = lib.base.get_state(
-        active_connections, args.WARN, args.CRIT, _operator='ge'
+        active_connections, args.WARN_RANGE, args.CRIT_RANGE, _operator='range'
     )
     state = lib.base.get_worst(conn_state, state)
 

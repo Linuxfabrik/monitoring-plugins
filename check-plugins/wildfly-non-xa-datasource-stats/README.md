@@ -54,11 +54,13 @@ Monitors non-XA datasource connection pool metrics on a WildFly/JBoss AS
 server via its HTTP management API. Reports active, available, and idle
 connections. Alerts when pool usage exceeds the configured thresholds.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
-  --critical CRIT       CRIT threshold in percent. Default: >= 90
+  --critical CRIT       CRIT threshold in percent. Supports Nagios ranges. A
+                        plain number alerts at or above that value. Default:
+                        90
   --datasource DATASOURCE
                         Non-XA datasource name to check. Can be specified
                         multiple times. If not specified, all non-XA
@@ -79,7 +81,7 @@ options:
   --no-proxy            Do not use a proxy, not even one the environment
                         names. Overrides `--proxy`.
   --node NODE           WildFly node (host) when running in domain mode.
-  -p, --password PASSWORD
+  -p PASSWORD, --password PASSWORD
                         WildFly management API password.
   --proxy PROXY         Proxy to reach the target through. The scheme defaults
                         to `http` when omitted. Overrides the proxy the
@@ -96,7 +98,9 @@ options:
                         http://localhost:9990
   --username USERNAME   WildFly management API username. Default: wildfly-
                         monitoring
-  --warning WARN        WARN threshold in percent. Default: >= 80
+  --warning WARN        WARN threshold in percent. Supports Nagios ranges. A
+                        plain number alerts at or above that value. Default:
+                        80
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/wildfly-non-xa-datasource-stats/
@@ -125,6 +129,8 @@ MyFirstDS: 0.0% active used (0/20), 0.0% max used (0/20); Statistics are not ena
 
 
 ## States
+
+`--warning` and `--critical` accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
 
 * OK if all connection pool usage percentages are below the warning threshold.
 * WARN or CRIT if active or max-used connection pool percentage is >= `--warning` (default: 80) or >= `--critical` (default: 90).

@@ -29,15 +29,15 @@ except ImportError:
 
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026071201'
+__version__ = '2026122601'
 
 DESCRIPTION = """Reports the average system load per CPU over the last 1, 5, and 15 minutes. Load
 represents the average number of processes waiting in the run queue plus those
 currently executing. The values are normalized by dividing by the number of CPUs.
 Alerts when the load average exceeds the configured thresholds."""
 
-DEFAULT_WARN = 1.15  # load divided by all cpus
-DEFAULT_CRIT = 5.00  # load divided by all cpus
+DEFAULT_WARN = '1.15'  # load divided by all cpus
+DEFAULT_CRIT = '5.0'  # load divided by all cpus
 
 
 def parse_args():
@@ -66,9 +66,10 @@ def parse_args():
     parser.add_argument(
         '-c',
         '--critical',
-        help='CRIT threshold for load15 per CPU. Default: %(default)s',
+        help='CRIT threshold for load15 per CPU. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
+        'Default: %(default)s',
         dest='CRIT',
-        type=float,
         default=DEFAULT_CRIT,
     )
 
@@ -90,9 +91,10 @@ def parse_args():
     parser.add_argument(
         '-w',
         '--warning',
-        help='WARN threshold for load15 per CPU. Default: %(default)s',
+        help='WARN threshold for load15 per CPU. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
+        'Default: %(default)s',
         dest='WARN',
-        type=float,
         default=DEFAULT_WARN,
     )
 
@@ -109,6 +111,20 @@ def _load_load_fixture(raw_json):
     return data['loadavg'], int(data['cpu_count'])
 
 
+def alert_range(value):
+    """Preserve the numeric comparison: alert at or above a single bound."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value or value == '~' or value.lower() == 'none':
+        lib.base.cu('Expected a number or a Nagios range.', traceback=False)
+    spec = value if ':' in value or value.startswith('@') else f'@{value}:'
+    valid, reason = lib.base.match_range(0, spec)
+    if not valid:
+        lib.base.cu(f'Invalid range {value}: {reason}', traceback=False)
+    return spec
+
+
 def main():
     """The main function. This is where the magic happens."""
 
@@ -117,6 +133,9 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    args.CRIT_RANGE = alert_range(args.CRIT)
+    args.WARN_RANGE = alert_range(args.WARN)
 
     # fetch data
     if args.TEST is None:
@@ -135,7 +154,7 @@ def main():
     # init some vars
     msg = ''
     state = lib.base.get_state(
-        load15, float(args.WARN), float(args.CRIT), _operator='ge'
+        load15, args.WARN_RANGE, args.CRIT_RANGE, _operator='range'
     )
     perfdata = ''
 

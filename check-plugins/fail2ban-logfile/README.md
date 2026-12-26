@@ -87,7 +87,7 @@ holds the errors of a start that failed, or from a file (`/var/log` only) or a
 container (`docker:`/`podman:`/`kubectl:`) named with `--server-log`. Requires
 root or sudo.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
@@ -126,14 +126,16 @@ options:
                         Number of banned clients that showed up in the logs
                         again more than a minute after their ban within
                         `--lookback` that returns CRITICAL. 0 turns the
-                        threshold off. Example: `--ineffective-bans-
-                        critical=100`. Default: 0
+                        threshold off. Supports Nagios ranges. A plain number
+                        alerts at or above that value. Example:
+                        `--ineffective-bans-critical=100`. Default: 0
   --ineffective-bans-warning INEFFECTIVE_BANS_WARNING
                         Number of banned clients that showed up in the logs
                         again more than a minute after their ban within
                         `--lookback` that returns WARNING. 0 turns the
-                        threshold off. Example: `--ineffective-bans-
-                        warning=50`. Default: 10
+                        threshold off. Supports Nagios ranges. A plain number
+                        alerts at or above that value. Example:
+                        `--ineffective-bans-warning=50`. Default: 10
   --insecure            Applies to the connection to the monitoring server
                         that `--icinga-callback` makes, which is the only
                         network connection this check opens. This option
@@ -274,6 +276,8 @@ Read 61 lines from 1 source:
 
 
 ## States
+
+The event count thresholds accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. A plain `0` disables the threshold. Explicit ranges also apply to a window with no events. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
 
 * OK if no event, no line at the levels `--critical-level` and `--warning-level` cover and no rate above its threshold is found.
 * WARN if the current process logged a configuration error, a failed action, a lost firewall rule set, a failed log reader, a database error, a host name lookup or a timestamp problem, or if a start failed after the last start that worked.

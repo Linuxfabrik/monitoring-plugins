@@ -50,7 +50,7 @@ this server is a Galera node and how many downstream replicas it is feeding.
 Alerts when replication is broken, configured but not running, or lagging
 behind.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
@@ -65,10 +65,14 @@ options:
   --lag-critical LAG_CRIT
                         Seconds of replication lag at which the CRIT flag is
                         raised. If omitted, lag never escalates to CRIT.
+                        Supports Nagios ranges. A plain number alerts strictly
+                        above that value.
   --lag-warning LAG_WARN
                         Seconds of replication lag at which the WARN flag is
                         raised. A value of 0 means any lag (the historic
-                        default; matches the mysqltuner cut-off). Default: 0
+                        default; matches the mysqltuner cut-off). Supports
+                        Nagios ranges. A plain number alerts strictly above
+                        that value. Default: 0
   --no-perfdata         Suppress the performance data section from the output.
                         The status message and the exit code are unaffected,
                         so alerting keeps working while trending data is
@@ -108,6 +112,8 @@ Recommendations:
 
 
 ## States
+
+`--lag-warning` and `--lag-critical` accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts strictly above the specified value. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
 
 * WARN or CRIT (per `--severity`) if the replica is configured but the IO or SQL thread is not running.
 * WARN or CRIT (per `--severity`) if the replica is running with `read_only` = `OFF`.

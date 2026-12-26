@@ -25,7 +25,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026121801'
+__version__ = '2026122601'
 
 DESCRIPTION = """Checks Infomaniak Swiss Backup product details via the Infomaniak API. Alerts when
 products are locked, maintenance window is active, or storage quota is exceeded.
@@ -34,12 +34,12 @@ Products can be filtered by customer or tag. API answers are kept in a local cac
 per customer, share one set of API requests and stay below the API rate limit."""
 
 DEFAULT_CACHE_EXPIRE = 10  # minutes
-DEFAULT_CRIT = 3  # days
+DEFAULT_CRIT = '3'  # days
 DEFAULT_INSECURE = False
 DEFAULT_NO_PROXY = False
 DEFAULT_SEVERITY = 'warn'
 DEFAULT_TIMEOUT = 8
-DEFAULT_WARN = 5  # days
+DEFAULT_WARN = '5'  # days
 
 
 def parse_args():
@@ -81,9 +81,10 @@ def parse_args():
     parser.add_argument(
         '-c',
         '--critical',
-        help='CRIT threshold for the expiration date, in days. Default: %(default)s',
+        help='CRIT threshold for the expiration date, in days. '
+        'Supports Nagios ranges. A plain number alerts at or below that value. '
+        'Default: %(default)s',
         dest='CRIT',
-        type=int,
         default=DEFAULT_CRIT,
     )
     parser.add_argument(
@@ -162,14 +163,29 @@ def parse_args():
     parser.add_argument(
         '-w',
         '--warning',
-        help='WARN threshold for the expiration date, in days. Default: %(default)s',
+        help='WARN threshold for the expiration date, in days. '
+        'Supports Nagios ranges. A plain number alerts at or below that value. '
+        'Default: %(default)s',
         dest='WARN',
-        type=int,
         default=DEFAULT_WARN,
     )
 
     args, _ = parser.parse_known_args()
     return args
+
+
+def alert_range(value):
+    """Preserve the numeric comparison: alert at or below a single bound."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value or value == '~' or value.lower() == 'none':
+        lib.base.cu('Expected a number or a Nagios range.', traceback=False)
+    spec = value if ':' in value or value.startswith('@') else f'@~:{value}'
+    valid, reason = lib.base.match_range(0, spec)
+    if not valid:
+        lib.base.cu(f'Invalid range {value}: {reason}', traceback=False)
+    return spec
 
 
 def main():
@@ -180,6 +196,9 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    args.CRIT_RANGE = alert_range(args.CRIT)
+    args.WARN_RANGE = alert_range(args.WARN)
 
     # set default values for append parameters that were not specified
     if args.IGNORE_CUSTOMER is None:
@@ -230,7 +249,10 @@ def main():
 
         expired_at = product.get('expired_at') - lib.time.now(as_type='epoch')
         expired_at_state = lib.base.get_state(
-            expired_at / 24 / 60 / 60, args.WARN, args.CRIT, _operator='le'
+            expired_at / 24 / 60 / 60,
+            args.WARN_RANGE,
+            args.CRIT_RANGE,
+            _operator='range',
         )
         state = lib.base.get_worst(state, expired_at_state)
 

@@ -80,7 +80,7 @@ around each match on request, like `grep --context`, including lines the
 logfile only receives after the run that found the match. Requires root or
 sudo.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --after-context AFTER_CONTEXT
@@ -107,8 +107,10 @@ options:
                         context` and `--after-context` where they are not
                         given. Applies to matches found from then on. Takes 0
                         to 10. Default: 0
-  -c, --critical CRIT   CRIT threshold for the number of found critical
-                        matches. Default: 1
+  -c CRIT, --critical CRIT
+                        CRIT threshold for the number of found critical
+                        matches. Supports Nagios ranges. A plain number alerts
+                        at or above that value. Default: 1
   --critical-pattern CRIT_PATTERN
                         Any line containing this pattern will count as a
                         critical. Can be specified multiple times.
@@ -197,8 +199,10 @@ options:
   --suppress-lines      Suppress the found lines in the output and only report
                         the number of findings.
   --timeout TIMEOUT     Network timeout in seconds. Default: 3 (seconds)
-  -w, --warning WARN    WARN threshold for the number of found warning
-                        matches. Default: 1
+  -w WARN, --warning WARN
+                        WARN threshold for the number of found warning
+                        matches. Supports Nagios ranges. A plain number alerts
+                        at or above that value. Default: 1
   --warning-pattern WARN_PATTERN
                         Any line containing this pattern will count as a
                         warning. Can be specified multiple times.
@@ -265,7 +269,9 @@ Critical matches:
 
 ## States
 
-* OK if no matches are found or the number of matches is below both thresholds.
+`--warning` and `--critical` accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
+
+* OK if neither match count triggers its threshold, including when the count is zero.
 * WARN if the number of warning matches (new + old) is >= `--warning` (default: 1).
 * CRIT if the number of critical matches (new + old) is >= `--critical` (default: 1).
 * UNKNOWN if the logfile does not exist, is not readable, or no pattern/regex is specified.

@@ -48,12 +48,14 @@ most recent backup is older than the configured thresholds. Useful for
 detecting failed or missing backup runs. Supports extended reporting via
 --lengthy. Requires root or sudo.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
-  -c, --critical CRIT   CRIT threshold for the age of the newest snapshot in
-                        each group, in hours. Default: None
+  -c CRIT, --critical CRIT
+                        CRIT threshold for the age of the newest snapshot in
+                        each group, in hours. Supports Nagios ranges. A plain
+                        number alerts at or above that value. Default: None
   --group-by GROUP_BY   Comma-separated list of fields to group snapshots by.
                         Allowed values: host, paths, tags. Default: host,paths
   --host HOST           Only consider snapshots for this host. Can be
@@ -85,8 +87,10 @@ options:
                         format `tag[,tag,...]`. Can be specified multiple
                         times.
   --timeout TIMEOUT     Network timeout in seconds. Default: 280 (seconds)
-  -w, --warning WARN    WARN threshold for the age of the newest snapshot in
-                        each group, in hours. Default: 24
+  -w WARN, --warning WARN
+                        WARN threshold for the age of the newest snapshot in
+                        each group, in hours. Supports Nagios ranges. A plain
+                        number alerts at or above that value. Default: 24
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/restic-snapshots/
@@ -143,9 +147,11 @@ A restic snapshot check via SFTP:
 
 ## States
 
+`--warning` and `--critical` accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. Both forms use the age in whole hours.
+
 * OK if the newest snapshot in each group is younger than `--warning`.
-* WARN if the age of the newest snapshot exceeds `--warning` (default: 24 hours).
-* CRIT if the age of the newest snapshot exceeds `--critical`.
+* WARN if the age of the newest snapshot reaches `--warning` (default: 24 hours).
+* CRIT if the age of the newest snapshot reaches `--critical`.
 * WARN if `restic snapshots` fails (for example no repository at that location, or a wrong password), or does not finish within `--timeout`.
 * WARN if the repository has no snapshot at all, or if `--host`, `--path` or `--tag` match no snapshot.
 * UNKNOWN if not exactly one of `--repo` and `--repository-file` is given, if `--password-file` is missing, if `--repo` names an `rclone:` repository, a `rest:` repository over a Unix socket or an `sftp:` repository whose host is invalid or starts with `-`, or if the local repository, `--repository-file` or `--password-file` can be changed by anybody but root.

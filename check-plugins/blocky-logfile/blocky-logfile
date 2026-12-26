@@ -30,7 +30,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122201'
+__version__ = '2026122601'
 
 DESCRIPTION = """Scans the log of the blocky DNS proxy and ad-blocker for the events an
 administrator has to act on: a start that failed, deprecated configuration options, list
@@ -65,11 +65,11 @@ DEFAULT_NO_PROXY = False
 # Measured on two production resolvers with about 500 and 10 queries a minute: two
 # failed queries in 18 hours, both during a short outage of one upstream pair. A
 # resolver whose upstreams are gone fails every query that is not cached.
-DEFAULT_REQUEST_ERRORS_CRITICAL = 500
-DEFAULT_REQUEST_ERRORS_WARNING = 10
+DEFAULT_REQUEST_ERRORS_CRITICAL = '500'
+DEFAULT_REQUEST_ERRORS_WARNING = '10'
 DEFAULT_TIMEOUT = 8
-DEFAULT_UPSTREAM_FAILURES_CRITICAL = 500
-DEFAULT_UPSTREAM_FAILURES_WARNING = 10
+DEFAULT_UPSTREAM_FAILURES_CRITICAL = '500'
+DEFAULT_UPSTREAM_FAILURES_WARNING = '10'
 DEFAULT_WARNING_LEVEL = 'ERROR'
 
 ACK_RETENTION_DAYS = 30
@@ -477,10 +477,10 @@ def parse_args():
         help='Number of request errors other than failed queries within '
         '`--lookback` that returns CRITICAL. '
         '0 turns the threshold off. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Example: `--request-errors-critical=100`. '
         'Default: %(default)s',
         dest='REQUEST_ERRORS_CRITICAL',
-        type=int,
         default=DEFAULT_REQUEST_ERRORS_CRITICAL,
     )
 
@@ -489,10 +489,10 @@ def parse_args():
         help='Number of request errors other than failed queries within '
         '`--lookback` that returns WARNING. '
         '0 turns the threshold off. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Example: `--request-errors-warning=50`. '
         'Default: %(default)s',
         dest='REQUEST_ERRORS_WARNING',
-        type=int,
         default=DEFAULT_REQUEST_ERRORS_WARNING,
     )
 
@@ -523,10 +523,10 @@ def parse_args():
         help='Number of queries no upstream resolver answered within `--lookback` '
         'that returns CRITICAL. '
         '0 turns the threshold off. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Example: `--upstream-failures-critical=100`. '
         'Default: %(default)s',
         dest='UPSTREAM_FAILURES_CRITICAL',
-        type=int,
         default=DEFAULT_UPSTREAM_FAILURES_CRITICAL,
     )
 
@@ -535,10 +535,10 @@ def parse_args():
         help='Number of queries no upstream resolver answered within `--lookback` '
         'that returns WARNING. '
         '0 turns the threshold off. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Example: `--upstream-failures-warning=50`. '
         'Default: %(default)s',
         dest='UPSTREAM_FAILURES_WARNING',
-        type=int,
         default=DEFAULT_UPSTREAM_FAILURES_WARNING,
     )
 
@@ -683,6 +683,24 @@ def get_level_states(critical_level, warning_level):
     return states
 
 
+def alert_range(value, empty=False):
+    """Preserve the numeric comparison: alert at or above a single bound."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value or value == '~' or value.lower() == 'none':
+        lib.base.cu('Expected a number or a Nagios range.', traceback=False)
+    explicit = ':' in value or value.startswith('@')
+    spec = value if explicit else f'@{value}:'
+    valid, reason = lib.base.match_range(0, spec)
+    if not valid:
+        lib.base.cu(f'Invalid range {value}: {reason}', traceback=False)
+    # An empty window used to skip numeric limits altogether.
+    if not explicit and (empty or float(value.rstrip('%')) == 0):
+        return None
+    return spec
+
+
 def main():
     """The main function. This is where the magic happens."""
 
@@ -691,6 +709,17 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    def rate_limits(event, empty=False):
+        return (
+            alert_range(getattr(args, event['warning']), empty),
+            alert_range(getattr(args, event['critical']), empty),
+        )
+
+    rate_ranges = {event['key']: rate_limits(event) for event in RATE_EVENTS}
+    empty_ranges = {
+        event['key']: rate_limits(event, empty=True) for event in RATE_EVENTS
+    }
 
     if args.LOOKBACK < 1:
         lib.base.cu('--lookback must be at least 1 second.')
@@ -965,18 +994,16 @@ def main():
             found[event['key']], rate_since, parse_line=parse_timestamp
         )
         rate_counts[event['key']] = window['count']
-        rate_states[event['key']] = STATE_OK
-        if not window['total'] and not window['undated']:
-            continue
+        limits = rate_ranges if window['total'] or window['undated'] else empty_ranges
         rate_state = lib.base.get_state(
-            window['count'],
-            getattr(args, event['warning']) or None,
-            getattr(args, event['critical']) or None,
+            window['count'], *limits[event['key']], _operator='range'
         )
         rate_states[event['key']] = rate_state
+        if rate_state == STATE_OK and not window['total'] and not window['undated']:
+            continue
         state = lib.base.get_worst(state, rate_state)
         # what arrived before the rate window is history the perfdata trends
-        if not window['count'] and not window['undated']:
+        if rate_state == STATE_OK and not window['count'] and not window['undated']:
             continue
         fact = (
             f'{window["count"]} '
@@ -1214,8 +1241,12 @@ def main():
             event['perfdata'],
             rate_counts[event['key']],
             uom=None,
-            warn=getattr(args, event['warning']) or None,
-            crit=getattr(args, event['critical']) or None,
+            warn=getattr(args, event['warning'])
+            if rate_ranges[event['key']][0] is not None
+            else None,
+            crit=getattr(args, event['critical'])
+            if rate_ranges[event['key']][1] is not None
+            else None,
             _min=0,
         )
     for item in LIFECYCLE:

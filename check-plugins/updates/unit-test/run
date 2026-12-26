@@ -23,6 +23,19 @@ from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 # update, the title followed by the last deployment change time.
 TESTS = [
     {
+        'id': 'crit-zero-pending-in-explicit-range',
+        'test': 'stdout/none-pending,,0',
+        'params': '--warning=None --critical=@0:0',
+        'assert-retc': STATE_CRIT,
+        'assert-in': ["'pending_updates'=0;;@0:0;0"],
+    },
+    {
+        'id': 'ok-zero-pending-with-numeric-zero',
+        'test': 'stdout/none-pending,,0',
+        'params': '--critical=0',
+        'assert-retc': STATE_OK,
+    },
+    {
         # Captured on Windows 11 (German) as Administrator, 2026-09-28: localized
         # titles with umlauts and a date in the German format.
         'id': 'warn-de-win11-four-pending',

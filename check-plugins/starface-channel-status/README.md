@@ -44,15 +44,17 @@ via its monitoring module on port 6556. Alerts when channel usage exceeds the
 configured percentage threshold. Supports both IPv4 and IPv6. Data is cached
 to avoid overloading the PBX when multiple checks run in parallel.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
   --cache-expire CACHE_EXPIRE
                         The amount of time after which the credential/data
                         cache expires, in minutes. Default: 1
-  --critical CRIT       CRIT threshold in percent. Default: >= 90
-  -H, --hostname HOSTNAME
+  --critical CRIT       CRIT threshold in percent. Supports Nagios ranges. A
+                        plain number alerts at or above that value. Default:
+                        90
+  -H HOSTNAME, --hostname HOSTNAME
                         Starface PBX hostname or IP address. Default:
                         localhost
   --ipv6                Use IPv6.
@@ -62,7 +64,9 @@ options:
                         dropped.
   --port PORT           Starface PBX monitoring port. Default: 6556
   --timeout TIMEOUT     Network timeout in seconds. Default: 8 (seconds)
-  --warning WARN        WARN threshold in percent. Default: >= 80
+  --warning WARN        WARN threshold in percent. Supports Nagios ranges. A
+                        plain number alerts at or above that value. Default:
+                        80
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/starface-channel-status/
@@ -83,6 +87,8 @@ Current channels: 4x DAHDI, 7x SIP
 
 
 ## States
+
+`--warning` and `--critical` accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
 
 * OK if channel usage is below the warning threshold (or no maximum call limit is configured).
 * WARN if channel usage is >= `--warning` (default: 80%).

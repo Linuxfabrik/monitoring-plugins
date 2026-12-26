@@ -25,7 +25,7 @@ import lib.url
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122201'
+__version__ = '2026122601'
 
 DESCRIPTION = """Monitors HAProxy performance and health via the stats endpoint. Reports
 frontend and backend session usage, request rates, response times, error rates, and server
@@ -38,7 +38,7 @@ in the URL is used as well. The credentials are stripped from the URL before the
 sent and carried in an `Authorization: Basic` header, so they never reach the request line
 or any proxy access log. Supports extended reporting via --lengthy."""
 
-DEFAULT_CRIT = 95  # %
+DEFAULT_CRIT = '95'  # %
 DEFAULT_INSECURE = False
 DEFAULT_LENGTHY = False
 DEFAULT_NO_PROXY = False
@@ -46,7 +46,7 @@ DEFAULT_NO_PROXY = False
 DEFAULT_PASSWORD_FILE = '/var/spool/icinga2/.haproxy'  # nosec B105
 DEFAULT_TIMEOUT = 3
 DEFAULT_URL = 'unix:///run/haproxy.sock'
-DEFAULT_WARN = 80  # %
+DEFAULT_WARN = '80'  # %
 
 GOOD_STATUSES = {'OPEN', 'UP', 'no check'}
 
@@ -77,9 +77,10 @@ def parse_args():
     parser.add_argument(
         '-c',
         '--critical',
-        help=lib.args.help('--critical') + ' Default: >= %(default)s',
+        help=lib.args.help('--critical')
+        + ' Supports Nagios ranges. A plain number alerts at or above that value. '
+        'Default: %(default)s',
         dest='CRIT',
-        type=int,
         default=DEFAULT_CRIT,
     )
 
@@ -206,14 +207,29 @@ def parse_args():
     parser.add_argument(
         '-w',
         '--warning',
-        help=lib.args.help('--warning') + ' Default: >= %(default)s',
+        help=lib.args.help('--warning')
+        + ' Supports Nagios ranges. A plain number alerts at or above that value. '
+        'Default: %(default)s',
         dest='WARN',
-        type=int,
         default=DEFAULT_WARN,
     )
 
     args, _ = parser.parse_known_args()
     return args
+
+
+def alert_range(value):
+    """Preserve the numeric comparison: alert at or above a single bound."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value or value == '~' or value.lower() == 'none':
+        lib.base.cu('Expected a number or a Nagios range.', traceback=False)
+    spec = value if ':' in value or value.startswith('@') else f'@{value}:'
+    valid, reason = lib.base.match_range(0, spec)
+    if not valid:
+        lib.base.cu(f'Invalid range {value}: {reason}', traceback=False)
+    return spec
 
 
 def main():
@@ -224,6 +240,9 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    args.CRIT_RANGE = alert_range(args.CRIT)
+    args.WARN_RANGE = alert_range(args.WARN)
 
     # `--username` and `--password` were removed in favour of HTTP
     # basic auth embedded in the URL itself. They are still
@@ -414,7 +433,9 @@ def main():
         # Queued connections
         if ha_qcur and ha_qlimit and float(ha_qlimit) != 0:
             q_percentage = round(float(ha_qcur) / float(ha_qlimit) * 100, 1)
-            q_state = lib.base.get_state(q_percentage, args.WARN, args.CRIT)
+            q_state = lib.base.get_state(
+                q_percentage, args.WARN_RANGE, args.CRIT_RANGE, _operator='range'
+            )
             if q_state != STATE_OK:
                 msg_parts.append(
                     f'{ha_pxname} {ha_svname}: {ha_qcur} queued ({q_percentage}%)'
@@ -425,7 +446,9 @@ def main():
         # Session usage
         if ha_scur and ha_slim and float(ha_slim) != 0:
             s_percentage = round(float(ha_scur) / float(ha_slim) * 100, 1)
-            s_state = lib.base.get_state(s_percentage, args.WARN, args.CRIT)
+            s_state = lib.base.get_state(
+                s_percentage, args.WARN_RANGE, args.CRIT_RANGE, _operator='range'
+            )
             if s_state != STATE_OK:
                 msg_parts.append(
                     f'{ha_pxname} {ha_svname}: {ha_scur} sessions ({s_percentage}%)'
@@ -436,7 +459,9 @@ def main():
         # Rate check
         if ha_rate and ha_rate_lim and float(ha_rate_lim) != 0:
             r_percentage = round(float(ha_rate) / float(ha_rate_lim) * 100, 1)
-            r_state = lib.base.get_state(r_percentage, args.WARN, args.CRIT)
+            r_state = lib.base.get_state(
+                r_percentage, args.WARN_RANGE, args.CRIT_RANGE, _operator='range'
+            )
             if r_state != STATE_OK:
                 msg_parts.append(
                     f'{ha_pxname} {ha_svname}: {ha_rate} sessions/sec ({r_percentage}%)'

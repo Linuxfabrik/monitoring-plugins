@@ -75,7 +75,7 @@ file (`/var/log` only) or a container (`docker:`/`podman:`/`kubectl:`) named
 with `--server-log`. Reads the text and the JSON log format. Requires root or
 sudo.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
@@ -165,13 +165,15 @@ options:
   --request-errors-critical REQUEST_ERRORS_CRITICAL
                         Number of request errors other than failed queries
                         within `--lookback` that returns CRITICAL. 0 turns the
-                        threshold off. Example: `--request-errors-
-                        critical=100`. Default: 500
+                        threshold off. Supports Nagios ranges. A plain number
+                        alerts at or above that value. Example: `--request-
+                        errors-critical=100`. Default: 500
   --request-errors-warning REQUEST_ERRORS_WARNING
                         Number of request errors other than failed queries
                         within `--lookback` that returns WARNING. 0 turns the
-                        threshold off. Example: `--request-errors-warning=50`.
-                        Default: 10
+                        threshold off. Supports Nagios ranges. A plain number
+                        alerts at or above that value. Example: `--request-
+                        errors-warning=50`. Default: 10
   --server-log SERVER_LOG
                         Log source to read from. Accepts a file path,
                         `docker:CONTAINER`, `podman:CONTAINER`,
@@ -185,13 +187,15 @@ options:
   --upstream-failures-critical UPSTREAM_FAILURES_CRITICAL
                         Number of queries no upstream resolver answered within
                         `--lookback` that returns CRITICAL. 0 turns the
-                        threshold off. Example: `--upstream-failures-
-                        critical=100`. Default: 500
+                        threshold off. Supports Nagios ranges. A plain number
+                        alerts at or above that value. Example: `--upstream-
+                        failures-critical=100`. Default: 500
   --upstream-failures-warning UPSTREAM_FAILURES_WARNING
                         Number of queries no upstream resolver answered within
                         `--lookback` that returns WARNING. 0 turns the
-                        threshold off. Example: `--upstream-failures-
-                        warning=50`. Default: 10
+                        threshold off. Supports Nagios ranges. A plain number
+                        alerts at or above that value. Example: `--upstream-
+                        failures-warning=50`. Default: 10
   --warning-level {PANIC,FATAL,ERROR,WARN,none}
                         Least severe blocky log level that returns WARNING.
                         Each level includes everything more severe than
@@ -260,6 +264,8 @@ Read 206 lines from 1 source:
 
 
 ## States
+
+The event count thresholds accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. A plain `0` disables the threshold. Explicit ranges also apply to a window with no events. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
 
 * OK if no event, no line at the levels `--critical-level` and `--warning-level` cover and no rate above its threshold is found.
 * WARN if the current process logged a deprecated configuration option.

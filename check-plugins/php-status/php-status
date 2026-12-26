@@ -24,7 +24,7 @@ import lib.url
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026111301'
+__version__ = '2026122601'
 
 DESCRIPTION = """Checks PHP configuration and health, including startup errors, missing modules, and
 misconfigured php.ini directives. Optionally reads extended PHP information from a
@@ -67,7 +67,7 @@ DEFAULT_NO_PROXY = False
 DEFAULT_TIMEOUT = 3
 DEFAULT_TOP = 10
 DEFAULT_URL = 'http://localhost/monitoring.php'
-DEFAULT_WARN = 95
+DEFAULT_WARN = '95'
 
 # Commonly tuned php.ini directives, grouped by their real php.ini section
 # ([PHP], [Date], [mail function], [Session]). Each tuple is
@@ -199,9 +199,9 @@ def parse_args():
         '-c',
         '--critical',
         help='CRIT threshold for OPcache memory and key usage, in percent. '
-        'Default: >= %(default)s',
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
+        'Default: %(default)s',
         dest='CRIT',
-        type=lib.args.int_or_none,
         default=DEFAULT_CRIT,
     )
     parser.add_argument(
@@ -306,9 +306,9 @@ def parse_args():
         '-w',
         '--warning',
         help='WARN threshold for OPcache memory and key usage, in percent. '
-        'Default: >= %(default)s',
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
+        'Default: %(default)s',
         dest='WARN',
-        type=lib.args.int_or_none,
         default=DEFAULT_WARN,
     )
 
@@ -528,6 +528,20 @@ def render_ini_section(name, rows):
     return '\n'.join(lines)
 
 
+def alert_range(value):
+    """Preserve the numeric comparison: alert at or above a single bound."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value or value == '~':
+        lib.base.cu('Expected a number or a Nagios range.', traceback=False)
+    spec = value if ':' in value or value.startswith('@') else f'@{value}:'
+    valid, reason = lib.base.match_range(0, spec)
+    if not valid:
+        lib.base.cu(f'Invalid range {value}: {reason}', traceback=False)
+    return spec
+
+
 def main():
     """The main function. This is where the magic happens."""
 
@@ -536,6 +550,13 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    if str(args.CRIT).strip().lower() == 'none':
+        args.CRIT = None
+    if str(args.WARN).strip().lower() == 'none':
+        args.WARN = None
+    args.CRIT_RANGE = alert_range(args.CRIT)
+    args.WARN_RANGE = alert_range(args.WARN)
 
     # set default values for append parameters that were not specified
     if args.CONFIG is None:
@@ -703,7 +724,9 @@ def main():
         mem_occupied, mem_total, mem_used_percentage = get_opcache_memory_usage(
             php.get('opcache_status').get('memory_usage')
         )
-        opcache_state = lib.base.get_state(mem_used_percentage, args.WARN, args.CRIT)
+        opcache_state = lib.base.get_state(
+            mem_used_percentage, args.WARN_RANGE, args.CRIT_RANGE, _operator='range'
+        )
         state = lib.base.get_worst(opcache_state, state)
         msg += (
             f'Opcache Mem {mem_used_percentage}% used incl. wasted '
@@ -740,7 +763,9 @@ def main():
         )
         keys_free = keys_total - keys_cached
         keys_cached_percentage = round(float(keys_cached) / float(keys_total) * 100, 1)
-        opcache_state = lib.base.get_state(keys_cached_percentage, args.WARN, args.CRIT)
+        opcache_state = lib.base.get_state(
+            keys_cached_percentage, args.WARN_RANGE, args.CRIT_RANGE, _operator='range'
+        )
         state = lib.base.get_worst(opcache_state, state)
         msg += (
             f'Keys {keys_cached_percentage}% used '

@@ -26,7 +26,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122201'
+__version__ = '2026122601'
 
 DESCRIPTION = """Reports what a libvirt host's virtual machines send and receive over each of their
 network interfaces, together with the frames those interfaces lost. Warns when an
@@ -45,7 +45,7 @@ DEFAULT_CRIT_THROUGHPUT = None
 DEFAULT_NO_MATCH_SEVERITY = 'ok'
 DEFAULT_TIMEOUT = lib.kvm.DEFAULT_TIMEOUT
 DEFAULT_URL = lib.kvm.DEFAULT_URI
-DEFAULT_WARN = 80  # % of the traffic the interface has been seen to carry
+DEFAULT_WARN = '80'  # % of the traffic the interface has been seen to carry
 DEFAULT_WARN_DROPS = None
 DEFAULT_WARN_ERRORS = None
 DEFAULT_WARN_THROUGHPUT = None
@@ -222,9 +222,9 @@ def parse_args():
         'it has ever been seen to carry. '
         'This part never goes critical: an interface working hard is worth a look, '
         'not a call at night. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Default: %(default)s (percent)',
         dest='WARN',
-        type=int,
         default=DEFAULT_WARN,
     )
 
@@ -360,6 +360,30 @@ def get_max_bandwidth(interface, current_bandwidth, filename):
     return max_bandwidth
 
 
+def alert_range(value):
+    """Preserve the numeric comparison: alert at or above a single bound."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value or value == '~' or value.lower() == 'none':
+        lib.base.cu('Expected a number or a Nagios range.', traceback=False)
+    spec = value if ':' in value or value.startswith('@') else f'@{value}:'
+    valid, reason = lib.base.match_range(0, spec)
+    if not valid:
+        lib.base.cu(f'Invalid range {value}: {reason}', traceback=False)
+    return spec
+
+
+def scale_range(spec, maximum):
+    """Convert validated percentages to rates without changing range markers."""
+
+    def scale(match):
+        bound = maximum * float(match[0].rstrip('%')) / 100
+        return str(int(bound)) if bound.is_integer() else str(bound)
+
+    return re.sub(r'[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?%?', scale, str(spec))
+
+
 def main():
     """The main function. This is where the magic happens."""
 
@@ -368,6 +392,8 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    args.WARN_RANGE = alert_range(args.WARN)
 
     # set default values for append parameters that were not specified
     if args.IGNORE is None:
@@ -576,8 +602,9 @@ def main():
         # hard is a reason to look, not a reason to be woken up.
         busy_state = lib.base.get_state(
             throughput,
-            max_bandwidth * args.WARN / 100,
+            scale_range(args.WARN_RANGE, max_bandwidth),
             None,
+            _operator='range',
         )
         # The same value against a bound the administrator set, for a link whose
         # speed is known. Independent of the relative one above: whichever is the
@@ -672,7 +699,7 @@ def main():
             warn=(
                 warn_throughput
                 if warn_throughput is not None
-                else int(max_bandwidth * args.WARN / 100)
+                else scale_range(args.WARN, max_bandwidth)
             ),
             crit=crit_throughput,
             _min=0,

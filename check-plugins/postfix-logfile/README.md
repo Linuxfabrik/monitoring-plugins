@@ -113,45 +113,55 @@ reload that no longer reports it, what was logged while Postfix was stopped on
 purpose no longer counts once it has started again, and credentials a relay
 refused count until that relay accepts a message again. Requires root or sudo.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --aborted-connections-critical ABORTED_CONNECTIONS_CRITICAL
                         Number of conversations that ended before a message
                         was handed over within `--lookback` that returns
-                        CRITICAL. 0 turns the threshold off. Example:
-                        `--aborted-connections-critical=5000`. Default: 2000
+                        CRITICAL. 0 turns the threshold off. Supports Nagios
+                        ranges. A plain number alerts at or above that value.
+                        Example: `--aborted-connections-critical=5000`.
+                        Default: 2000
   --aborted-connections-warning ABORTED_CONNECTIONS_WARNING
                         Number of conversations that ended before a message
                         was handed over within `--lookback` that returns
                         WARNING. Every server answering on port 25 collects
                         these all day, so this is meant to catch a scan
                         starting and not the background noise. 0 turns the
-                        threshold off. Example: `--aborted-connections-
-                        warning=500`. Default: 200
+                        threshold off. Supports Nagios ranges. A plain number
+                        alerts at or above that value. Example: `--aborted-
+                        connections-warning=500`. Default: 200
   --always-ok           Always returns OK.
   --auth-failures-critical AUTH_FAILURES_CRITICAL
                         Number of failed SMTP logins within `--lookback` that
-                        returns CRITICAL. 0 turns the threshold off. Example:
-                        `--auth-failures-critical=200`. Default: 60
+                        returns CRITICAL. 0 turns the threshold off. Supports
+                        Nagios ranges. A plain number alerts at or above that
+                        value. Example: `--auth-failures-critical=200`.
+                        Default: 60
   --auth-failures-warning AUTH_FAILURES_WARNING
                         Number of failed SMTP logins within `--lookback` that
                         returns WARNING. Counted per source address, so a run
                         against one mailbox from one host reaches it while the
                         same number of typos across a fleet does not. 0 turns
-                        the threshold off. Example: `--auth-failures-
-                        warning=5`. Default: 6
+                        the threshold off. Supports Nagios ranges. A plain
+                        number alerts at or above that value. Example:
+                        `--auth-failures-warning=5`. Default: 6
   --bounced-critical BOUNCED_CRITICAL
                         Number of deliveries given up on within `--lookback`
                         that returns CRITICAL. 0 turns the threshold off.
-                        Example: `--bounced-critical=500`. Default: 200
+                        Supports Nagios ranges. A plain number alerts at or
+                        above that value. Example: `--bounced-critical=500`.
+                        Default: 200
   --bounced-warning BOUNCED_WARNING
                         Number of deliveries given up on within `--lookback`
                         that returns WARNING. On a host that only sends its
                         own mail, every one of them is a message nobody will
                         read; a server receiving from the internet bounces all
                         day and wants this raised. 0 turns the threshold off.
-                        Example: `--bounced-warning=1`. Default: 20
+                        Supports Nagios ranges. A plain number alerts at or
+                        above that value. Example: `--bounced-warning=1`.
+                        Default: 20
   --critical-level {panic,fatal,error,warning,none}
                         Least severe Postfix log level that returns CRITICAL.
                         Each level includes everything more severe than
@@ -163,14 +173,16 @@ options:
   --deferred-critical DEFERRED_CRITICAL
                         Number of deliveries put back into the queue within
                         `--lookback` that returns CRITICAL. 0 turns the
-                        threshold off. Example: `--deferred-critical=500`.
-                        Default: 200
+                        threshold off. Supports Nagios ranges. A plain number
+                        alerts at or above that value. Example: `--deferred-
+                        critical=500`. Default: 200
   --deferred-warning DEFERRED_WARNING
                         Number of deliveries put back into the queue within
                         `--lookback` that returns WARNING. A single one is a
                         mailbox that is full; a burst of them is the next hop
-                        being down. 0 turns the threshold off. Example:
-                        `--deferred-warning=5`. Default: 20
+                        being down. 0 turns the threshold off. Supports Nagios
+                        ranges. A plain number alerts at or above that value.
+                        Example: `--deferred-warning=5`. Default: 20
   --icinga-callback     Ask the monitoring server whether the service running
                         this check is acknowledged. Where it is, what this run
                         reports is remembered as already handled, so it no
@@ -264,20 +276,23 @@ options:
   --rejects-critical REJECTS_CRITICAL
                         Number of messages the server turned away within
                         `--lookback` that returns CRITICAL. 0 turns the
-                        threshold off. Example: `--rejects-critical=200`.
-                        Default: 60
+                        threshold off. Supports Nagios ranges. A plain number
+                        alerts at or above that value. Example: `--rejects-
+                        critical=200`. Default: 60
   --rejects-warning REJECTS_WARNING
                         Number of messages the server turned away within
                         `--lookback` that returns WARNING. Counted per source
                         address. A server that answers the internet turns mail
                         away all day and wants this raised. 0 turns the
-                        threshold off. Example: `--rejects-warning=50`.
-                        Default: 6
+                        threshold off. Supports Nagios ranges. A plain number
+                        alerts at or above that value. Example: `--rejects-
+                        warning=50`. Default: 6
   --relay-failures-critical RELAY_FAILURES_CRITICAL
                         Number of failed connections to the next hop within
                         `--lookback` that returns CRITICAL. 0 turns the
-                        threshold off. Example: `--relay-failures-
-                        critical=500`. Default: 200
+                        threshold off. Supports Nagios ranges. A plain number
+                        alerts at or above that value. Example: `--relay-
+                        failures-critical=500`. Default: 200
   --relay-failures-warning RELAY_FAILURES_WARNING
                         Number of failed connections to the next hop within
                         `--lookback` that returns WARNING. A host without an
@@ -285,7 +300,9 @@ options:
                         and delivers over IPv4 in the same second, so a single
                         one is not a failure; a relay that is really down
                         produces them by the dozen. 0 turns the threshold off.
-                        Example: `--relay-failures-warning=5`. Default: 20
+                        Supports Nagios ranges. A plain number alerts at or
+                        above that value. Example: `--relay-failures-
+                        warning=5`. Default: 20
   --server-log SERVER_LOG
                         Log source to read from. Accepts a file path,
                         `docker:CONTAINER`, `podman:CONTAINER`,
@@ -302,15 +319,17 @@ options:
   --tls-failures-critical TLS_FAILURES_CRITICAL
                         Number of TLS connections that did not come off within
                         `--lookback` that returns CRITICAL. 0 turns the
-                        threshold off. Example: `--tls-failures-critical=500`.
-                        Default: 200
+                        threshold off. Supports Nagios ranges. A plain number
+                        alerts at or above that value. Example: `--tls-
+                        failures-critical=500`. Default: 200
   --tls-failures-warning TLS_FAILURES_WARNING
                         Number of TLS connections that did not come off within
                         `--lookback` that returns WARNING. A single one is one
                         remote server having a bad day; a server that answers
                         the internet collects those all day. 0 turns the
-                        threshold off. Example: `--tls-failures-warning=5`.
-                        Default: 20
+                        threshold off. Supports Nagios ranges. A plain number
+                        alerts at or above that value. Example: `--tls-
+                        failures-warning=5`. Default: 20
   --warning-level {panic,fatal,error,warning,none}
                         Least severe Postfix log level that returns WARNING.
                         Each level includes everything more severe than
@@ -390,6 +409,8 @@ Read 74 lines from 1 source:
 
 
 ## States
+
+The event count thresholds accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. A plain `0` disables the threshold. Explicit ranges also apply to a window with no events. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
 
 * CRIT if a line carries a level of `--critical-level` or above (`panic` and `fatal` by default), except for a line logged between a stop Postfix announced and the start that followed it.
 * CRIT if the mail system did not start, until a later start or reload no longer reports it, or if the queue could not be written.

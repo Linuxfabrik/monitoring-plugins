@@ -47,17 +47,19 @@ disconnected sessions (closed connections without logging out); those idle for
 number of sessions of a type reaches its threshold; by default, every console
 session warns.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
-  -c, --critical CRIT   Threshold for the number of tty and pts sessions, in
+  -c CRIT, --critical CRIT
+                        Threshold for the number of tty and pts sessions, in
                         the format "tty,pts". Both values are required, `None`
                         leaves a threshold out. On Windows, you can
                         additionally specify a threshold for disconnected
-                        sessions in the format "tty,pts,disc". Alerts when the
-                        number reaches the threshold. Example:
-                        `--critical=3,10`. Default: [None, None, None]
+                        sessions in the format "tty,pts,disc". Supports Nagios
+                        ranges in each position. A number alerts at or above
+                        that count. Example: `--critical=3,10`. Default:
+                        [None, None, None]
   --grace-disconnected GRACE_DISCONNECTED
                         Windows only: how long a disconnected session may sit
                         idle before it counts towards the thresholds. A
@@ -69,13 +71,15 @@ options:
                         The status message and the exit code are unaffected,
                         so alerting keeps working while trending data is
                         dropped.
-  -w, --warning WARN    Threshold for the number of tty and pts sessions, in
+  -w WARN, --warning WARN
+                        Threshold for the number of tty and pts sessions, in
                         the format "tty,pts". Both values are required, `None`
                         leaves a threshold out. On Windows, you can
                         additionally specify a threshold for disconnected
-                        sessions in the format "tty,pts,disc". Alerts when the
-                        number reaches the threshold. Example:
-                        `--warning=1,5`. Default: [1, 20, 1]
+                        sessions in the format "tty,pts,disc". Supports Nagios
+                        ranges in each position. A number alerts at or above
+                        that count. Example: `--warning=1,5`. Default: [1, 20,
+                        1]
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/users/
@@ -148,7 +152,9 @@ sysadmin                                  4  Getr.     4+02:36  14.12.2026 08:59
 
 ## States
 
-* OK if the number of sessions of each type is below its warning threshold.
+Each position of `--warning` and `--critical` accepts [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
+
+* OK if no threshold alerts. When nobody is logged in, only explicit ranges are evaluated against zero.
 * WARN if the number of tty, pts, or disconnected sessions is >= `--warning` (default: `1,20,1`, so any console session warns).
 * CRIT if the number of tty, pts, or disconnected sessions is >= `--critical` (default: none).
 * A disconnected session counts towards the thresholds once it has been idle for `--grace-disconnected` (default: `24h`) or longer, or if its idle time cannot be read. `--grace-disconnected=0D` counts every disconnected session at once. The `disc` perfdata always holds all of them.

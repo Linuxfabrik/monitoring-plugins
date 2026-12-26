@@ -15,7 +15,7 @@ sys.path.insert(0, '..')
 import unittest
 
 import lib.lftest
-from lib.globals import STATE_CRIT, STATE_OK, STATE_WARN
+from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 # The load plugin normally calls `psutil.getloadavg()` and
 # `psutil.cpu_count()`. Its `--test` hook reads a JSON fixture of the
@@ -27,6 +27,26 @@ from lib.globals import STATE_CRIT, STATE_OK, STATE_WARN
 # `os.getloadavg()`); the plugin divides each by cpu_count before
 # building the message.
 TESTS = [
+    {
+        'id': 'warn-at-numeric-limit-but-not-at-range-end',
+        'test': 'stdout/warn-load15-above-warn,,0',
+        'params': '--warning=1.5 --critical=~:1.5',
+        'assert-retc': STATE_WARN,
+        'assert-in': [';1.5;~:1.5'],
+    },
+    {
+        'id': 'crit-inverted-range-at-upper-bound',
+        'test': 'stdout/warn-load15-above-warn,,0',
+        'params': '--warning=1.5 --critical=@1:1.5',
+        'assert-retc': STATE_CRIT,
+    },
+    {
+        'id': 'unknown-reversed-warning-even-if-critical',
+        'test': 'stdout/warn-load15-above-warn,,0',
+        'params': '--warning=2:1 --critical=1',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['Invalid range 2:1'],
+    },
     {
         'id': 'ok-idle-quad-core',
         'test': 'stdout/idle-quad-core,,0',

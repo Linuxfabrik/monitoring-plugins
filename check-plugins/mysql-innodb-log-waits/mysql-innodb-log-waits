@@ -21,7 +21,7 @@ import lib.human
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026083001'
+__version__ = '2026122601'
 
 DESCRIPTION = """Checks InnoDB redo log health in MySQL/MariaDB.
 
@@ -50,11 +50,11 @@ Deliberate deviation from MySQLTuner: MySQLTuner alerts and recommends increasin
 does not support that link, so this plugin treats write log efficiency as informational only and
 alerts solely on log waits. MySQLTuner does not look at redo log pressure at all."""
 
-DEFAULT_CRIT = 100  # %
+DEFAULT_CRIT = '100'  # %
 DEFAULT_DEFAULTS_FILE = '/var/spool/icinga2/.my.cnf'
 DEFAULT_DEFAULTS_GROUP = 'client'
 DEFAULT_TIMEOUT = 3
-DEFAULT_WARN = 87.5  # %
+DEFAULT_WARN = '87.5'  # %
 
 SQLITE_DB = 'linuxfabrik-monitoring-plugins-mysql-innodb-log-waits.db'
 
@@ -98,9 +98,9 @@ def parse_args():
         '--critical',
         help='Threshold for redo log pressure, in percent of the point where '
         'InnoDB starts to flush synchronously and holds back writing sessions. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Default: %(default)s',
         dest='CRIT',
-        type=float,
         default=DEFAULT_CRIT,
     )
 
@@ -140,9 +140,9 @@ def parse_args():
         '--warning',
         help='Threshold for redo log pressure, in percent of the point where '
         'InnoDB starts to flush synchronously and holds back writing sessions. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Default: %(default)s',
         dest='WARN',
-        type=float,
         default=DEFAULT_WARN,
     )
 
@@ -233,6 +233,20 @@ def sync_flush_age_mysql(redo_log_capacity, page_size):
     return sync_flush_age if sync_flush_age > 0 else None
 
 
+def alert_range(value):
+    """Preserve the numeric comparison: alert at or above a single bound."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value or value == '~' or value.lower() == 'none':
+        lib.base.cu('Expected a number or a Nagios range.', traceback=False)
+    spec = value if ':' in value or value.startswith('@') else f'@{value}:'
+    valid, reason = lib.base.match_range(0, spec)
+    if not valid:
+        lib.base.cu(f'Invalid range {value}: {reason}', traceback=False)
+    return spec
+
+
 def main():
     """The main function. This is where the magic happens."""
 
@@ -263,6 +277,9 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    args.CRIT_RANGE = alert_range(args.CRIT)
+    args.WARN_RANGE = alert_range(args.WARN)
 
     # fetch data
     mysql_connection = {
@@ -340,7 +357,9 @@ def main():
     redo_pressure_pct = None
     if redo_limit:
         redo_pressure_pct = round(redo_age / redo_limit * 100, 1)
-        redo_state = lib.base.get_state(redo_pressure_pct, args.WARN, args.CRIT)
+        redo_state = lib.base.get_state(
+            redo_pressure_pct, args.WARN_RANGE, args.CRIT_RANGE, _operator='range'
+        )
         state = lib.base.get_worst(state, redo_state)
         redo_msg = (
             f'InnoDB redo log pressure: {redo_pressure_pct}%'
@@ -363,10 +382,15 @@ def main():
                     'MySQL applies a new size while the server runs'
                     ' (`SET GLOBAL innodb_redo_log_capacity`)'
                 )
+            target = (
+                'the pressure stays within the configured limits'
+                if ':' in args.WARN or args.WARN.startswith('@')
+                else f'this stays below {args.WARN}%'
+            )
             recommendations.append(
                 f'Raise `{redo_log_knob}` above its current'
-                f' {lib.human.bytes2human(redo_log_size)} until this stays below'
-                f' {args.WARN}% under load, and persist the new value in the'
+                f' {lib.human.bytes2human(redo_log_size)} until {target}'
+                f' under load, and persist the new value in the'
                 f' server configuration. A common target is a redo log that holds'
                 f' about one hour of writes. {apply_hint}. Tradeoff: a larger redo'
                 f' log means longer crash recovery and more disk space'

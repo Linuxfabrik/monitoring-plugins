@@ -44,12 +44,14 @@ Checks for outdated Python packages installed via pip. Reports the number of
 packages with available updates and lists them. Alerts when the count exceeds
 the configured threshold.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
-  -c, --critical CRIT   CRIT threshold for the number of outdated packages.
-                        Default: 100
+  -c CRIT, --critical CRIT
+                        CRIT threshold for the number of outdated packages.
+                        Supports Nagios ranges. A plain number alerts at or
+                        above that value. Default: 100
   --exclude EXCLUDE     Package name to exclude from the output. Can be
                         specified multiple times.
   --extra-index-url EXTRA_INDEX_URL
@@ -86,8 +88,10 @@ options:
                         interpreter of that virtualenv is used to check for
                         updates inside it. Example: `--virtualenv=/opt/sphinx-
                         venv/bin/activate`.
-  -w, --warning WARN    WARN threshold for the number of outdated packages.
-                        Default: 10
+  -w WARN, --warning WARN
+                        WARN threshold for the number of outdated packages.
+                        Supports Nagios ranges. A plain number alerts at or
+                        above that value. Default: 10
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/pip-updates/
@@ -113,6 +117,8 @@ six     ! 1.15.0  ! 1.17.0 ! wheel
 
 
 ## States
+
+`--warning` and `--critical` accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
 
 * OK if the number of outdated packages is below the warning threshold.
 * WARN if the number of outdated packages is >= `--warning` (default: 10).

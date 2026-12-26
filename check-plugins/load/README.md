@@ -34,15 +34,22 @@ Load represents the average number of processes waiting in the run queue plus
 those currently executing. The values are normalized by dividing by the number
 of CPUs. Alerts when the load average exceeds the configured thresholds.
 
-options:
-  -h, --help           show this help message and exit
-  -V, --version        show program's version number and exit
-  --always-ok          Always returns OK.
-  -c, --critical CRIT  CRIT threshold for load15 per CPU. Default: 5.0
-  --no-perfdata        Suppress the performance data section from the output.
-                       The status message and the exit code are unaffected, so
-                       alerting keeps working while trending data is dropped.
-  -w, --warning WARN   WARN threshold for load15 per CPU. Default: 1.15
+optional arguments:
+  -h, --help            show this help message and exit
+  -V, --version         show program's version number and exit
+  --always-ok           Always returns OK.
+  -c CRIT, --critical CRIT
+                        CRIT threshold for load15 per CPU. Supports Nagios
+                        ranges. A plain number alerts at or above that value.
+                        Default: 5.0
+  --no-perfdata         Suppress the performance data section from the output.
+                        The status message and the exit code are unaffected,
+                        so alerting keeps working while trending data is
+                        dropped.
+  -w WARN, --warning WARN
+                        WARN threshold for load15 per CPU. Supports Nagios
+                        ranges. A plain number alerts at or above that value.
+                        Default: 1.15
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/load/
@@ -63,6 +70,8 @@ Avg per CPU: 0.11 0.12 0.09
 
 
 ## States
+
+`--warning` and `--critical` accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
 
 * OK if load15 per CPU is below `--warning` (default: 1.15).
 * WARN if load15 per CPU is >= `--warning` (default: 1.15).

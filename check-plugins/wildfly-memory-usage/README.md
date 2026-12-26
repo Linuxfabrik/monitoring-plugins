@@ -42,11 +42,13 @@ Checks Java heap and non-heap memory usage on a WildFly/JBoss AS server via
 its HTTP management API. Alerts when memory usage exceeds the configured
 thresholds.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
-  --critical CRIT       CRIT threshold in percent. Default: >= 90
+  --critical CRIT       CRIT threshold in percent. Supports Nagios ranges. A
+                        plain number alerts at or above that value. Default:
+                        90
   --insecure            This option explicitly allows insecure SSL
                         connections.
   --instance INSTANCE   WildFly instance (server-config) to check when running
@@ -60,7 +62,7 @@ options:
   --no-proxy            Do not use a proxy, not even one the environment
                         names. Overrides `--proxy`.
   --node NODE           WildFly node (host) when running in domain mode.
-  -p, --password PASSWORD
+  -p PASSWORD, --password PASSWORD
                         WildFly management API password.
   --proxy PROXY         Proxy to reach the target through. The scheme defaults
                         to `http` when omitted. Overrides the proxy the
@@ -77,7 +79,9 @@ options:
                         http://localhost:9990
   --username USERNAME   WildFly management API username. Default: wildfly-
                         monitoring
-  --warning WARN        WARN threshold in percent. Default: >= 80
+  --warning WARN        WARN threshold in percent. Supports Nagios ranges. A
+                        plain number alerts at or above that value. Default:
+                        80
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/wildfly-memory-usage/
@@ -98,6 +102,8 @@ Heap used: 18.04% (82.2MiB of 455.5MiB), Heap committed: 44.35% (202.0MiB of 455
 
 
 ## States
+
+`--warning` and `--critical` accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
 
 * OK if all memory usage percentages are below the warning threshold.
 * WARN or CRIT if heap or non-heap memory usage (used or committed) is >= `--warning` (default: 80) or >= `--critical` (default: 90).

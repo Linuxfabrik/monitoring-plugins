@@ -53,15 +53,17 @@ once it takes a relevant share of the memory, on replicas falling back to a
 full sync, and on OS-level misconfigurations such as overcommit and
 transparent huge pages.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
   --cacert CACERT       CA certificate file for TLS verification. Requires
                         `--tls`. Default: /etc/pki/tls/certs/rootCA.pem
-  -c, --critical CRIT   CRIT threshold for memory usage as a percentage.
-                        Default: >= None
-  -H, --hostname HOSTNAME
+  -c CRIT, --critical CRIT
+                        CRIT threshold for memory usage as a percentage.
+                        Supports Nagios ranges. A plain number alerts at or
+                        above that value. Default: None
+  -H HOSTNAME, --hostname HOSTNAME
                         Valkey server hostname. Default: 127.0.0.1
   --ignore-maxmemory0   Suppress the warning when Valkey maxmemory is set to 0
                         (unlimited).
@@ -79,7 +81,7 @@ options:
                         The status message and the exit code are unaffected,
                         so alerting keeps working while trending data is
                         dropped.
-  -p, --password PASSWORD
+  -p PASSWORD, --password PASSWORD
                         Password for Valkey server authentication.
   --port PORT           Valkey server port. Default: 6379
   --socket SOCKET       Valkey server Unix socket path. Overrides --hostname
@@ -90,8 +92,10 @@ options:
   --verbose             Makes this plugin verbose during the operation. Useful
                         for debugging and seeing what is going on under the
                         hood.
-  -w, --warning WARN    WARN threshold for memory usage as a percentage.
-                        Default: >= 90
+  -w WARN, --warning WARN
+                        WARN threshold for memory usage as a percentage.
+                        Supports Nagios ranges. A plain number alerts at or
+                        above that value. Default: 90
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/valkey-status/
@@ -123,8 +127,10 @@ not set to 1
 
 ## States
 
+`--warning` and `--critical` accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
+
 * OK if memory usage is below the warning threshold and no OS-level misconfigurations or memory findings are detected.
-* WARN or CRIT if memory usage exceeds `--warning` (default: 90) or `--critical` (default: None).
+* WARN or CRIT if memory usage reaches `--warning` (default: 90) or `--critical` (default: None).
 * WARN when `maxmemory` is 0 (unless `--ignore-maxmemory0`).
 * WARN on OS misconfigurations: `vm.overcommit_memory`, `transparent_hugepage`, `somaxconn` (each suppressible via the corresponding `--ignore-*` flag).
 * WARN if replicas were denied a partial resync since the previous check and had to fall back to a full sync, unless suppressed via `--ignore-sync-partial-err`. A denial before the previous check, still counted by the server until its restart, does not warn again.

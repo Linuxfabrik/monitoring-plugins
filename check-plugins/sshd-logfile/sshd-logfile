@@ -29,7 +29,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122201'
+__version__ = '2026122601'
 
 DESCRIPTION = """Scans the log of the OpenSSH server for the events an administrator has to
 act on: a server that refused to start, a host key it could not load, a key file it refused
@@ -72,22 +72,22 @@ Requires root or sudo."""
 # The window they are counted in is `--lookback`, whose default is those same ten
 # minutes. A host without such a system collects far more and wants them raised;
 # the README says by how much.
-DEFAULT_ABORTED_CONNECTIONS_CRITICAL = 2000
-DEFAULT_ABORTED_CONNECTIONS_WARNING = 200
-DEFAULT_ACCESS_DENIALS_CRITICAL = 60
-DEFAULT_ACCESS_DENIALS_WARNING = 6
-DEFAULT_AUTH_FAILURES_CRITICAL = 60
-DEFAULT_AUTH_FAILURES_WARNING = 6
+DEFAULT_ABORTED_CONNECTIONS_CRITICAL = '2000'
+DEFAULT_ABORTED_CONNECTIONS_WARNING = '200'
+DEFAULT_ACCESS_DENIALS_CRITICAL = '60'
+DEFAULT_ACCESS_DENIALS_WARNING = '6'
+DEFAULT_AUTH_FAILURES_CRITICAL = '60'
+DEFAULT_AUTH_FAILURES_WARNING = '6'
 DEFAULT_ICINGA_CALLBACK = False
 DEFAULT_INSECURE = True
-DEFAULT_INVALID_USERS_CRITICAL = 60
-DEFAULT_INVALID_USERS_WARNING = 6
+DEFAULT_INVALID_USERS_CRITICAL = '60'
+DEFAULT_INVALID_USERS_WARNING = '6'
 DEFAULT_LOOKBACK = 600  # seconds
 DEFAULT_NO_MATCH_SEVERITY = 'ok'
 DEFAULT_NO_PROXY = False
 DEFAULT_PER_SOURCE = True
-DEFAULT_THROTTLED_CONNECTIONS_CRITICAL = 10
-DEFAULT_THROTTLED_CONNECTIONS_WARNING = 1
+DEFAULT_THROTTLED_CONNECTIONS_CRITICAL = '10'
+DEFAULT_THROTTLED_CONNECTIONS_WARNING = '1'
 DEFAULT_TIMEOUT = 8
 
 ACK_RETENTION_DAYS = 30
@@ -619,10 +619,10 @@ def parse_args():
         help='Number of connections that ended before authentication within '
         '`--lookback` that returns CRITICAL. '
         '0 turns the threshold off. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Example: `--aborted-connections-critical=5000`. '
         'Default: %(default)s',
         dest='ABORTED_CONNECTIONS_CRITICAL',
-        type=int,
         default=DEFAULT_ABORTED_CONNECTIONS_CRITICAL,
     )
 
@@ -633,10 +633,10 @@ def parse_args():
         'Every host answering on the SSH port collects these all day, so this '
         'is meant to catch a scan starting and not the background noise. '
         '0 turns the threshold off. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Example: `--aborted-connections-warning=500`. '
         'Default: %(default)s',
         dest='ABORTED_CONNECTIONS_WARNING',
-        type=int,
         default=DEFAULT_ABORTED_CONNECTIONS_WARNING,
     )
 
@@ -645,10 +645,10 @@ def parse_args():
         help='Number of accounts turned away by policy within `--lookback` that '
         'returns CRITICAL. '
         '0 turns the threshold off. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Example: `--access-denials-critical=200`. '
         'Default: %(default)s',
         dest='ACCESS_DENIALS_CRITICAL',
-        type=int,
         default=DEFAULT_ACCESS_DENIALS_CRITICAL,
     )
 
@@ -659,10 +659,10 @@ def parse_args():
         'Counts the accounts that exist and that `AllowUsers`, `DenyUsers`, the '
         'group lists, a missing login shell or a locked password refused. '
         '0 turns the threshold off. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Example: `--access-denials-warning=1`. '
         'Default: %(default)s',
         dest='ACCESS_DENIALS_WARNING',
-        type=int,
         default=DEFAULT_ACCESS_DENIALS_WARNING,
     )
 
@@ -679,10 +679,10 @@ def parse_args():
         help='Number of failed authentications for accounts that exist within '
         '`--lookback` that returns CRITICAL. '
         '0 turns the threshold off. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Example: `--auth-failures-critical=200`. '
         'Default: %(default)s',
         dest='AUTH_FAILURES_CRITICAL',
-        type=int,
         default=DEFAULT_AUTH_FAILURES_CRITICAL,
     )
 
@@ -693,10 +693,10 @@ def parse_args():
         'Attempts for accounts that do not exist are counted by '
         '`--invalid-users-warning` instead. '
         '0 turns the threshold off. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Example: `--auth-failures-warning=5`. '
         'Default: %(default)s',
         dest='AUTH_FAILURES_WARNING',
-        type=int,
         default=DEFAULT_AUTH_FAILURES_WARNING,
     )
 
@@ -770,10 +770,10 @@ def parse_args():
         help='Number of logins attempted for accounts that do not exist within '
         '`--lookback` that returns CRITICAL. '
         '0 turns the threshold off. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Example: `--invalid-users-critical=500`. '
         'Default: %(default)s',
         dest='INVALID_USERS_CRITICAL',
-        type=int,
         default=DEFAULT_INVALID_USERS_CRITICAL,
     )
 
@@ -783,10 +783,10 @@ def parse_args():
         '`--lookback` that returns WARNING. '
         'Counted once per connection, however many passwords it went through. '
         '0 turns the threshold off. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Example: `--invalid-users-warning=50`. '
         'Default: %(default)s',
         dest='INVALID_USERS_WARNING',
-        type=int,
         default=DEFAULT_INVALID_USERS_WARNING,
     )
 
@@ -895,10 +895,10 @@ def parse_args():
         help='Number of connections refused for being past `MaxStartups` within '
         '`--lookback` that returns CRITICAL. '
         '0 turns the threshold off. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Example: `--throttled-connections-critical=50`. '
         'Default: %(default)s',
         dest='THROTTLED_CONNECTIONS_CRITICAL',
-        type=int,
         default=DEFAULT_THROTTLED_CONNECTIONS_CRITICAL,
     )
 
@@ -909,10 +909,10 @@ def parse_args():
         'These hit whoever connects next, an administrator included, which is '
         'why one of them is already worth reporting. '
         '0 turns the threshold off. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
         'Example: `--throttled-connections-warning=5`. '
         'Default: %(default)s',
         dest='THROTTLED_CONNECTIONS_WARNING',
-        type=int,
         default=DEFAULT_THROTTLED_CONNECTIONS_WARNING,
     )
 
@@ -1104,6 +1104,24 @@ def dedup_key(line):
     )
 
 
+def alert_range(value, empty=False):
+    """Preserve the numeric comparison: alert at or above a single bound."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value or value == '~' or value.lower() == 'none':
+        lib.base.cu('Expected a number or a Nagios range.', traceback=False)
+    explicit = ':' in value or value.startswith('@')
+    spec = value if explicit else f'@{value}:'
+    valid, reason = lib.base.match_range(0, spec)
+    if not valid:
+        lib.base.cu(f'Invalid range {value}: {reason}', traceback=False)
+    # An empty window used to skip numeric limits altogether.
+    if not explicit and (empty or float(value.rstrip('%')) == 0):
+        return None
+    return spec
+
+
 def main():
     """The main function. This is where the magic happens."""
 
@@ -1112,6 +1130,17 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    def rate_limits(event, empty=False):
+        return (
+            alert_range(getattr(args, event['warning']), empty),
+            alert_range(getattr(args, event['critical']), empty),
+        )
+
+    rate_ranges = {event['key']: rate_limits(event) for event in RATE_EVENTS}
+    empty_ranges = {
+        event['key']: rate_limits(event, empty=True) for event in RATE_EVENTS
+    }
 
     if args.LOOKBACK < 1:
         lib.base.cu('--lookback must be at least 1 second.')
@@ -1214,6 +1243,10 @@ def main():
         len(server_logs) == 1
         and sizes.get(result['sources'][0]['label']) == 0
         and not result['lines']
+        and not any(
+            lib.base.get_state(0, *bounds, _operator='range') != STATE_OK
+            for bounds in empty_ranges.values()
+        )
     ):
         # An empty log file is a deterministic "no events observed" state,
         # not an unknown one - typical right after logrotate fires.
@@ -1509,18 +1542,16 @@ def main():
             else None,
         )
         rate_counts[event['key']] = window['count']
-        rate_states[event['key']] = STATE_OK
         # Only what arrived within the rate window is worth a sentence: what the
         # rest of the window read holds is history, and the performance data
         # trends it.
-        if not window['total'] and not window['undated']:
-            continue
+        limits = rate_ranges if window['total'] or window['undated'] else empty_ranges
         rate_state = lib.base.get_state(
-            window['count'],
-            getattr(args, event['warning']) or None,
-            getattr(args, event['critical']) or None,
+            window['count'], *limits[event['key']], _operator='range'
         )
         rate_states[event['key']] = rate_state
+        if rate_state == STATE_OK and not window['total'] and not window['undated']:
+            continue
         state = lib.base.get_worst(state, rate_state)
         fact = f'{window["count"]} {lib.txt.pluralize(event["label"], window["count"])}'
         if window['busiest']:
@@ -1718,8 +1749,12 @@ def main():
             event['perfdata'],
             rate_counts[event['key']],
             uom=None,
-            warn=getattr(args, event['warning']) or None,
-            crit=getattr(args, event['critical']) or None,
+            warn=getattr(args, event['warning'])
+            if rate_ranges[event['key']][0] is not None
+            else None,
+            crit=getattr(args, event['critical'])
+            if rate_ranges[event['key']][1] is not None
+            else None,
             _min=0,
         )
     for item in LIFECYCLE:

@@ -24,14 +24,14 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026112201'
+__version__ = '2026122601'
 
 DESCRIPTION = """Checks for outdated Python packages installed via pip. Reports the number of packages
 with available updates and lists them. Alerts when the count exceeds the configured
 threshold."""
 
-DEFAULT_WARN = 10
-DEFAULT_CRIT = 100
+DEFAULT_WARN = '10'
+DEFAULT_CRIT = '100'
 DEFAULT_TIMEOUT = 50  # the command timeout of the basket is 60
 
 
@@ -61,10 +61,11 @@ def parse_args():
     parser.add_argument(
         '-c',
         '--critical',
-        help='CRIT threshold for the number of outdated packages. Default: %(default)s',
+        help='CRIT threshold for the number of outdated packages. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
+        'Default: %(default)s',
         dest='CRIT',
         default=DEFAULT_CRIT,
-        type=lib.args.int_or_none,
     )
 
     parser.add_argument(
@@ -177,10 +178,11 @@ def parse_args():
     parser.add_argument(
         '-w',
         '--warning',
-        help='WARN threshold for the number of outdated packages. Default: %(default)s',
+        help='WARN threshold for the number of outdated packages. '
+        'Supports Nagios ranges. A plain number alerts at or above that value. '
+        'Default: %(default)s',
         dest='WARN',
         default=DEFAULT_WARN,
-        type=lib.args.int_or_none,
     )
 
     args, _ = parser.parse_known_args()
@@ -205,6 +207,20 @@ def get_interpreter(virtualenv):
     return (True, python)
 
 
+def alert_range(value):
+    """Preserve the numeric comparison: alert at or above a single bound."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value or value == '~':
+        lib.base.cu('Expected a number or a Nagios range.', traceback=False)
+    spec = value if ':' in value or value.startswith('@') else f'@{value}:'
+    valid, reason = lib.base.match_range(0, spec)
+    if not valid:
+        lib.base.cu(f'Invalid range {value}: {reason}', traceback=False)
+    return spec
+
+
 def main():
     """The main function. This is where the magic happens."""
 
@@ -213,6 +229,13 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    if str(args.CRIT).strip().lower() == 'none':
+        args.CRIT = None
+    if str(args.WARN).strip().lower() == 'none':
+        args.WARN = None
+    args.CRIT_RANGE = alert_range(args.CRIT)
+    args.WARN_RANGE = alert_range(args.WARN)
 
     # set default values for append parameters that were not specified
     if args.EXTRA_INDEX_URL is None:
@@ -284,7 +307,9 @@ def main():
         packages = json.loads(stdout)
     except json.decoder.JSONDecodeError:
         lib.base.cu('Failed to parse JSON.')
-    state = lib.base.get_state(len(packages), args.WARN, args.CRIT)
+    state = lib.base.get_state(
+        len(packages), args.WARN_RANGE, args.CRIT_RANGE, _operator='range'
+    )
 
     # build the message
     perfdata = lib.base.get_perfdata(

@@ -41,8 +41,8 @@ usage: veeam-status [-h] [-V] [--always-ok] [-c CRIT]
                     [--max-backup-job-duration MAX_BACKUP_JOB_DURATION]
                     [--max-replica-job-duration MAX_REPLICA_JOB_DURATION]
                     [--no-insecure] [--no-perfdata] [--no-proxy] -p PASSWORD
-                    [--proxy PROXY] [--timeout TIMEOUT] [--url URL]
-                    --username USERNAME [-w WARN]
+                    [--proxy PROXY] [--timeout TIMEOUT] [--url URL] --username
+                    USERNAME [-w WARN]
                     [--warning-vm-lastest-states WARNING_VM_LASTEST_STATES]
                     [--warnings-job-runs WARNINGS_JOB_RUNS]
 
@@ -53,12 +53,14 @@ component status and recent job results. Alerts when a job run or a virtual
 machine failed, when a backup or replica job ran longer than expected, and
 when the usage of a backup repository crosses the thresholds.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
-  -c, --critical CRIT   CRIT threshold for backup repository usage as a
-                        percentage. Default: >= 90
+  -c CRIT, --critical CRIT
+                        CRIT threshold for backup repository usage as a
+                        percentage. Supports Nagios ranges. A plain number
+                        alerts at or above that value. Default: 90
   --failed-job-runs FAILED_JOB_RUNS
                         Veeam threshold for `FailedJobRuns`. Default: > 0.
   --failed-vm-lastest-states FAILED_VM_LASTEST_STATES
@@ -83,7 +85,7 @@ options:
                         dropped.
   --no-proxy            Do not use a proxy, not even one the environment
                         names. Overrides `--proxy`.
-  -p, --password PASSWORD
+  -p PASSWORD, --password PASSWORD
                         Veeam REST API password.
   --proxy PROXY         Proxy to reach the target through. The scheme defaults
                         to `http` when omitted. Overrides the proxy the
@@ -98,8 +100,10 @@ options:
   --timeout TIMEOUT     Network timeout in seconds. Default: 3 (seconds)
   --url URL             Veeam REST API URL. Default: https://localhost:9398
   --username USERNAME   Veeam REST API username. Default: Administrator
-  -w, --warning WARN    WARN threshold for backup repository usage as a
-                        percentage. Default: >= 80
+  -w WARN, --warning WARN
+                        WARN threshold for backup repository usage as a
+                        percentage. Supports Nagios ranges. A plain number
+                        alerts at or above that value. Default: 80
   --warning-vm-lastest-states WARNING_VM_LASTEST_STATES
                         Veeam threshold for `WarningVmLastestStates`. Default:
                         > 0.
@@ -162,6 +166,8 @@ WarningVmLastestStates      ! 3 [WARNING]
 
 
 ## States
+
+`--warning` and `--critical` accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
 
 * CRIT if `FailedJobRuns` > `--failed-job-runs` (default: 0).
 * CRIT if `FailedVmLastestStates` > `--failed-vm-lastest-states` (default: 0).

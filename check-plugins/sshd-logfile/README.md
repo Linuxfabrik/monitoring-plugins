@@ -114,46 +114,54 @@ end where logrotate last ran. A start sshd refused and a host key it could not
 load count until the next start that no longer reports them. Requires root or
 sudo.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --aborted-connections-critical ABORTED_CONNECTIONS_CRITICAL
                         Number of connections that ended before authentication
                         within `--lookback` that returns CRITICAL. 0 turns the
-                        threshold off. Example: `--aborted-connections-
-                        critical=5000`. Default: 2000
+                        threshold off. Supports Nagios ranges. A plain number
+                        alerts at or above that value. Example: `--aborted-
+                        connections-critical=5000`. Default: 2000
   --aborted-connections-warning ABORTED_CONNECTIONS_WARNING
                         Number of connections that ended before authentication
                         within `--lookback` that returns WARNING. Every host
                         answering on the SSH port collects these all day, so
                         this is meant to catch a scan starting and not the
-                        background noise. 0 turns the threshold off. Example:
-                        `--aborted-connections-warning=500`. Default: 200
+                        background noise. 0 turns the threshold off. Supports
+                        Nagios ranges. A plain number alerts at or above that
+                        value. Example: `--aborted-connections-warning=500`.
+                        Default: 200
   --access-denials-critical ACCESS_DENIALS_CRITICAL
                         Number of accounts turned away by policy within
                         `--lookback` that returns CRITICAL. 0 turns the
-                        threshold off. Example: `--access-denials-
-                        critical=200`. Default: 60
+                        threshold off. Supports Nagios ranges. A plain number
+                        alerts at or above that value. Example: `--access-
+                        denials-critical=200`. Default: 60
   --access-denials-warning ACCESS_DENIALS_WARNING
                         Number of accounts turned away by policy within
                         `--lookback` that returns WARNING. Counts the accounts
                         that exist and that `AllowUsers`, `DenyUsers`, the
                         group lists, a missing login shell or a locked
-                        password refused. 0 turns the threshold off. Example:
-                        `--access-denials-warning=1`. Default: 6
+                        password refused. 0 turns the threshold off. Supports
+                        Nagios ranges. A plain number alerts at or above that
+                        value. Example: `--access-denials-warning=1`. Default:
+                        6
   --always-ok           Always returns OK.
   --auth-failures-critical AUTH_FAILURES_CRITICAL
                         Number of failed authentications for accounts that
                         exist within `--lookback` that returns CRITICAL. 0
-                        turns the threshold off. Example: `--auth-failures-
-                        critical=200`. Default: 60
+                        turns the threshold off. Supports Nagios ranges. A
+                        plain number alerts at or above that value. Example:
+                        `--auth-failures-critical=200`. Default: 60
   --auth-failures-warning AUTH_FAILURES_WARNING
                         Number of failed authentications for accounts that
                         exist within `--lookback` that returns WARNING.
                         Attempts for accounts that do not exist are counted by
                         `--invalid-users-warning` instead. 0 turns the
-                        threshold off. Example: `--auth-failures-warning=5`.
-                        Default: 6
+                        threshold off. Supports Nagios ranges. A plain number
+                        alerts at or above that value. Example: `--auth-
+                        failures-warning=5`. Default: 6
   --icinga-callback     Ask the monitoring server whether the service running
                         this check is acknowledged. Where it is, what this run
                         reports is remembered as already handled, so it no
@@ -184,14 +192,17 @@ options:
   --invalid-users-critical INVALID_USERS_CRITICAL
                         Number of logins attempted for accounts that do not
                         exist within `--lookback` that returns CRITICAL. 0
-                        turns the threshold off. Example: `--invalid-users-
-                        critical=500`. Default: 60
+                        turns the threshold off. Supports Nagios ranges. A
+                        plain number alerts at or above that value. Example:
+                        `--invalid-users-critical=500`. Default: 60
   --invalid-users-warning INVALID_USERS_WARNING
                         Number of logins attempted for accounts that do not
                         exist within `--lookback` that returns WARNING.
                         Counted once per connection, however many passwords it
-                        went through. 0 turns the threshold off. Example:
-                        `--invalid-users-warning=50`. Default: 6
+                        went through. 0 turns the threshold off. Supports
+                        Nagios ranges. A plain number alerts at or above that
+                        value. Example: `--invalid-users-warning=50`. Default:
+                        6
   --lookback LOOKBACK   Failed authentications, invalid users, access denials,
                         throttled and aborted connections are counted within
                         this window rather than reported one by one. Time
@@ -269,16 +280,19 @@ options:
   --throttled-connections-critical THROTTLED_CONNECTIONS_CRITICAL
                         Number of connections refused for being past
                         `MaxStartups` within `--lookback` that returns
-                        CRITICAL. 0 turns the threshold off. Example:
-                        `--throttled-connections-critical=50`. Default: 10
+                        CRITICAL. 0 turns the threshold off. Supports Nagios
+                        ranges. A plain number alerts at or above that value.
+                        Example: `--throttled-connections-critical=50`.
+                        Default: 10
   --throttled-connections-warning THROTTLED_CONNECTIONS_WARNING
                         Number of connections refused for being past
                         `MaxStartups` within `--lookback` that returns
                         WARNING. These hit whoever connects next, an
                         administrator included, which is why one of them is
                         already worth reporting. 0 turns the threshold off.
-                        Example: `--throttled-connections-warning=5`. Default:
-                        1
+                        Supports Nagios ranges. A plain number alerts at or
+                        above that value. Example: `--throttled-connections-
+                        warning=5`. Default: 1
   --timeout TIMEOUT     Network timeout in seconds. Default: 8 (seconds)
 
 Documentation:
@@ -372,6 +386,8 @@ Read the most recent 30K lines from 2 sources:
 
 
 ## States
+
+The event count thresholds accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. A plain `0` disables the threshold. Explicit ranges also apply to a window with no events. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. The comparisons below describe plain values.
 
 * CRIT if the window holds a start sshd refused to complete: an address it could not bind, a configuration it rejected, a re-exec that failed, or the exit it takes when no host key is left. A later start that no longer reports it ends that.
 * CRIT if the window holds a key that was revoked and is still being offered.

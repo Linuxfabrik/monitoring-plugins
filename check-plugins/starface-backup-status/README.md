@@ -44,16 +44,18 @@ both IPv4 and IPv6. Data is cached to avoid overloading the PBX when multiple
 checks run in parallel. Alerts when the latest backup has failed or is too
 old.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
   --cache-expire CACHE_EXPIRE
                         The amount of time after which the credential/data
                         cache expires, in minutes. Default: 1
-  -c, --critical CRIT   CRIT threshold for the age of the last backup, in
-                        hours. Default: None
-  -H, --hostname HOSTNAME
+  -c CRIT, --critical CRIT
+                        CRIT threshold for the age of the last backup, in
+                        hours. Supports Nagios ranges. A plain number alerts
+                        at or above that value. Default: None
+  -H HOSTNAME, --hostname HOSTNAME
                         Starface PBX hostname or IP address. Default:
                         localhost
   --ipv6                Use IPv6.
@@ -63,8 +65,10 @@ options:
                         dropped.
   --port PORT           Starface PBX monitoring port. Default: 6556
   --timeout TIMEOUT     Network timeout in seconds. Default: 8 (seconds)
-  -w, --warning WARN    WARN threshold for the age of the last backup, in
-                        hours. Default: 24
+  -w WARN, --warning WARN
+                        WARN threshold for the age of the last backup, in
+                        hours. Supports Nagios ranges. A plain number alerts
+                        at or above that value. Default: 24
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/starface-backup-status/
@@ -86,10 +90,12 @@ Last Backup to [HDD] at 2021-06-21 01:14:07 (13h 45m ago) was successful.
 
 ## States
 
+`--warning` and `--critical` accept [Nagios ranges](../../THRESHOLDS.md). A plain number alerts at or above the specified value. For example, `@10:20` alerts from 10 through 20 inclusive. An invalid range returns UNKNOWN. Both forms use the age in fractional hours.
+
 * OK if the last backup was successful and its age is below the warning threshold.
-* WARN if the last backup age exceeds `--warning` (default: 24 hours).
+* WARN if the last backup age reaches `--warning` (default: 24 hours).
 * WARN if the last backup failed.
-* CRIT if the last backup age exceeds `--critical` (default: none).
+* CRIT if the last backup age reaches `--critical` (default: none).
 * `--always-ok` suppresses all alerts and always returns OK.
 
 
