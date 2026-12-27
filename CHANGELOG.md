@@ -34,6 +34,8 @@ Monitoring Plugins:
 * icinga-director-template-overrides: Lists where your own templates in the Icinga Director override the Linuxfabrik templates.
 * laravel-failed-jobs: Warns when queued jobs of a Laravel application failed for good and wait to be retried or removed.
 * laravel-logfile: Warns when a Laravel application logs uncaught exceptions or other errors.
+* mongodb-feature-compatibility: Warns when the featureCompatibilityVersion of MongoDB shows an unfinished upgrade or downgrade.
+* mongodb-version: Warns when MongoDB is end-of-life or a newer release is available.
 * regula-health: Warns when a Regula Document Reader or Face SDK service does not answer or has no valid license.
 * regula-version: Warns when a Regula Document Reader or Face SDK service lags behind the vendor's releases for too long.
 * rpm-database: Warns when the RPM database is broken, which stops dnf, yum and zypper.
@@ -117,6 +119,7 @@ Icinga Director:
 * libvirtd, virtqemud Service Sets: Also check the virtlogd socket; virtqemud also checks the network, secret and storage daemons.
 * MariaDB and MySQL Metrics Service Sets: Also check long-running queries, which moved there from the Schemas Service Sets.
 * Mastodon, Rocket.Chat Service Sets: The container services are now called `Mastodon Container` and `Rocket.Chat Container`, so their history starts over once.
+* MongoDB Service Set: Also checks the MongoDB version and the featureCompatibilityVersion.
 * needs-restarting: Alerts on a pending reboot or service restart only after 24 hours instead of 4 hours.
 * NFS Client Service Set: `NFS Mounts` runs with sudo, so it also reaches mounts below a directory closed to the monitoring user.
 * openstack-swift-stat: Sends notifications around the clock like the other OpenStack checks, instead of never.
