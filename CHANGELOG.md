@@ -161,6 +161,7 @@ Monitoring Plugins:
 * apache-httpd-logfile, mysql-logfile, php-fpm-logfile, postfix-logfile, sshd-logfile: An empty log right after a rotation no longer hides what the rotated log holds.
 * apache-httpd-security: A lock file in `/tmp` or a core dump directory in the document root gets the advice to move it, instead of a `chmod` that would break `/tmp`.
 * atlassian-statuspage: A maintenance that just started is reported as ongoing, whatever time zone the monitoring host is in.
+* dhcp-relayed: `Server ID` is the DHCP server instead of the PXE boot server, and a missing broadcast address shows as `n/a` instead of random bytes ([#1713](https://github.com/Linuxfabrik/monitoring-plugins/issues/1713), [#1714](https://github.com/Linuxfabrik/monitoring-plugins/issues/1714)).
 * dmesg: Ignores `SMBus base address uninitialized` on Intel hosts too.
 * grassfish-players, grassfish-screens: The age of the last access or update is no longer off by the UTC offset of the host.
 * graylog-version: No longer times out right after a reboot on RHEL 8.
