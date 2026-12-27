@@ -3,12 +3,13 @@
 
 ## Overview
 
-Checks the state of a specific systemd unit (service, socket, device, mount, timer, scope, etc.) via `systemctl show`. Verifies the active state, sub-state, load state, and unit file state against expected values. If the unit failed, the check says why, for example the exit status or the signal that killed it, and shows the last log lines of the unit.
+Checks the state of a specific systemd unit (service, socket, device, mount, timer, scope, etc.) via `systemctl show`. Verifies the active state, sub-state, load state, and unit file state against expected values. A shell-style pattern such as `tomcat@*.service` checks every loaded unit it matches, for example all instances of a template unit. If the unit failed, the check says why, for example the exit status or the signal that killed it, and shows the last log lines of the unit.
 
 **Important Notes:**
 
 * Best practice: specify `--activestate` and `--substate` at least
 * The `.service` suffix is optional for service units, but recommended
+* A pattern (`*`, `?`, `[...]`) in `--unit` is expanded by systemd against the units it has loaded: an enabled or running unit is loaded, a stopped and disabled one usually is not. A pattern that matches nothing alerts, because none of the units it describes is enabled or running
 * The `--machine` parameter connects to a local container by its name. A user name prefix (`user@container`) is refused, because it would let the caller of this root check act on behalf of any account
 
 **Data Collection:**
@@ -47,10 +48,12 @@ usage: systemd-unit [-h] [-V]
 
 Checks the state of a specific systemd unit (service, socket, device, mount,
 timer, scope, etc.) via systemctl. Verifies the active state, sub-state, load
-state, and unit file state against expected values. Alerts when the unit is
-not in the expected state, and if it failed, says why, for example the exit
-status or the signal that killed it, and shows its last log lines. Requires
-root or sudo.
+state, and unit file state against expected values. A shell-style pattern such
+as `tomcat@*.service` checks every loaded unit it matches, for example all
+instances of a template unit, and alerts if it matches none. Alerts when the
+unit is not in the expected state, and if it failed, says why, for example the
+exit status or the signal that killed it, and shows its last log lines.
+Requires root or sudo.
 
 options:
   -h, --help            show this help message and exit
@@ -78,7 +81,11 @@ options:
                         multiple times. If omitted or set to "None", the
                         unit's substate will not be checked.
   --unit UNIT           Systemd unit name to check (service, timer, mount,
-                        etc.). Required. Example: `--unit=sshd.service`.
+                        etc.). A shell-style pattern (`*`, `?`, `[...]`)
+                        checks every loaded unit it matches, for example all
+                        instances of a template unit. Required. Example:
+                        `--unit=sshd.service`. Example:
+                        `--unit=tomcat@*.service`.
   --unitfilestate {None,bad,disabled,empty,enabled,enabled-runtime,generated,indirect,linked,linked-runtime,masked,masked-runtime,static,transient}
                         Expected systemd UnitFileState. If set to "empty",
                         checks exactly for `UnitFileState=""`. If omitted or
@@ -128,6 +135,20 @@ Is this service with instance name "server" running?
 
 ```bash
 ./systemd-unit --substate=running --unit=openvpn-server@server.service
+```
+
+Are all instances of this template unit running and enabled, whatever their names?
+
+```bash
+./systemd-unit --activestate=active --substate=running --unitfilestate=enabled --unit='tomcat@*.service'
+```
+
+Output (pattern):
+
+```text
+2 units matching `tomcat@*.service` in the expected state:
+* tomcat@public.service is loaded, active, running
+* tomcat@author.service is loaded, active, running
 ```
 
 Is this service absent/uninstalled?
@@ -189,9 +210,9 @@ Show the log with `sudo journalctl --boot=0 --unit=httpd.service`
 ## States
 
 * OK if all checked states match the expected values.
-* WARN (default) if any checked state does not match the expected value.
+* WARN (default) if any checked state does not match the expected value, or if a pattern in `--unit` matches no loaded unit.
 * CRIT if `--severity=crit` is set and any checked state does not match.
-* UNKNOWN if `--machine` carries a user name part (`user@container`).
+* UNKNOWN if `--machine` carries a user name part (`user@container`), or if `--unit` starts with `-`.
 
 
 ## Perfdata / Metrics

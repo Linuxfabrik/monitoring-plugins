@@ -20,7 +20,7 @@ import unittest
 
 import lib.base
 import lib.shell
-from lib.globals import STATE_CRIT, STATE_OK, STATE_WARN
+from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 
 def touch(tmpdir, name, seconds_ago):
@@ -67,8 +67,79 @@ class TestCheck(unittest.TestCase):
             '--critical',
             '10',
         ]
-        _stdout, stderr, retc = lib.base.coe(lib.shell.shell_exec(cmd))
+        stdout, stderr, retc = lib.base.coe(lib.shell.shell_exec(cmd))
         self.assertEqual(stderr, '')
+        self.assertIn('No files found.', stdout)
+        self.assertEqual(retc, STATE_UNKNOWN)
+
+    def test_unknown_glob_matches_nothing(self):
+        tmpdir = tempfile.mkdtemp()
+
+        cmd = [
+            sys.executable,
+            '../file-age',
+            '--filename',
+            f'{tmpdir}/*',
+            '--warning',
+            '5',
+            '--critical',
+            '10',
+        ]
+        stdout, stderr, retc = lib.base.coe(lib.shell.shell_exec(cmd))
+        self.assertEqual(stderr, '')
+        self.assertIn('No files found.', stdout)
+        self.assertEqual(retc, STATE_UNKNOWN)
+
+    def test_ok_glob_matches_nothing_always_ok(self):
+        tmpdir = tempfile.mkdtemp()
+
+        cmd = [
+            sys.executable,
+            '../file-age',
+            '--always-ok',
+            '--filename',
+            f'{tmpdir}/*',
+        ]
+        stdout, stderr, retc = lib.base.coe(lib.shell.shell_exec(cmd))
+        self.assertEqual(stderr, '')
+        self.assertIn('No files found.', stdout)
+        self.assertEqual(retc, STATE_OK)
+
+    def test_unknown_glob_matches_nothing_default_counts_passed(self):
+        # a service definition may pass the default count thresholds explicitly
+        tmpdir = tempfile.mkdtemp()
+
+        cmd = [
+            sys.executable,
+            '../file-age',
+            '--critical-count',
+            '0',
+            '--filename',
+            f'{tmpdir}/*',
+            '--warning-count',
+            '0',
+        ]
+        stdout, stderr, retc = lib.base.coe(lib.shell.shell_exec(cmd))
+        self.assertEqual(stderr, '')
+        self.assertIn('No files found.', stdout)
+        self.assertEqual(retc, STATE_UNKNOWN)
+
+    def test_ok_glob_matches_nothing_count_range_set(self):
+        # `0:0` allows as many items outside the age range as the default `0`, but is a
+        # count threshold of the admin, so no item at all is judged by it
+        tmpdir = tempfile.mkdtemp()
+
+        cmd = [
+            sys.executable,
+            '../file-age',
+            '--critical-count',
+            '0:0',
+            '--filename',
+            f'{tmpdir}/*',
+        ]
+        stdout, stderr, retc = lib.base.coe(lib.shell.shell_exec(cmd))
+        self.assertEqual(stderr, '')
+        self.assertIn('Age of 0 items checked', stdout)
         self.assertEqual(retc, STATE_OK)
 
     def test_case1_warning(self):

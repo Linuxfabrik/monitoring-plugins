@@ -3,7 +3,7 @@
 
 ## Overview
 
-Checks each backup device (slot) across all Infomaniak Swiss Backup products via the Infomaniak API. Alerts when storage usage exceeds the configured thresholds or when a device reports an error state. Devices can be filtered by customer, name, tag, or user.
+Checks each backup device (slot) across all Infomaniak Swiss Backup products via the Infomaniak API. Alerts when storage usage exceeds the configured thresholds or when a device reports an error state. Devices can be filtered by customer, name, tag, or user. API answers are kept in a local cache for `--cache-expire` minutes, so several checks against the same account, for example one per customer, share one set of API requests and stay below the API rate limit.
 
 **Important Notes:**
 
@@ -21,6 +21,8 @@ Checks each backup device (slot) across all Infomaniak Swiss Backup products via
 **Data Collection:**
 
 * Queries the Infomaniak API for all Swiss Backup products and their device slots
+* Caches every successful API answer in a local SQLite database for `--cache-expire` minutes (default: 10). The cache is shared by `infomaniak-swiss-backup-devices` and `infomaniak-swiss-backup-products` and by all checks that use the same token
+* To monitor one customer per service, run the check once per customer and ignore every other tag with a negative lookahead, for example `--ignore-tag='^(?!tag03$)'`. In an Icinga custom variable, write the `$` as `$$`
 * Requires a Bearer Token with scope "swiss-backup" from Infomaniak
 * Output table is sorted by the "Tags" column
 
@@ -41,7 +43,8 @@ Checks each backup device (slot) across all Infomaniak Swiss Backup products via
 
 ```text
 usage: infomaniak-swiss-backup-devices [-h] [-V] --account-id ACCOUNT_ID
-                                       [--always-ok] [-c CRIT]
+                                       [--always-ok]
+                                       [--cache-expire CACHE_EXPIRE] [-c CRIT]
                                        [--ignore-customer IGNORE_CUSTOMER]
                                        [--ignore-name IGNORE_NAME]
                                        [--ignore-tag IGNORE_TAG]
@@ -55,7 +58,10 @@ usage: infomaniak-swiss-backup-devices [-h] [-V] --account-id ACCOUNT_ID
 Checks each backup device (slot) across all Infomaniak Swiss Backup products
 via the Infomaniak API. Alerts when storage usage exceeds the configured
 thresholds or when a device reports an error state. Devices can be filtered by
-customer, name, tag, or user.
+customer, name, tag, or user. API answers are kept in a local cache for
+`--cache-expire` minutes, so several checks against the same account, for
+example one per customer, share one set of API requests and stay below the API
+rate limit.
 
 options:
   -h, --help            show this help message and exit
@@ -63,6 +69,10 @@ options:
   --account-id ACCOUNT_ID
                         Infomaniak account ID.
   --always-ok           Always returns OK.
+  --cache-expire CACHE_EXPIRE
+                        The amount of time after which the credential/data
+                        cache expires, in minutes. `0` disables the cache.
+                        Default: 10
   -c, --critical CRIT   CRIT threshold in percent. Default: >= 95
   --ignore-customer IGNORE_CUSTOMER
                         Any device whose product customer name matches this

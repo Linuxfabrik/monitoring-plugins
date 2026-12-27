@@ -17,9 +17,9 @@ an actual MariaDB server and let the plugin talk to it over TCP.
 
 Per CONTRIBUTING's "Combine container tests with fixtures" rule,
 this file holds only the happy-path integration test. We seed the
-container's `test` DB with one empty InnoDB table so the plugin
-sees at least one table on the default engine - otherwise it would
-warn "InnoDB is enabled but isn't being used. Add skip-innodb to ...".
+container's `test` DB with one empty InnoDB and one empty MyISAM
+table, so that filtering either away shows both sides of the "InnoDB
+is enabled but no InnoDB tables exist" rule.
 
 The test matrix is defined by the Containerfiles under
 `containerfiles/`. Each file is a Containerfile (typically a
@@ -63,7 +63,10 @@ def _check_image(test, containerfile):
     print(f'\n=== Testing {containerfile} ===', flush=True)
     with lib.lftest.run_mysql_compatible_from_containerfile(
         path,
-        seed='CREATE TABLE seed_innodb (id INT PRIMARY KEY) ENGINE=InnoDB',
+        seed=(
+            'CREATE TABLE seed_innodb (id INT PRIMARY KEY) ENGINE=InnoDB; '
+            'CREATE TABLE seed_myisam (id INT PRIMARY KEY) ENGINE=MyISAM'
+        ),
     ) as (_container, defaults_file):
 
         def run(*extra_args):
@@ -87,7 +90,7 @@ def _check_image(test, containerfile):
         returncode, combined = run()
         test.assertEqual(returncode, STATE_OK)
         test.assertIn('Everything is ok.', combined)
-        test.assertIn('1 table across 1 engine', combined)
+        test.assertIn('2 tables across 2 engines', combined)
 
         # --lengthy renders the per-engine table, which is where the engine
         # name shows up at all.
@@ -98,9 +101,16 @@ def _check_image(test, containerfile):
         # Filtering away the only InnoDB table leaves the server with InnoDB
         # enabled but unused, which is exactly the WARN path. Proves the
         # per-engine aggregate is built from the surviving tables.
-        returncode, combined = run(r'--ignore=^test\.')
+        returncode, combined = run(r'--ignore=^test\.seed_innodb$')
         test.assertEqual(returncode, STATE_WARN)
         test.assertIn('no `InnoDB` tables exist', combined)
+
+        # A server without a single table, as it is before the application is
+        # installed, says nothing about engines.
+        returncode, combined = run(r'--ignore=^test\.')
+        test.assertEqual(returncode, STATE_OK)
+        test.assertIn('0 tables across 0 engines', combined)
+        test.assertNotIn('no `InnoDB` tables exist', combined)
 
         # --match keeps it, so the aggregate is not simply dropping
         # everything it sees.

@@ -3,19 +3,19 @@
 
 ## Overview
 
-Monitors a Redis server via the `INFO` command, reporting memory usage, fragmentation ratio, keyspace hit rate, connected clients, replication status, and persistence state. Alerts on memory consumption, high fragmentation, low hit rates, and OS-level misconfigurations such as overcommit and transparent huge pages. Includes Redis Memory Doctor diagnostics when available.
+Monitors a Redis server via the `INFO` command, reporting memory usage, fragmentation ratio, keyspace hit rate, connected clients, replication status, and persistence state. Alerts on memory consumption, on memory the server holds beyond its data (fragmentation, client and replica buffers, Lua scripts) once it takes a relevant share of the memory, on replicas falling back to a full sync, and on OS-level misconfigurations such as overcommit and transparent huge pages.
 
 **Important Notes:**
 
-* Tested on Redis 3.0+
+* Supports Redis 5.0.3 and newer
+* Memory the server holds beyond its data counts once it reaches 100 MiB and 20% of `maxmemory` (of the system memory without `maxmemory`). Each finding names its most likely cause and what to do, see [Troubleshooting](#memory-the-server-holds-beyond-its-data).
 * Requires the `redis-cli` command-line tool
 * The `*_per_second` and `cpu_*` metrics are rates between two check runs, kept per server, so they appear from the second run on and are missing for one run after a restart of Redis
 * `--verbose` appends the `INFO` answer below the result, one field per line
-* "I'm here to keep you safe, Sam. I want to help you." comes from the character GERTY in the movie "Moon" (2009)
 
 **Data Collection:**
 
-* Executes `redis-cli info default` and `redis-cli memory doctor` against the target Redis instance
+* Executes `redis-cli info default` against the target Redis instance
 * Connects via hostname/port (default: 127.0.0.1:6379) or Unix socket
 * Supports authentication (username/password) and TLS connections
 * Reads OS-level settings from `/proc/sys/vm/overcommit_memory`, `/sys/kernel/mm/transparent_hugepage/enabled`, `/proc/sys/net/core/somaxconn`, and `/proc/sys/net/ipv4/tcp_max_syn_backlog`
@@ -47,9 +47,11 @@ usage: redis-status [-h] [-V] [--always-ok] [--cacert CACERT] [-c CRIT]
 
 Monitors a Redis server via the INFO command. Reports memory usage,
 fragmentation ratio, keyspace hit rate, connected clients, replication status,
-and persistence state. Alerts on memory consumption, high fragmentation, low
-hit rates, and OS-level misconfigurations such as overcommit and transparent
-huge pages. Includes Redis Memory Doctor diagnostics when available.
+and persistence state. Alerts on memory consumption, on memory the server
+holds beyond its data (fragmentation, client and replica buffers, Lua scripts)
+once it takes a relevant share of the memory, on replicas falling back to a
+full sync, and on OS-level misconfigurations such as overcommit and
+transparent huge pages.
 
 options:
   -h, --help            show this help message and exit
@@ -112,31 +114,20 @@ https://linuxfabrik.github.io/monitoring-plugins/check-plugins/redis-status/
 Output:
 
 ```text
-Redis v5.0.3, standalone mode on 127.0.0.1:6379, /etc/redis.conf, up 4m 25s, 100.9% memory usage
-[WARNING] (9.6MiB/9.5MiB, 9.6MiB peak, 19.6MiB RSS), maxmemory-policy=noeviction, 3 DBs
-(db0 db3 db4) with 10 keys, 0 evicted keys, 0 expired keys, hit rate 100.0%
-(3M hits, 0 misses), vm.overcommit_memory is not set to 1, kernel transparent_hugepage is not
-set to "madvise" or "never", net.core.somaxconn (128) is lower than net.ipv4.tcp_max_syn_backlog
-(256). Sam, I detected a few issues in this Redis instance memory implants:
-
- * High total RSS: This instance has a memory fragmentation and RSS overhead greater than 1.4
- (this means that the Resident Set Size of the Redis process is much larger than the sum of the
-logical allocations Redis performed). This problem is usually due either to a large peak
-memory (check if there is a peak memory entry above in the report) or may result from a workload
-that causes the allocator to fragment memory a lot. If the problem is a large peak memory, then
-there is no issue. Otherwise, make sure you are using the Jemalloc allocator and not the default
-libc malloc. Note: The currently used allocator is "jemalloc-5.1.0".
-
-I'm here to keep you safe, Sam. I want to help you.
+Redis v8.2.12, standalone mode on 127.0.0.1:6379, up 18s, 21.2% memory usage (108.4MiB/512.0MiB,
+354.6MiB peak, 364.8MiB RSS), maxmemory-policy=noeviction, 1 DB (db0) with 600000 keys, 0 evicted
+keys, 0 expired keys, hit rate 0% (0 hits, 0 misses), vm.overcommit_memory is not set to 1, 256.4MiB
+RSS beyond the data (mostly fragmentation, `CONFIG SET activedefrag yes` compacts it, builds against
+the system jemalloc (Debian, Ubuntu) refuse that and need a restart) [WARNING]
 ```
 
 
 ## States
 
-* OK if memory usage is below the warning threshold and no OS-level misconfigurations are detected.
+* OK if memory usage is below the warning threshold and no OS-level misconfigurations or memory findings are detected.
 * WARN or CRIT if memory usage exceeds the configured thresholds (default: WARN >= 90%).
 * WARN when `maxmemory` is set to 0 (unlimited), unless suppressed via `--ignore-maxmemory0`.
-* WARN on memory issues reported by Redis Memory Doctor (except harmless peak-only or jemalloc cases).
+* WARN if the server holds memory beyond its data (RSS the data does not explain, client buffers, replica buffers, Lua scripts) of at least 100 MiB and 20% of `maxmemory`, or of the system memory without `maxmemory`.
 * WARN if replicas were denied a partial resync since the previous check and had to fall back to a full sync, unless suppressed via `--ignore-sync-partial-err`. A denial before the previous check, still counted by the server until its restart, does not warn again.
 * WARN on OS-level misconfigurations (`vm.overcommit_memory`, transparent huge pages, `somaxconn`), each individually suppressible.
 * WARN if `redis-cli` cannot reach the server, or gets no answer within `--timeout`.
@@ -218,6 +209,19 @@ A replica lost its connection to this primary, asked to continue where it left o
 1. Look for the reason in the Redis log of the primary: `for lack of backlog` or `Replication ID mismatch`.
 2. On `for lack of backlog`, the replication backlog is too small to cover the time a replica is away. Raise `repl-backlog-size` in `redis.conf` (the default is 1 MB), or at runtime with `redis-cli config set repl-backlog-size 64mb`.
 3. On `Replication ID mismatch`, the primary changed its replication history, for example after a restart without persistence. Check why the primary restarted or lost its data.
+
+### Memory the server holds beyond its data
+
+`RSS beyond the data`, `client buffers use`, `replica buffers use`, `Lua scripts use`
+
+The server holds memory that is not its data, and it takes at least 100 MiB and 20% of `maxmemory`. The finding names the most likely cause:
+
+1. `mostly fragmentation`: deleted or shrunk keys left the allocator's pages half empty. `redis-cli config set activedefrag yes` compacts them at runtime, and `activedefrag yes` in the configuration keeps it that way. A server built against the system jemalloc (the Debian and Ubuntu packages) refuses this; there only a restart returns the memory.
+2. `mostly pages the allocator keeps`: free pages and the allocator's own metadata, typically after a peak. `redis-cli memory purge` returns the free pages (Redis 6.0 and newer do this on their own after 10 seconds). The metadata only goes away with a restart.
+3. `mostly memory outside the allocator`: memory of Lua scripts before Redis 7.4 or of modules. `redis-cli module list` shows the loaded modules.
+4. `client buffers use`: normal clients hold large output or query buffers, typically a Pub/Sub subscriber that does not read fast enough or a client sending large pipelines. `redis-cli client list` shows them with a large `omem` or `qbuf`. These buffers count towards `maxmemory` and push out keys.
+5. `replica buffers use`: a replica does not keep up and the primary buffers what it has not received yet. Compare `master_repl_offset` with the `offset` of each replica in `redis-cli info replication`, then check the network and the load of that replica.
+6. `Lua scripts use`: the application generates a new script per call instead of passing the variable parts as `KEYS` and `ARGV`. Fix the application, `redis-cli script flush` empties the cache in the meantime.
 
 ## Credits, License
 

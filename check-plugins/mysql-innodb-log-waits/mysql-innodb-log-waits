@@ -21,7 +21,7 @@ import lib.human
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026083001'
+__version__ = '2026122701'
 
 DESCRIPTION = """Checks InnoDB redo log health in MySQL/MariaDB.
 
@@ -432,12 +432,14 @@ def main():
 
     msg = '\n\n'.join(sections)
 
-    # Per-CONTRIBUTING: counters are emitted as in-plugin per-second deltas instead
-    # of `uom='c'`. The percentages above are ratios of cumulative values and stay
-    # correct even with the cumulative source readings.
+    # Per docs/developer-guide/output.md: counters are emitted as in-plugin per-second
+    # deltas instead of `uom='c'`. The percentages above are ratios of cumulative values
+    # and stay correct even with the cumulative source readings.
     rates = lib.db_sqlite.per_second_deltas(
         SQLITE_DB,
-        'mysql-innodb-log-waits',
+        # one baseline per server, so two servers checked from the same host do
+        # not compute a rate from each other's counters
+        f'{args.DEFAULTS_FILE}:{args.DEFAULTS_GROUP}',
         {
             'innodb_log_waits': log_waits,
             'innodb_log_writes': log_writes,

@@ -26,7 +26,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026082802'
+__version__ = '2026122203'
 
 DESCRIPTION = """Lists the OpenStack Nova compute instances (virtual servers) of a project and
 reports the status of every one of them. Alerts when an instance sits in a status that needs
@@ -476,9 +476,7 @@ def is_filtered_out(server, filters):
     """
     for field, (match, ignore) in filters.items():
         value = server.get(FILTER_FIELDS[field][0]) or ''
-        if match and not any(item.search(value) for item in match):
-            return True
-        if any(item.search(value) for item in ignore):
+        if not lib.txt.is_wanted(value, match, ignore):
             return True
     return False
 
@@ -532,7 +530,10 @@ def get_power_mismatch(server, status):
 def get_timestamp(server, key):
     """Return an API timestamp as `YYYY-MM-DD hh:mm:ss`, or an empty string.
 
-    An instance whose cell did not answer is reported without these fields.
+    An instance whose cell did not answer is reported without these fields. The value
+    is in UTC, whatever zone this host is in: `utils.isotime()` formats `created` and
+    `updated` from a UTC value and marks it with the `Z` dropped here (verified
+    against the Nova source, 34.0.0.0rc1).
     """
     value = server.get(key) or ''
     return value.replace('T', ' ').replace('Z', '')
@@ -609,9 +610,7 @@ def main():
     # analyze data
     for server in servers:
         name = server.get('name') or server.get('id', '')
-        if compiled_match and not any(item.search(name) for item in compiled_match):
-            continue
-        if any(item.search(name) for item in compiled_ignore):
+        if not lib.txt.is_wanted(name, compiled_match, compiled_ignore):
             continue
         if is_filtered_out(server, filters):
             continue
@@ -664,7 +663,7 @@ def main():
             item[key] = stamp
             if stamp:
                 ago = lib.human.seconds2human(
-                    lib.time.timestrdiff(lib.time.now(as_type='iso'), stamp),
+                    lib.time.timestrdiff(lib.time.now(as_type='iso-utc'), stamp),
                 )
                 item[key] = f'{stamp} ({ago} ago)'
         if args.BRIEF and server_state == STATE_OK:
@@ -675,8 +674,12 @@ def main():
     if compiled_match or compiled_ignore:
         if not sum(status_count.values()):
             lib.base.oao(
-                f'{len(servers)} {lib.txt.pluralize("instance", len(servers))} in this '
-                f'project, all filtered out by `--match` or `--ignore`.',
+                lib.txt.filtered_out(
+                    f'{len(servers)} {lib.txt.pluralize("instance", len(servers))}'
+                    ' in this project',
+                    [item.get('name') or item.get('id', '') for item in servers],
+                    [('--match', args.MATCH), ('--ignore', args.IGNORE)],
+                ),
                 lib.base.str2state(args.NO_MATCH_SEVERITY),
                 always_ok=args.ALWAYS_OK,
             )
@@ -714,7 +717,7 @@ def main():
         )
     if last_update:
         ago = lib.human.seconds2human(
-            lib.time.timestrdiff(lib.time.now(as_type='iso'), last_update),
+            lib.time.timestrdiff(lib.time.now(as_type='iso-utc'), last_update),
         )
         msg += f' Last status change {last_update} UTC ({ago} ago).'
 

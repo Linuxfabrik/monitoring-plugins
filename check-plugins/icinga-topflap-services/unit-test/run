@@ -50,6 +50,13 @@ TESTS = [
         'assert-regex': r'Uptime +! 3 +! \[OK\]',
     },
     {
+        'id': 'unknown-negative-lookback',
+        'test': 'stdout/past-downtime,,0',
+        'params': '--lookback=-5',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['--lookback must be at least 1 second.'],
+    },
+    {
         'id': 'warn-range-threshold',
         'test': 'stdout/past-downtime,,0',
         'params': '--lookback=259200 --warning=@3:3',
@@ -64,9 +71,16 @@ TESTS = [
         'assert-regex': r'Uptime +! 3 +! \[CRITICAL\]',
     },
     {
-        'id': 'warn-host-downtime-does-not-cover-service',
+        'id': 'ok-host-downtime-below-default-warning',
         'test': 'stdout/host-downtime,,0',
         'params': '--lookback=259200',
+        'assert-retc': STATE_OK,
+        'assert-regex': r'Uptime +! 8 +! \[OK\]',
+    },
+    {
+        'id': 'warn-host-downtime-does-not-cover-service',
+        'test': 'stdout/host-downtime,,0',
+        'params': '--lookback=259200 --warning=7',
         'assert-retc': STATE_WARN,
         'assert-regex': r'Uptime +! 8 +! \[WARNING\]',
     },

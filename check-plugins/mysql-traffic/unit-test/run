@@ -20,6 +20,11 @@ this file holds only the happy-path integration test. A freshly
 booted, idle MariaDB sees only the plugin's own test query as
 traffic, which is STATE_OK with the plugin's defaults.
 
+It also covers what all `mysql-*` checks with rates share: the counters
+are saved per database server. Two servers get one option group each in
+a common option file, and a server's first run must not compute a rate
+from what the run against the other server saved.
+
 The test matrix is defined by the Containerfiles under
 `containerfiles/`. Each file is a Containerfile (typically a
 one-line `FROM`) and gets built once via testcontainers'
@@ -36,6 +41,8 @@ Requirements:
 import os
 import subprocess  # nosec B404 - the test runs commands from argv lists, never through a shell
 import sys
+import tempfile
+import time
 import unittest
 
 sys.path.insert(0, '..')
@@ -54,6 +61,63 @@ CONTAINERFILES = sorted(
 
 class TestCheck(unittest.TestCase):
     pass
+
+
+def _run_plugin(cmd, tmpdir=None):
+    """Run the plugin and return its return code and output.
+
+    With `tmpdir`, the run saves its counters there instead of in the place the
+    other runs share.
+    """
+    env = dict(os.environ)
+    if tmpdir is not None:
+        env['TMPDIR'] = tmpdir
+    result = subprocess.run(  # nosec B603 - argv list, no shell
+        cmd,
+        cwd=HERE,
+        capture_output=True,
+        env=env,
+        text=True,
+    )
+    combined = result.stdout + result.stderr
+    print(f'{" ".join(cmd[1:])}:\n{combined.strip()}', flush=True)
+    return result.returncode, combined
+
+
+def _check_two_servers(test, defaults_file_a, defaults_file_b):
+    """Check two servers that have one option group each in a common option file."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        defaults_file = os.path.join(tmpdir, 'my.cnf')
+        with open(defaults_file, 'w', encoding='utf-8') as f:
+            for group, source in (
+                ('server-a', defaults_file_a),
+                ('server-b', defaults_file_b),
+            ):
+                with open(source, encoding='utf-8') as g:
+                    f.write(g.read().replace('[client]', f'[{group}]') + '\n')
+        os.chmod(defaults_file, 0o600)
+        cmd = ['python3', '../mysql-traffic', f'--defaults-file={defaults_file}']
+        cmd_a = [*cmd, '--defaults-group=server-a']
+        cmd_b = [*cmd, '--defaults-group=server-b']
+
+        # Every run adds to the counters of its server. Ten runs that save nothing
+        # where the others look put server B ahead of server A, so a rate computed
+        # from A's counters would be positive and would be reported.
+        for _ in range(10):
+            _run_plugin(cmd_b, tmpdir=tmpdir)
+
+        # rates need two runs at least one second apart
+        _retc, combined = _run_plugin(cmd_a)
+        test.assertNotIn('_per_second', combined)
+        time.sleep(2)
+        retc, combined = _run_plugin(cmd_b)
+        test.assertEqual(retc, STATE_OK)
+        test.assertNotIn('_per_second', combined)
+        time.sleep(2)
+        for cmd in (cmd_a, cmd_b):
+            retc, combined = _run_plugin(cmd)
+            test.assertEqual(retc, STATE_OK)
+            test.assertIn('mysql_bytes_sent_per_second', combined)
 
 
 def _check_image(test, containerfile):
@@ -81,6 +145,13 @@ def _check_image(test, containerfile):
 
         test.assertEqual(result.returncode, STATE_OK)
         test.assertIn("|'mysql_", combined)
+
+        # a second server next to the first one
+        with lib.lftest.run_mysql_compatible_from_containerfile(path) as (
+            _container,
+            defaults_file_b,
+        ):
+            _check_two_servers(test, defaults_file, defaults_file_b)
 
 
 lib.lftest.attach_each(TestCheck, CONTAINERFILES, _check_image)

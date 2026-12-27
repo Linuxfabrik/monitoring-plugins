@@ -21,7 +21,7 @@ import lib.human
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026083001'
+__version__ = '2026122701'
 
 DESCRIPTION = """Reports MySQL/MariaDB traffic statistics: uptime, queries per second, total connections,
 bytes transferred, and the SELECT-vs-write ratio. The figures are reported for trending
@@ -208,13 +208,15 @@ def main():
         _min=0,
     )
 
-    # Per-CONTRIBUTING: emit cumulative counters as in-plugin per-second
-    # deltas (computed against a local SQLite cache) instead of cumulative
+    # Per docs/developer-guide/output.md: emit cumulative counters as in-plugin
+    # per-second deltas (computed against a local SQLite cache) instead of cumulative
     # `c` counters that force Grafana to do non_negative_difference() per
     # panel. The deltas appear from the second check run onwards.
     rates = lib.db_sqlite.per_second_deltas(
         SQLITE_DB,
-        'mysql-traffic',
+        # one baseline per server, so two servers checked from the same host do
+        # not compute a rate from each other's counters
+        f'{args.DEFAULTS_FILE}:{args.DEFAULTS_GROUP}',
         {
             'bytes_received': bytes_received,
             'bytes_sent': bytes_sent,

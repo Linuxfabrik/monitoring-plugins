@@ -27,7 +27,7 @@ import lib.version
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102501'
+__version__ = '2026122701'
 
 DESCRIPTION = """Checks the Icinga Web 2 modules installed on this host against their
 releases on GitHub, so a module installed from a tarball or a Git checkout does not
@@ -212,7 +212,8 @@ def parse_args():
 
     parser.add_argument(
         '--insecure',
-        help=lib.args.help('--insecure'),
+        help='Has no effect, accepted for compatibility. '
+        'The certificate of GitHub is always verified.',
         dest='INSECURE',
         action='store_true',
         default=DEFAULT_INSECURE,
@@ -482,7 +483,6 @@ def get_latest(repo, args, header, github):
         user,
         name,
         header=header,
-        insecure=args.INSECURE,
         no_proxy=args.NO_PROXY,
         proxy=args.PROXY,
         timeout=args.TIMEOUT,
@@ -494,7 +494,6 @@ def get_latest(repo, args, header, github):
             user,
             name,
             header=header,
-            insecure=args.INSECURE,
             no_proxy=args.NO_PROXY,
             proxy=args.PROXY,
             timeout=args.TIMEOUT,
@@ -552,7 +551,6 @@ def get_commits_behind(repo, version, args, header, github):
                 base,
                 branch,
                 header=header,
-                insecure=args.INSECURE,
                 no_proxy=args.NO_PROXY,
                 proxy=args.PROXY,
                 timeout=args.TIMEOUT,
@@ -610,7 +608,7 @@ def main():
     token = args.TOKEN
     if args.TEST is None:
         if args.TOKEN_FILE:
-            token = lib.base.coe(lib.args.load_secret(args.TOKEN_FILE, '--token-file'))
+            token = lib.args.load_secret(args.TOKEN_FILE, '--token-file')
     else:
         # do not call the package manager or GitHub, put in test data
         github = lib.lftest.test_json(args.TEST, f'{args.TEST[0]}-github')
@@ -651,9 +649,7 @@ def main():
             continue
         # Filter modules. --match (include) is applied first, then --ignore (exclude),
         # so a module hit by --ignore is dropped even if it also matches --match.
-        if compiled_match and not any(item.search(name) for item in compiled_match):
-            continue
-        if any(item.search(name) for item in compiled_ignore):
+        if not lib.txt.is_wanted(name, compiled_match, compiled_ignore):
             continue
 
         checked += 1

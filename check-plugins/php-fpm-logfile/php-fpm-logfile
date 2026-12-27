@@ -29,11 +29,11 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026110201'
+__version__ = '2026122201'
 
 DESCRIPTION = """Scans the PHP-FPM error log for the events an administrator has to act
-on: rejected configurations, worker crashes, workers killed with SIGKILL, requests that
-ran into `request_terminate_timeout` or `request_slowlog_timeout`, workers that hang after
+on: rejected configurations, worker crashes, workers killed by the kernel's OOM killer,
+requests that ran into `request_terminate_timeout` or `request_slowlog_timeout`, workers that hang after
 the SIGTERM such a timeout sent, workers that waited on a connection the web server never
 sent a request over, pools that hit `pm.max_children`, PHP fatal errors, and the
 emergency reload PHP-FPM performs after repeated worker failures. Startups, reloads and
@@ -52,6 +52,10 @@ What is left is counted by the level PHP-FPM writes at the head of the line: `AL
 `--warning-level` move. The events named above carry their own state and are counted there
 and nowhere else, because the level says nothing about what happened. A
 message that merely contains the word "error" never counts.
+A worker that died on SIGKILL is looked up in the kernel log of the journal, because
+PHP-FPM ends an idle worker that does not leave when the pool shrinks the same way the
+OOM killer ends one, and its error log shows no difference. Only the OOM kill alerts;
+where the kernel log cannot answer, the check alerts and names both causes.
 The log is read either from a file, from a systemd unit (`systemd:`) or from a
 container (`docker:`/`podman:`/`kubectl:`). `--server-log` may be given several times,
 and everything named is then read as one window. Without it the file path is taken from
@@ -62,6 +66,7 @@ never reaches the error log. What both hold is counted once. The most recent
 rotated file is read along with the live one, so the window does not end where
 logrotate last ran. PHP's own messages go to the `error_log` file each pool names, which
 is read along with it; only its fatal errors are counted there.
+A start PHP-FPM refused counts until it is running again.
 Requires root or sudo."""
 
 # What `--critical-level` and `--warning-level` accept on top of the levels
@@ -94,16 +99,19 @@ MAXLINES = 30000  # maximum log lines to consider from the end of the source
 # logrotate runs. One covers a daily rotation with room to spare.
 ROTATED_FILES = 1
 
+# A start PHP-FPM refused ends in `FPM initialization failed`, which `fpm_init()`
+# in `sapi/fpm/fpm/fpm.c` writes after the line that says what it rejected,
+# within the same second. A later `fpm is running` has fixed it, so those lines
+# stop counting there instead of when they rotate out. The margin only absorbs
+# the time a syslog daemon and the journal may stamp the same moment apart.
+INIT_FAILED_REGEX = re.compile(r'^FPM initialization failed')
+START_MARGIN = 1  # seconds
+
 # The unit the distributions run PHP-FPM as. Only the fixed locations systemd
 # reads unit files from are looked at, and only for the names the distributions
 # use, so nothing a log or a configuration file holds can point the check at
 # another unit.
 UNIT_CANDIDATES = ('php-fpm.service', 'php*-fpm.service')
-UNIT_DIRECTORIES = (
-    '/etc/systemd/system',
-    '/usr/lib/systemd/system',
-    '/lib/systemd/system',
-)
 
 # How long a path may be in the summary before it is abbreviated for display.
 # The paths the distributions use fit within it untouched; a host serving a
@@ -171,6 +179,22 @@ LEVEL_REGEX = re.compile(
 TIMESTAMP_REGEX = re.compile(r'\[(\d{2}-\w{3}-\d{4} \d{2}:\d{2}:\d{2})\]')
 TIMESTAMP_FORMAT = '%d-%b-%Y %H:%M:%S'
 
+# What differs between two lines saying the same thing, for grouping them in a
+# listing: the time at the head, in either of the two shapes above, the process
+# a worker runs as, how long it ran, and the figures of the spawn message. The
+# pool, the script and the request stay, because they are what tells one problem
+# from another.
+LEADING_TIMESTAMP_REGEX = re.compile(r'^\[\d{2}-\w{3}-\d{4} [\d:.]+(?: [^\]\s]+)?\]\s*')
+MESSAGE_MASKS = (
+    (re.compile(r'\b(child|pid) \d+'), r'\1 *'),
+    (re.compile(r'\(\d+(?:\.\d+)? sec\)'), '(* sec)'),
+    (re.compile(r'after \d+(?:\.\d+)? seconds'), 'after * seconds'),
+    (
+        re.compile(r'spawning \d+ children, there are \d+ idle, and \d+ total'),
+        'spawning * children, there are * idle, and * total',
+    ),
+)
+
 # What PHP itself writes into the `error_log` of a pool: `[05-Oct-2026 04:03:05
 # Europe/Zurich] PHP Fatal error:  Uncaught ...`, and the same prefix in front of
 # what an application hands to `error_log()`. The time is in the zone of
@@ -193,6 +217,33 @@ TIMEOUT_WORKER_REGEX = re.compile(
     r'\[pool ([^\]]+)\] child (\d+), script .* execution timed out'
 )
 EXIT_WORKER_REGEX = re.compile(r'\[pool ([^\]]+)\] child (\d+) exited')
+
+# PHP-FPM writes the same line for a worker the kernel's OOM killer took and for an
+# idle worker it killed itself (see `worker_kills` below), so the kernel log has to
+# say which one it was. The kernel reports every OOM kill as `<reason>: Killed
+# process <pid> (<comm>) total-vm:...` at `err` (`__oom_kill_process()` in
+# `mm/oom_kill.c`), whatever the reason: `Out of memory`, `Memory cgroup out of
+# memory` and `Out of memory (oom_kill_allocating_task)`. The other processes it
+# kills for sharing the victim's memory get no line, which does not matter here:
+# PHP-FPM forks its workers, so none of them shares another one's. Reproduced with
+# php-fpm 8.0.30 on Rocky 9 under a memory limit, kernel 7.3 on Fedora 44.
+KILLED_WORKER_REGEX = re.compile(r'child (\d+) exited on signal 9 \(SIGKILL')
+OOM_KILL_REGEX = re.compile(r' kernel: .*Killed process (\d+) \(([^)]*)\)')
+# What the kernel calls a PHP-FPM process: the name of the binary, which the RHEL
+# family ships as `php-fpm` and the Debian family as `php-fpm8.2`.
+OOM_COMM_PREFIX = 'php-fpm'
+# The kernel logs the kill and PHP-FPM logs the exit once it has reaped the worker.
+# Both landed in the same second in every reproduction; a host out of memory may
+# take longer to tear a large process down.
+OOM_KILL_TOLERANCE = 10  # seconds
+# How far before the first killed worker the kernel log is read. A PHP-FPM in a
+# container logs into a bind-mounted file in the time zone of the container, which
+# may be up to a day off the host's.
+KERNEL_LOG_MARGIN = 86400  # seconds
+# Time zones are whole multiples of a quarter of an hour apart.
+TIMEZONE_STEP = 900  # seconds
+# Stands in for the output of `journalctl` below `--config-root`.
+KERNEL_LOG_FIXTURE = '/var/log/journal/kernel.txt'
 
 # The levels that say something is wrong, worst first. Which of them raise which
 # state is left to `--critical-level` and `--warning-level`: a pool that logs one
@@ -217,8 +268,8 @@ EVENTS = (
         'perfdata': 'php_fpm_worker_crashes',
         # `SIGQUIT` is how PHP-FPM ends a worker gracefully and `SIGTERM` is how
         # it terminates one that ran over `request_terminate_timeout` (which logs
-        # a line of its own), so both are ordinary. `SIGKILL` is counted as a
-        # killed worker below, because PHP-FPM sends it itself. Every other
+        # a line of its own), so both are ordinary. `SIGKILL` is looked at
+        # separately below, because PHP-FPM sends it itself. Every other
         # signal is one PHP-FPM never sends its workers, so the worker died on a
         # fault. The lookahead also lets the line through when PHP-FPM has no
         # name for the signal and prints an empty pair of brackets.
@@ -229,17 +280,40 @@ EVENTS = (
         ),
     },
     {
+        'key': 'oom_kills',
+        'label': 'OOM kill',
+        'perfdata': 'php_fpm_oom_kills',
+        # A killed worker the kernel log has an OOM kill for. Not matched by a
+        # pattern but by pairing the line with the kernel log, see main().
+        'regex': None,
+        'state': STATE_WARN,
+        'recommendation': (
+            'The kernel killed workers because memory ran out, and the requests'
+            ' they were serving are lost; compare `pm.max_children` times the'
+            ' memory one worker takes with what the host or its memory limit'
+            ' leaves for PHP-FPM, and look in the access log of the web server for'
+            ' the request that grew, at the timestamps above'
+        ),
+    },
+    {
         'key': 'worker_kills',
         'label': 'killed worker',
         'perfdata': 'php_fpm_worker_kills',
         # PHP-FPM sends `SIGKILL` itself to an idle worker that is still alive
         # one maintenance tick (a second) after the `SIGQUIT` that was to shrink
-        # the pool (`fpm_pctl_kill_idle_child()` in php-src): the worker did not
-        # end when told to, which is what a host short of memory looks like. The
-        # `SIGKILL` that ends a reload or stop never shows up here, because
-        # `fpm_children_bury()` logs every exit at `DEBUG` while the master is not
-        # in its normal state. The kernel's OOM killer sends the same signal, and
-        # the log line cannot tell the two apart (verified against php-8.3.31).
+        # the pool (`fpm_pctl_kill_idle_child()` in php-src, since php-8.0.19):
+        # the worker did not end when told to, which a large or swapped-out
+        # worker does not manage within a second. No request is lost, because
+        # only a worker waiting for one is picked. The `SIGKILL` that ends a
+        # reload or stop never shows up here, because `fpm_children_bury()` logs
+        # every exit at `DEBUG` while the master is not in its normal state. The
+        # kernel's OOM killer sends the same signal, and the log line is the
+        # same in both cases, followed by the same `child N started` (verified
+        # against php-8.3.31, both reproduced with php-fpm 8.0.30 on Rocky 9).
+        # Every such line starts out here. main() then asks the kernel log and
+        # moves it to the OOM kills above or to the idle kills among the
+        # lifecycle markers below; what stays is what the kernel log could not
+        # answer for, and that keeps alerting with both causes named.
         'regex': re.compile(r'exited on signal 9 \(SIGKILL'),
         'state': STATE_WARN,
         'recommendation': (
@@ -310,7 +384,15 @@ EVENTS = (
             r'|the maximum number of processes has been reached',
             re.IGNORECASE,
         ),
-        # A pool that ran full once and recovered is a queue of a few seconds:
+        # The line does not say that a client waited. A `dynamic` pool logs it
+        # as soon as fewer than `pm.min_spare_servers` workers are idle and no
+        # further one may be forked, so with a reserve of three it appears
+        # while two workers are still free; only an `ondemand` pool logs it on
+        # a connection it cannot hand a worker. The line that would report a
+        # listen queue is compiled out (`#if 0`). Verified against
+        # `fpm_process_ctl.c` of php-src 8.7-dev, and on PHP 8.5 on Rocky 10,
+        # where a pool logged it with `max listen queue: 0` on its status page.
+        # A pool that ran full once and recovered is a peak of a few seconds:
         # an editor's backend page firing a dozen parallel requests at a pool
         # of five does it. PHP-FPM logs the line once and only again after the
         # pool has spawned a worker in between (`warn_max_children` in
@@ -325,7 +407,9 @@ EVENTS = (
         # then multiplies the memory the pool can claim and hands the next
         # burst more of it.
         'recommendation': (
-            'A pool ran out of workers and clients waited in the listen queue;'
+            'A pool reached its worker limit, which a `dynamic` pool logs as'
+            ' soon as it cannot refill its idle reserve, so whether clients'
+            ' waited shows only `max listen queue` in php-fpm-status;'
             ' before raising `pm.max_children` (or `process.max`), check whether'
             ' workers were stuck (request timeouts or hung workers above, a'
             ' stalled database or NFS mount) or a crawler drove the load (web'
@@ -473,6 +557,17 @@ LIFECYCLE = (
         'perfdata': 'php_fpm_shutdowns',
         'regex': re.compile(r'^exiting, bye-bye!'),
         'verb': 'detected',
+    },
+    {
+        'key': 'idle_kills',
+        'label': 'worker',
+        'perfdata': 'php_fpm_idle_kills',
+        # A killed worker the kernel log has no OOM kill for, which leaves
+        # PHP-FPM shrinking the pool (see `worker_kills` above) and a `kill` by
+        # hand. Neither is a problem, so it is counted and shown without
+        # alerting. Not matched by a pattern, see main().
+        'regex': None,
+        'verb': 'killed with SIGKILL, not by the OOM killer',
     },
 )
 
@@ -826,6 +921,121 @@ def get_log_file_real_path(config_root=''):
     return None
 
 
+def get_oom_kills(since, timeout, config_root=''):
+    """Return the OOM kills the kernel logged since `since`, or None.
+
+    None says the kernel log cannot answer: no journal on this host, a journal
+    that does not reach back to `since`, or one this account may not read in
+    full. An empty list is an answer, and it says nothing was killed.
+
+    Both commands are fixed apart from the timestamp, which this check formats
+    itself, so nothing a log holds reaches the command line.
+    """
+    if config_root:
+        success, stdout = lib.disk.read_file(f'{config_root}{KERNEL_LOG_FIXTURE}')
+        if not success:
+            return None
+    else:
+        if not lib.logsource.systemd_booted():
+            return None
+        cmd = ['journalctl', '--no-pager', '--output=short-iso', '--quiet']
+        stamp = f'{since:%Y-%m-%d %H:%M:%S}'
+        # An entry from before the window, whoever wrote it, says the journal
+        # reaches back that far. Without one, no OOM kill in the answer below
+        # could just as well mean that it has been rotated away. `--reverse`
+        # is needed: without it, systemd 239 picks the last entry of the whole
+        # journal, finds it past `--until` and prints nothing. Verified against
+        # systemd 239 on RHEL 8 and systemd 259 on Fedora 44.
+        success, result = lib.shell.shell_exec(
+            [*cmd, '--lines=1', '--reverse', f'--until={stamp}'], timeout=timeout
+        )
+        if not success or result[2] != 0 or result[1].strip() or not result[0].strip():
+            return None
+        # `err` and worse only: that is where the kernel logs the kill, and it
+        # keeps the packets a firewall logs by the thousand out of the answer.
+        # journalctl says on standard error when it shows only what this account
+        # may see, which is not the kernel log, so that counts as no answer.
+        # Verified against systemd 259 on Fedora 44.
+        success, result = lib.shell.shell_exec(
+            [*cmd, '--priority=err', f'--since={stamp}', '_TRANSPORT=kernel'],
+            timeout=timeout,
+        )
+        if not success or result[2] != 0 or result[1].strip():
+            return None
+        stdout = result[0]
+    kills = []
+    for line in stdout.splitlines():
+        match = OOM_KILL_REGEX.search(line)
+        killed_at = lib.logsource.timestamp(line)
+        if match and killed_at is not None:
+            kills.append(
+                {'at': killed_at, 'comm': match.group(2), 'pid': match.group(1)}
+            )
+    return kills
+
+
+def split_kills(lines, oom_kills):
+    """Tell the killed workers the OOM killer took from the ones it did not.
+
+    Returns the lines in three lists: OOM kills, idle kills, and those that
+    cannot be told apart.
+
+    A line pairs with an OOM kill the kernel logged around the same time, for
+    the same PID or for a process named like PHP-FPM. The name counts because a
+    PHP-FPM in a container knows its workers by other PIDs than the kernel does.
+    Such a container may also log in another time zone than the host. A line
+    that is a whole time zone offset away from an OOM kill of a PHP-FPM process
+    nothing else pairs with is therefore not declared harmless.
+    """
+    if oom_kills is None:
+        return [], [], lines
+    rest = []
+    for line in lines:
+        worker = KILLED_WORKER_REGEX.search(line)
+        rest.append(
+            {
+                'at': lib.logsource.timestamp(line, parse_timestamp),
+                'line': line,
+                'pid': worker.group(1) if worker else None,
+            }
+        )
+    oom, remaining = [], []
+    for kill in oom_kills:
+        # The kernel logs the kill first and PHP-FPM the exit after it, a second
+        # of rounding aside. Of several workers killed that close together, the
+        # one with the PID the kernel names is taken, else the first to exit.
+        candidates = [
+            item
+            for item in rest
+            if item['at'] is not None
+            and -1 <= (item['at'] - kill['at']).total_seconds() <= OOM_KILL_TOLERANCE
+            and (item['pid'] == kill['pid'] or kill['comm'].startswith(OOM_COMM_PREFIX))
+        ]
+        if not candidates:
+            remaining.append(kill)
+            continue
+        hit = min(candidates, key=lambda item: (item['pid'] != kill['pid'], item['at']))
+        rest.remove(hit)
+        oom.append(hit['line'])
+    shifted = [
+        kill['at'] for kill in remaining if kill['comm'].startswith(OOM_COMM_PREFIX)
+    ]
+    idle, unexplained = [], []
+    for item in rest:
+        if item['at'] is None or any(
+            abs(
+                (offset := (at - item['at']).total_seconds())
+                - round(offset / TIMEZONE_STEP) * TIMEZONE_STEP
+            )
+            <= OOM_KILL_TOLERANCE
+            for at in shifted
+        ):
+            unexplained.append(item['line'])
+        else:
+            idle.append(item['line'])
+    return oom, idle, unexplained
+
+
 def get_pool_error_logs(allowed_roots, config_root=''):
     """Return the existing `error_log` files the PHP-FPM pools name for PHP itself.
 
@@ -860,6 +1070,16 @@ def get_pool_error_logs(allowed_roots, config_root=''):
                 if lib.disk.file_exists(path, allow_empty=True):
                     found.append(path)
     return found
+
+
+def get_message(log_line):
+    """Return what a line says, with everything that differs between two lines
+    saying the same thing masked, see MESSAGE_MASKS."""
+    message = lib.logsource.strip_syslog_prefix(log_line)
+    message = LEADING_TIMESTAMP_REGEX.sub('', message)
+    for regex, replacement in MESSAGE_MASKS:
+        message = regex.sub(replacement, message)
+    return message
 
 
 def parse_timestamp(log_line):
@@ -899,6 +1119,40 @@ def parse_timestamp(log_line):
         return None
 
 
+def get_fixed_start_lines(levels, startups):
+    """Return the level lines of a refused start that a later start has fixed.
+
+    What PHP-FPM rejects while it starts is logged at `ERROR` or `ALERT`, and it
+    is the start's problem rather than the running pool's: once PHP-FPM is
+    running again, the lines say nothing about it any more.
+    """
+    failed_at = []
+    for line in levels.get('ERROR', []):
+        match = LEVEL_REGEX.search(line)
+        if match and INIT_FAILED_REGEX.search(match.group(2)):
+            moment = lib.logsource.timestamp(line, parse_timestamp)
+            if moment is not None:
+                failed_at.append(moment.replace(tzinfo=None))
+    if not failed_at:
+        return set()
+    margin = datetime.timedelta(seconds=START_MARGIN)
+    start_lines = []
+    for lines in levels.values():
+        for line in lines:
+            moment = lib.logsource.timestamp(line, parse_timestamp)
+            if moment is None:
+                continue
+            moment = moment.replace(tzinfo=None)
+            if any(moment <= failed <= moment + margin for failed in failed_at):
+                start_lines.append(line)
+    current = set(
+        lib.logsource.since_last(
+            start_lines, startups, parse_timestamp, margin=START_MARGIN
+        )
+    )
+    return {line for line in start_lines if line not in current}
+
+
 def get_level_states(critical_level, warning_level):
     """Map every counted level to the state it raises.
 
@@ -915,32 +1169,6 @@ def get_level_states(critical_level, warning_level):
         else:
             states[level] = STATE_OK
     return states
-
-
-def get_units(config_root=''):
-    """Return the PHP-FPM units this host has a unit file for.
-
-    A unit file two names point at is one unit: the MariaDB package ships
-    `mysqld.service` and `mysql.service` as symlinks to `mariadb.service`, and
-    reading that journal three times would count every line three times.
-    """
-    # A unit file says only that a package shipped one: hosts with another init
-    # system carry them too, and have no journal to read ([#1544]).
-    if not lib.logsource.systemd_booted(config_root):
-        return []
-    found = []
-    seen = set()
-    for candidate in UNIT_CANDIDATES:
-        for directory in UNIT_DIRECTORIES:
-            for filename in lib.disk.glob(f'{config_root}{directory}/{candidate}'):
-                if not lib.disk.file_exists(filename, allow_empty=True):
-                    continue
-                identity = os.path.realpath(filename)
-                if identity in seen:
-                    continue
-                seen.add(identity)
-                found.append(os.path.basename(filename))
-    return found
 
 
 def dedup_key(line):
@@ -965,6 +1193,10 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    if args.LOOKBACK < 1:
+        lib.base.cu('--lookback must be at least 1 second.')
+
     # The hidden --config-root points the unit tests at a fixture tree. This check
     # runs as root, so only a tree inside its own unit-test/ directory counts: any
     # other would let a caller learn which files exist on the host.
@@ -1015,7 +1247,10 @@ def main():
         )
         server_logs = [found_log] if found_log else []
         server_logs += get_pool_error_logs(allowed_roots, args.CONFIG_ROOT)
-        server_logs += [f'systemd:{unit}' for unit in get_units(args.CONFIG_ROOT)]
+        server_logs += [
+            f'systemd:{unit}'
+            for unit in lib.logsource.find_units(UNIT_CANDIDATES, args.CONFIG_ROOT)
+        ]
     if not server_logs:
         lib.base.cu(
             'Found no PHP-FPM error log. Set `error_log` in the PHP-FPM '
@@ -1023,11 +1258,20 @@ def main():
             'parameter.'
         )
     if SYSLOG_TARGET in server_logs:
+        # The unit this host runs PHP-FPM as, so the hint works as given; Debian
+        # and Ubuntu name it after the PHP version.
+        units = lib.logsource.find_units(UNIT_CANDIDATES, args.CONFIG_ROOT)
+        if units:
+            unit_hint = f'`--server-log=systemd:{units[0]}`'
+        else:
+            unit_hint = (
+                '`--server-log=systemd:php-fpm.service`, on Debian and Ubuntu '
+                'for example `systemd:php8.2-fpm.service`'
+            )
         lib.base.cu(
             '`error_log` is set to syslog, so the log is not a file this check '
-            'can open. Point `--server-log` at the systemd unit '
-            '(`--server-log=systemd:php-fpm.service`) or at the file the syslog '
-            'daemon writes.'
+            f'can open. Point `--server-log` at the systemd unit ({unit_hint}) '
+            'or at the file the syslog daemon writes.'
         )
 
     # No position is kept on purpose: this check reports on a window of the log,
@@ -1160,11 +1404,9 @@ def main():
     in_php_message = False
     for log_line in result['lines']:
         haystack = log_line.lower()
-        if any(item.search(haystack) for item in compiled_ignore):
-            continue
         # `--match` (include) is applied first, then `--ignore` (exclude), so a
         # line hit by `--ignore` is dropped even if it also matches `--match`.
-        if compiled_match and not any(item.search(haystack) for item in compiled_match):
+        if not lib.txt.is_wanted(haystack, compiled_match, compiled_ignore):
             continue
         considered_cnt += 1
         # Drop a line an operator has already taken on. The whole log line is
@@ -1240,7 +1482,7 @@ def main():
         ):
             levels[level].append(log_line)
         for item in LIFECYCLE:
-            if item['regex'].search(message):
+            if item['regex'] is not None and item['regex'].search(message):
                 found[item['key']].append(log_line)
         if ROTATION_REGEX.search(message):
             rotations.append(log_line)
@@ -1253,6 +1495,48 @@ def main():
         found[key] = lib.logsource.sort_by_time(lines, parse_timestamp)
     for level, lines in levels.items():
         levels[level] = lib.logsource.sort_by_time(lines, parse_timestamp)
+
+    # What a refused start reported no longer counts once PHP-FPM is running
+    # again, see START_MARGIN.
+    fixed = get_fixed_start_lines(levels, found['startups'])
+    if fixed:
+        for level, lines in levels.items():
+            levels[level] = [line for line in lines if line not in fixed]
+
+    # Who killed the workers that died on SIGKILL, asked only when there is one.
+    # A container has a kernel log of its own, or the one of another node, which
+    # is not the one this host's journal holds, so its lines are left as they are.
+    # The same goes for a fixture of the unit tests, the only file outside
+    # `/var/log` this check reads: it was written on another host.
+    kill_times = [
+        killed_at
+        for killed_at in (
+            lib.logsource.timestamp(line, parse_timestamp)
+            for line in found['worker_kills']
+        )
+        if killed_at is not None
+    ]
+    if kill_times and not any(
+        item['kind'] == lib.logsource.KIND_CONTAINER
+        or (
+            item['kind'] == lib.logsource.KIND_FILE
+            and not args.CONFIG_ROOT
+            and not lib.disk.is_within(item['label'], allowed_roots[:1])
+        )
+        for item in result['sources']
+    ):
+        (
+            found['oom_kills'],
+            found['idle_kills'],
+            found['worker_kills'],
+        ) = split_kills(
+            found['worker_kills'],
+            get_oom_kills(
+                min(kill_times) - datetime.timedelta(seconds=KERNEL_LOG_MARGIN),
+                args.TIMEOUT,
+                args.CONFIG_ROOT,
+            ),
+        )
 
     # `--match` narrowed the run down to nothing, so this run looked at no line at
     # all rather than at a quiet log. Only reachable when the operator set a
@@ -1328,11 +1612,11 @@ def main():
     # paths - and the summary line is what a monitoring server shows in a list.
     # The paths are not abbreviated there: a bullet has the room, and that is
     # where an administrator copies them from.
-    described = [
-        lib.logsource.describe(item, sizes.get(item['label']))
-        for item in result['sources']
-    ]
-    sources = f'{len(described)} {lib.txt.pluralize("source", len(described))}'
+    # A directory holding more than a handful of them is folded into one entry;
+    # a line behind a count names the file it comes from itself.
+    described = lib.base.coe(lib.logsource.describe_sources(result['sources'], sizes))
+    source_cnt = len(result['sources'])
+    sources = f'{source_cnt} {lib.txt.pluralize("source", source_cnt)}'
 
     if result['duplicates']:
         # Named rather than silently dropped: an administrator who sees two
@@ -1364,7 +1648,10 @@ def main():
         )
         rate_counts[event['key']] = window['count']
         rate_states[event['key']] = STATE_OK
-        if not hits:
+        # Only what arrived within the rate window is worth a sentence: what the
+        # rest of the window read holds is history, and the performance data
+        # trends it.
+        if not window['total'] and not window['undated']:
             continue
         rate_state = lib.base.get_state(
             window['count'],
@@ -1379,8 +1666,6 @@ def main():
             f' {lib.human.seconds2human(args.LOOKBACK)}'
             f'{lib.base.state2str(rate_state, prefix=" ")}'
         )
-        if len(hits) != window['count']:
-            fact += f' ({len(hits)} in the window read)'
         if window['undated']:
             fact += (
                 f', {window["undated"]} of them without a timestamp and therefore'
@@ -1402,7 +1687,6 @@ def main():
             f'{len(lines)} {item["level"]} '
             f'{lib.txt.pluralize("line", len(lines))} found'
             f'{lib.base.state2str(level_state, prefix=" ")}'
-            f' (last: {lines[-1]})'
         )
     if (
         not any(counts.values())
@@ -1450,12 +1734,18 @@ def main():
     for item in LIFECYCLE:
         lines = found[item['key']]
         # A counter at zero says nothing the performance data does not, and a
-        # sentence about it would only push the verdict further right.
+        # sentence about it would only push the verdict further right. The
+        # moment of the last one rather than its line: the line is in the log,
+        # the summary only has to say when to look.
         if lines:
-            facts.append(
+            fact = (
                 f'{len(lines)} {lib.txt.pluralize(item["label"], len(lines))}'
-                f' {item["verb"]} (last: {lines[-1]})'
+                f' {item["verb"]}'
             )
+            last = lib.logsource.timestamp(lines[-1], parse_timestamp)
+            if last is not None:
+                fact += f' (last: {last:%Y-%m-%d %H:%M:%S})'
+            facts.append(fact)
 
     # A few lines without a level are normal where the application logs into the
     # same file; a majority of them means the source is mostly something else.
@@ -1473,6 +1763,32 @@ def main():
 
     if result['notice']:
         facts.append(result['notice'].rstrip('.'))
+
+    # The rates are counted over `--lookback`, and the window this check reads ends
+    # at its cap. Where a log grows faster than the cap reaches back, the oldest
+    # line read is younger than the start of `--lookback`, every rate counts low,
+    # and a burst fast enough to matter can stay under its threshold. Said, so the
+    # counts do not pass for complete ones, but without a state of its own: the
+    # log being busy is nothing to act on at night, and the rates that did cross
+    # their thresholds still alert.
+    covered_from = lib.logsource.covered_since(
+        result['sources'], rate_since, parse_timestamp
+    )
+    if covered_from is not None:
+        covered_span = max(
+            int((datetime.datetime.now() - covered_from).total_seconds()), 1
+        )
+        facts.append(
+            f'The rates count low: they cover only the last'
+            f' {lib.human.seconds2human(covered_span)} of `--lookback`'
+            f' ({lib.human.seconds2human(args.LOOKBACK)}), as far as the most recent'
+            f' {lib.human.number2human(MAXLINES)} lines read per source reach back'
+        )
+        recommendations.append(
+            f'Lower `--lookback` to {covered_span} seconds or less, and the rate'
+            f' thresholds in proportion, so the rates are counted over the'
+            f' stretch of time the check actually reads'
+        )
 
     # A source that could not be read at all leaves a hole in the window: with a
     # second source still delivering, the run goes on, but reporting the state of
@@ -1493,57 +1809,68 @@ def main():
     # against a week.
     sections.append(covered + '. '.join(facts) + '.')
 
+    # What the check alerts on, grouped by what the lines say, so a burst of a
+    # few hundred reads as the two or three things that happened, each with its
+    # count and the moment of the last one.
     for item in LEVELS:
         lines = levels[item['level']]
         if lines:
+            groups = lib.logsource.group_lines(
+                lines, parse_line=parse_timestamp, group=get_message
+            )
             sections.append(
                 f'{item["level"].capitalize()} lines:\n'
-                + '\n'.join(f'* {line}' for line in lib.txt.shorten_list(lines))
+                + '\n'.join(
+                    f'* {text}'
+                    for text in lib.logsource.describe_groups(groups, last=True)
+                )
             )
 
     # The lines behind the named events. They are kept out of the per-level
     # counts above, so without this they are the one thing the check alerts on
     # that it never shows: "1 pool saturation" says that a pool ran dry, not
     # when, not which one, and not whether it was five minutes ago or a burst
-    # from yesterday still sitting in the rotated file. The timestamp is what
-    # lets the access log be read for the same minute, which is where the cause
-    # of a saturation is.
+    # from yesterday still sitting in the rotated file. The moment of the last
+    # one is what lets the access log be read for the same minute, which is
+    # where the cause of a saturation is.
     for event in EVENTS:
         lines = found[event['key']]
         if lines:
-            label = lib.txt.pluralize(
-                event['label'], len(lines), event.get('suffix', 's')
+            groups = lib.logsource.group_lines(
+                lines, parse_line=parse_timestamp, group=get_message
             )
+            label = lib.txt.pluralize(event['label'], 2, event.get('suffix', 's'))
+            # not `capitalize()`, which would turn `OOM kill` into `Oom kill`
             sections.append(
-                f'{label.capitalize()}:\n'
-                + '\n'.join(f'* {line}' for line in lib.txt.shorten_list(lines))
+                f'{label[:1].upper()}{label[1:]}:\n'
+                + '\n'.join(
+                    f'* {text}'
+                    for text in lib.logsource.describe_groups(groups, last=True)
+                )
             )
 
     # The lines behind a counted event that raised a state, from within the rate
     # window. The recommendation points at them: the scripts that timed out say
-    # whether one page is slow or a backend stalled under all of them.
+    # whether one page is slow or a backend stalled under all of them. PHP-FPM
+    # names no client, so they are grouped by what they say.
     for event in RATE_EVENTS:
         if rate_states[event['key']] == STATE_OK:
             continue
-        lines = [
-            line
-            for line in found[event['key']]
-            if (lib.logsource.timestamp(line, parse_timestamp) or rate_since)
-            >= rate_since
-        ]
-        if lines:
-            label = lib.txt.pluralize(event['label'], len(lines))
+        groups = lib.logsource.group_lines(
+            found[event['key']],
+            since=rate_since,
+            parse_line=parse_timestamp,
+            group=get_message,
+        )
+        if groups:
+            label = lib.txt.pluralize(event['label'], 2)
             sections.append(
                 f'{label[:1].upper()}{label[1:]} in the last'
                 f' {lib.human.seconds2human(args.LOOKBACK)}:\n'
-                + '\n'.join(f'* {line}' for line in lib.txt.shorten_list(lines))
+                + '\n'.join(
+                    f'* {text}' for text in lib.logsource.describe_groups(groups)
+                )
             )
-
-    # What was read, last of the sections: the verdict and the lines behind it
-    # come first, the provenance after them.
-    sections.append(
-        source_heading + '\n' + '\n'.join(f'* {item}' for item in described)
-    )
 
     if recommendations:
         sections.append(
@@ -1649,6 +1976,11 @@ def main():
         )
     if ack_conn is not None:
         lib.db_sqlite.close(ack_conn)
+
+    # What was read comes last, after everything else, the notes about the
+    # acknowledgement included: the verdict, the lines behind it and what to do
+    # about them come first, the provenance after them.
+    msg += f'\n\n{source_heading}\n' + '\n'.join(f'* {item}' for item in described)
 
     # over and out
     lib.base.oao(

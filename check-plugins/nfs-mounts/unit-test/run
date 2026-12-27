@@ -128,14 +128,20 @@ TESTS = [
         'test': 'stdout/three-mounts-healthy,,0',
         'params': '--match=/does/not/exist',
         'assert-retc': STATE_OK,
-        'assert-in': ['3 NFS mounts, filtered out by --match or --ignore.'],
+        'assert-in': [
+            '3 NFS mounts on this host (/mnt/backup, /mnt/data, /mnt/home), '
+            'filtered out by `--match`.'
+        ],
     },
     {
         'id': 'warn-filters-leave-nothing-to-check',
         'test': 'stdout/three-mounts-healthy,,0',
         'params': '--match=/does/not/exist --no-match-severity=warn',
         'assert-retc': STATE_WARN,
-        'assert-in': ['3 NFS mounts, filtered out by --match or --ignore.'],
+        'assert-in': [
+            '3 NFS mounts on this host (/mnt/backup, /mnt/data, /mnt/home), '
+            'filtered out by `--match`.'
+        ],
     },
     {
         'id': 'crit-a-stale-file-handle',
@@ -198,6 +204,29 @@ TESTS = [
         'assert-in': ['input/output error', "'nfs_mounts_failed'=1;0;;0"],
     },
     {
+        # A server that grants access per user refuses the user this check runs as.
+        # It answered, so the mounts work; the table says what was seen.
+        'id': 'ok-a-server-that-denies-the-monitoring-user',
+        'test': 'stdout/server-denies-the-monitoring-user,,0',
+        'params': '',
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            'Everything is ok. 2 NFS mounts respond',
+            'responds, denies access to the user of this check',
+            "'nfs_mounts_failed'=0;0;;0",
+        ],
+        'assert-not-in': ['not usable'],
+    },
+    {
+        # A directory above the mount point that the check may not pass: the server
+        # was never asked, so nothing is known about the mount.
+        'id': 'warn-a-mount-point-the-check-cannot-get-to',
+        'test': 'stdout/mount-point-out-of-reach,,0',
+        'params': '',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['permission denied', "'nfs_mounts_failed'=1;0;;0"],
+    },
+    {
         'id': 'crit-a-soft-mount-that-gave-up-can-be-graded-up',
         'test': 'stdout/soft-mount-io-error,,0',
         'params': '--error-severity=crit',
@@ -250,6 +279,75 @@ TESTS = [
         'test': 'stdout/three-mounts-healthy,,0',
         'params': '--match=[',
         'assert-retc': STATE_UNKNOWN,
+    },
+    {
+        # A first run has no counters to compare against: no finding, no column
+        # value and no retransmission metric it never measured.
+        'id': 'ok-first-run-has-nothing-to-compare-against',
+        'test': 'stdout/rpc-counters-first-run,,0',
+        'params': '--lengthy',
+        'assert-retc': STATE_OK,
+        'assert-in': ['Everything is ok. 3 NFS mounts respond'],
+        'assert-not-in': ['nfs_mounts_retrans', 'sent again'],
+    },
+    {
+        # The counters moved by 1 on /mnt/data and by 7 on /mnt/backup since the run
+        # before. Both mounts answer now, so the outage was over by the time the check
+        # asked, and only the counters tell.
+        'id': 'warn-requests-sent-again-since-the-last-check',
+        'test': 'stdout/rpc-retransmits-since-last-check,,0',
+        'params': '',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            '2 of 3 NFS mounts kept requests waiting in the last 10m:',
+            '/mnt/data (nfs1.example.com:/export/data): 1 request sent again',
+            '/mnt/backup (nfs2.example.com:/export/backup): 7 requests sent again',
+            "'nfs_mounts_retrans'=8;0;;0",
+            '`sudo dmesg --ctime` shows when it was "not responding"',
+        ],
+        'assert-not-in': ['/mnt/home (', 'not usable'],
+    },
+    {
+        'id': 'warn-lookback-names-the-window',
+        'test': 'stdout/rpc-retransmits-since-last-check,,0',
+        'params': '--lookback=3600',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['2 of 3 NFS mounts kept requests waiting in the last 1h:'],
+    },
+    {
+        'id': 'unknown-lookback-zero',
+        'test': 'stdout/rpc-retransmits-since-last-check,,0',
+        'params': '--lookback=0',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['--lookback must be at least 1 second.'],
+    },
+    {
+        'id': 'ok-retrans-severity-ok',
+        'test': 'stdout/rpc-retransmits-since-last-check,,0',
+        'params': '--retrans-severity=ok',
+        'assert-retc': STATE_OK,
+        'assert-in': ["'nfs_mounts_retrans'=8;0;;0"],
+    },
+    {
+        'id': 'ok-counters-did-not-move',
+        'test': 'stdout/rpc-no-retransmits-since-last-check,,0',
+        'params': '--lengthy',
+        'assert-retc': STATE_OK,
+        'assert-in': ['Everything is ok.', "'nfs_mounts_retrans'=0;0;;0"],
+    },
+    {
+        # A mount that does not answer says more than its retransmissions, and a
+        # mount whose counters went backwards was mounted again and has no history.
+        'id': 'crit-hung-wins-over-retransmits-and-a-remount-is-skipped',
+        'test': 'stdout/rpc-hung-and-remounted,,0',
+        'params': '--lengthy',
+        'assert-retc': STATE_CRIT,
+        'assert-in': [
+            '1 of 3 NFS mounts is not usable: /mnt/data',
+            "'nfs_mounts_retrans'=1;0;;0",
+        ],
+        'assert-regex': r'/mnt/backup\s+!.*!\s+-\s+! responds',
+        'assert-not-in': ['sent again'],
     },
 ]
 

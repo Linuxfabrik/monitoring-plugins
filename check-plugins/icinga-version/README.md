@@ -58,8 +58,8 @@ options:
                         available, even if the current version is not yet EOL.
                         Example: running v26.2.7 (not yet EOL) and v26.2.8 is
                         available.
-  --insecure            This option explicitly allows insecure SSL
-                        connections.
+  --insecure            Has no effect, accepted for compatibility. The
+                        certificate of endoflife.date is always verified.
   --no-perfdata         Suppress the performance data section from the output.
                         The status message and the exit code are unaffected,
                         so alerting keeps working while trending data is

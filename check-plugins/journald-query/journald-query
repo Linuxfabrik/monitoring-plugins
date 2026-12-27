@@ -26,7 +26,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102401'
+__version__ = '2026122201'
 
 DESCRIPTION = """Queries the systemd journal using journalctl and alerts when matching entries are found.
 Supports the journalctl filtering options --unit, --user-unit, --priority, --facility,
@@ -559,14 +559,12 @@ def main():
             if any(
                 ignore_pattern in event['MESSAGE']
                 for ignore_pattern in args.IGNORE_PATTERN
-            ) or any(item.search(event['MESSAGE']) for item in compiled_ignore):
+            ) or not lib.txt.is_wanted(event['MESSAGE'], ignore=compiled_ignore):
                 continue
             # `--match` (include) is applied first, then `--ignore` (exclude),
             # so an event hit by `--ignore` is dropped even if it also matches
             # `--match`.
-            if compiled_match and not any(
-                item.search(event['MESSAGE']) for item in compiled_match
-            ):
+            if not lib.txt.is_wanted(event['MESSAGE'], compiled_match):
                 continue
             # Stable per-event fingerprint for ack persistence. Kept
             # deliberately simple (timestamp + message) so the same hash is

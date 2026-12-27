@@ -282,6 +282,22 @@ TESTS = [
         ],
     },
     {
+        # iLO 5 sends a drive failure across several lines; each entry stays on
+        # one line, with its state at the end. Recorded from the XL675d_A100
+        # mockup of the CSM Redfish Interface Emulator (BSD-3-Clause,
+        # github.com/Cray-HPE/csm-redfish-interface-emulator).
+        'id': 'warn-ilo5-multi-line-entry-on-one-line',
+        'test': 'stdout/ilo5-multi-line-entry,,0',
+        'params': COMMON,
+        'assert-retc': STATE_WARN,
+        'assert-regex': (
+            r'\* 2022-06-06T20:48:38Z: 1784-Slot 25 Drive Array - Drive Failure\.'
+            r' The following disk drive\(s\) should be replaced: Port: 1I, box:3,'
+            r' bay: 1 \(Unknown\) [^\n]* \[WARNING\]\n'
+        ),
+        'assert-not-in': ['\nPort: 1I'],
+    },
+    {
         # A missing fixture must surface as STATE_UNKNOWN with a
         # readable message, not as a Python traceback.
         'id': 'unknown-missing-fixture',

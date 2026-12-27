@@ -8,14 +8,42 @@
 
 # https://github.com/Linuxfabrik/monitoring-plugins/blob/main/CONTRIBUTING.md
 
+import datetime
+import json
+import os
 import sys
+import unittest
 
 sys.path.insert(0, '..')
 
-import unittest
-
 import lib.lftest
 from lib.globals import STATE_CRIT, STATE_OK, STATE_WARN
+
+# Statuspage dates with a UTC offset. Pin a zone west of UTC, so a start taken for
+# local time lies hours in the future, also on a CI runner in UTC; the plugin
+# inherits it.
+os.environ['TZ'] = 'America/New_York'
+
+
+# Whether a maintenance has started is told against today, so the fixture is copied
+# with its maintenance in progress started 30 minutes ago. The copy lives below
+# unit-test/, the only place `--test` reads from, in a directory of this process, so
+# parallel runs do not delete each other's files.
+def _start_maintenance(text):
+    """Let the maintenance in progress have started 30 minutes ago."""
+    started = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(
+        minutes=30
+    )
+    content = json.loads(text)
+    for maint in content['scheduled_maintenances']:
+        if maint['status'] == 'in_progress':
+            maint['scheduled_for'] = f'{started:%Y-%m-%dT%H:%M:%S}.000Z'
+    return json.dumps(content)
+
+
+MAINTENANCE = lib.lftest.shift_fixture(
+    'minor-cloudflare-with-maintenances', _start_maintenance
+)
 
 # Fixtures were captured from the `/api/v2/summary.json` endpoint of real
 # Atlassian-Statuspage-powered pages (or are synthetic where noted):
@@ -151,6 +179,14 @@ TESTS = [
         'params': '--service=^API$ --service=Banking',
         'assert-retc': STATE_WARN,
         'assert-in': ['Banking / Fetch transactions'],
+    },
+    {
+        # A maintenance that started 30 minutes ago is ongoing, whatever zone the host
+        # is in. Its start taken for local time would still be 4.5 hours away.
+        'id': 'warn-a-started-maintenance-is-ongoing-in-any-time-zone',
+        'test': f'{MAINTENANCE},,0',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['Ongoing maintenance since '],
     },
 ]
 

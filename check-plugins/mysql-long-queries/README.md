@@ -68,11 +68,11 @@ options:
   --defaults-group DEFAULTS_GROUP
                         Group/section to read from in the cnf file. Default:
                         client
-  --ignore IGNORE       Regex applied to the running statement. Matching
-                        queries are ignored (e.g. `--ignore=^mysqldump` to
-                        exclude backup runs). Repeat the flag for multiple
-                        patterns. Example: `--ignore=ANALYZE
-                        --ignore=^mysqldump`
+  --ignore IGNORE       Ignore a running query whose statement matches this
+                        pattern. Uses Python regular expressions. Case-
+                        insensitive. Can be specified multiple times. Example:
+                        `--ignore='^SELECT /\*!40001 SQL_NO_CACHE \*/'` skips
+                        the table reads of mysqldump and mydumper.
   --lengthy             Extended reporting.
   --no-perfdata         Suppress the performance data section from the output.
                         The status message and the exit code are unaffected,

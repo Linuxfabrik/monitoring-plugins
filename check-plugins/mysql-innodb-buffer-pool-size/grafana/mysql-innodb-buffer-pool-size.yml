@@ -71,6 +71,12 @@ spec:
       overrides:
       - matcher:
           id: byName
+          options: mysql_innodb_buffer_pool_bytes_data
+        properties:
+        - id: displayName
+          value: Data in the buffer pool
+      - matcher:
+          id: byName
           options: mysql_innodb_buffer_pool_size
         properties:
         - id: displayName
@@ -139,6 +145,36 @@ spec:
         key: metric
         operator: '='
         value: mysql_innodb_buffer_pool_size
+
+    - alias: mysql_innodb_buffer_pool_bytes_data
+      refId: mysql_innodb_buffer_pool_bytes_data
+      groupBy:
+      - params:
+        - $interval
+        type: time
+      - params:
+        - 'null'
+        type: fill
+      measurement: $command
+      resultFormat: time_series
+      select:
+      - - params:
+          - value
+          type: field
+        - params: []
+          type: mean
+      tags:
+      - key: hostname
+        operator: '='
+        value: $hostname
+      - condition: AND
+        key: service
+        operator: '='
+        value: $service
+      - condition: AND
+        key: metric
+        operator: '='
+        value: mysql_innodb_buffer_pool_bytes_data
 
     - alias: mysql_innodb_data_size
       refId: mysql_innodb_data_size
@@ -341,3 +377,302 @@ spec:
         key: metric
         operator: '='
         value: mysql_innodb_redo_log_capacity_recommended
+
+  - title: MySQL InnoDB Buffer Pool - Miss Ratio
+    type: timeseries
+    gridPos:
+      h: 8
+      w: 12
+      x: 0
+      y: 8
+    fieldConfig:
+      defaults:
+        color:
+          mode: palette-classic
+        custom:
+          drawStyle: line
+          lineInterpolation: smooth
+          lineWidth: 1
+          pointSize: 3
+          showPoints: always
+          spanNulls: 900000
+        decimals: 1
+        max: 100
+        min: 0
+        unit: percent
+      overrides:
+      - matcher:
+          id: byName
+          options: mysql_innodb_buffer_pool_miss_ratio
+        properties:
+        - id: displayName
+          value: Pages read from disk, in % of page requests (without read-ahead)
+    options:
+      legend:
+        calcs:
+        - firstNotNull
+        - min
+        - mean
+        - max
+        - lastNotNull
+        displayMode: table
+        placement: bottom
+        showLegend: true
+      tooltip:
+        mode: multi
+        sort: none
+
+    targets:
+
+    - alias: mysql_innodb_buffer_pool_miss_ratio
+      refId: mysql_innodb_buffer_pool_miss_ratio
+      groupBy:
+      - params:
+        - $interval
+        type: time
+      - params:
+        - 'null'
+        type: fill
+      measurement: $command
+      resultFormat: time_series
+      select:
+      - - params:
+          - value
+          type: field
+        - params: []
+          type: mean
+      tags:
+      - key: hostname
+        operator: '='
+        value: $hostname
+      - condition: AND
+        key: service
+        operator: '='
+        value: $service
+      - condition: AND
+        key: metric
+        operator: '='
+        value: mysql_innodb_buffer_pool_miss_ratio
+
+  - title: MySQL InnoDB Buffer Pool - Page Rates
+    type: timeseries
+    gridPos:
+      h: 8
+      w: 12
+      x: 12
+      y: 8
+    fieldConfig:
+      defaults:
+        color:
+          mode: palette-classic
+        custom:
+          drawStyle: line
+          lineInterpolation: smooth
+          lineWidth: 1
+          pointSize: 3
+          showPoints: always
+          spanNulls: 900000
+        decimals: 1
+        min: 0
+        unit: short
+      overrides:
+      - matcher:
+          id: byName
+          options: mysql_innodb_buffer_pool_misses_per_second
+        properties:
+        - id: displayName
+          value: Misses per second (read from disk, without read-ahead)
+      - matcher:
+          id: byName
+          options: mysql_innodb_buffer_pool_read_requests_per_second
+        properties:
+        - id: displayName
+          value: Page requests per second
+      - matcher:
+          id: byName
+          options: mysql_innodb_buffer_pool_wait_free_per_second
+        properties:
+        - id: displayName
+          value: Waits for a free page per second
+    options:
+      legend:
+        calcs:
+        - firstNotNull
+        - min
+        - mean
+        - max
+        - lastNotNull
+        displayMode: table
+        placement: bottom
+        showLegend: true
+      tooltip:
+        mode: multi
+        sort: none
+
+    targets:
+
+    - alias: mysql_innodb_buffer_pool_misses_per_second
+      refId: mysql_innodb_buffer_pool_misses_per_second
+      groupBy:
+      - params:
+        - $interval
+        type: time
+      - params:
+        - 'null'
+        type: fill
+      measurement: $command
+      resultFormat: time_series
+      select:
+      - - params:
+          - value
+          type: field
+        - params: []
+          type: mean
+      tags:
+      - key: hostname
+        operator: '='
+        value: $hostname
+      - condition: AND
+        key: service
+        operator: '='
+        value: $service
+      - condition: AND
+        key: metric
+        operator: '='
+        value: mysql_innodb_buffer_pool_misses_per_second
+
+    - alias: mysql_innodb_buffer_pool_read_requests_per_second
+      refId: mysql_innodb_buffer_pool_read_requests_per_second
+      groupBy:
+      - params:
+        - $interval
+        type: time
+      - params:
+        - 'null'
+        type: fill
+      measurement: $command
+      resultFormat: time_series
+      select:
+      - - params:
+          - value
+          type: field
+        - params: []
+          type: mean
+      tags:
+      - key: hostname
+        operator: '='
+        value: $hostname
+      - condition: AND
+        key: service
+        operator: '='
+        value: $service
+      - condition: AND
+        key: metric
+        operator: '='
+        value: mysql_innodb_buffer_pool_read_requests_per_second
+
+    - alias: mysql_innodb_buffer_pool_wait_free_per_second
+      refId: mysql_innodb_buffer_pool_wait_free_per_second
+      groupBy:
+      - params:
+        - $interval
+        type: time
+      - params:
+        - 'null'
+        type: fill
+      measurement: $command
+      resultFormat: time_series
+      select:
+      - - params:
+          - value
+          type: field
+        - params: []
+          type: mean
+      tags:
+      - key: hostname
+        operator: '='
+        value: $hostname
+      - condition: AND
+        key: service
+        operator: '='
+        value: $service
+      - condition: AND
+        key: metric
+        operator: '='
+        value: mysql_innodb_buffer_pool_wait_free_per_second
+
+  - title: MySQL InnoDB Buffer Pool - Usage
+    type: timeseries
+    gridPos:
+      h: 8
+      w: 12
+      x: 0
+      y: 16
+    fieldConfig:
+      defaults:
+        color:
+          mode: palette-classic
+        custom:
+          drawStyle: line
+          lineInterpolation: smooth
+          lineWidth: 1
+          pointSize: 3
+          showPoints: always
+          spanNulls: 900000
+        decimals: 1
+        max: 100
+        min: 0
+        unit: percent
+      overrides:
+      - matcher:
+          id: byName
+          options: mysql_innodb_buffer_pool_used_percent
+        properties:
+        - id: displayName
+          value: Buffer pool pages in use
+    options:
+      legend:
+        calcs:
+        - firstNotNull
+        - min
+        - mean
+        - max
+        - lastNotNull
+        displayMode: table
+        placement: bottom
+        showLegend: true
+      tooltip:
+        mode: multi
+        sort: none
+
+    targets:
+
+    - alias: mysql_innodb_buffer_pool_used_percent
+      refId: mysql_innodb_buffer_pool_used_percent
+      groupBy:
+      - params:
+        - $interval
+        type: time
+      - params:
+        - 'null'
+        type: fill
+      measurement: $command
+      resultFormat: time_series
+      select:
+      - - params:
+          - value
+          type: field
+        - params: []
+          type: mean
+      tags:
+      - key: hostname
+        operator: '='
+        value: $hostname
+      - condition: AND
+        key: service
+        operator: '='
+        value: $service
+      - condition: AND
+        key: metric
+        operator: '='
+        value: mysql_innodb_buffer_pool_used_percent

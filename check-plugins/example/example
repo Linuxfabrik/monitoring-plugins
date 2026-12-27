@@ -34,14 +34,15 @@ except ImportError:
 
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102401'
+__version__ = '2026122201'
 
 # The skeleton demonstrates the standard patterns and library functions: argparse
 # with append/deprecated/suppress parameters, (success, result) error handling,
 # SQLite delta calculations (no continuous counters), regex filtering, --lengthy
 # table output, human-readable formatting, perfdata and get_state()/get_worst().
-# DESCRIPTION itself follows the rules for a real plugin (see CONTRIBUTING.md,
-# "DESCRIPTION Variable"), so it can be copied as a template for the wording.
+# DESCRIPTION itself follows the rules for a real plugin (see
+# docs/developer-guide/code.md, "DESCRIPTION Variable"), so it can be copied as a
+# template for the wording.
 DESCRIPTION = """Monitors the relative humidity reported by a sensor endpoint and the rate at
 which the host receives data, measured between two consecutive check runs. Alerts when
 the humidity exceeds the warning or critical threshold. Items can be filtered by name or
@@ -355,9 +356,7 @@ def main():
         # Filter items. --match (include) is applied first, then --ignore
         # (exclude), so an item hit by --ignore is dropped even if it also
         # matches --match. Both use case-sensitive Python regex.
-        if compiled_match and not any(item.search(title) for item in compiled_match):
-            continue
-        if any(item.search(title) for item in compiled_ignore):
+        if not lib.txt.is_wanted(title, compiled_match, compiled_ignore):
             continue
 
         # multiline f-string: use parentheses for implicit concatenation

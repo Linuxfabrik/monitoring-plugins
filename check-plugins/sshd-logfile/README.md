@@ -3,7 +3,7 @@
 
 ## Overview
 
-Scans the log of the OpenSSH server for the events an administrator has to act on: a server that refused to start, a host key it could not load, a key file it refused because of how it looks on disk, a key somebody revoked and is still using, a session that died on a signal, and a root login that only `PermitRootLogin` stopped - which means the credentials for it were valid. Startups, restarts, shutdowns and successful logins are counted alongside them, so a server that keeps restarting is visible. Alerts when one of those events shows up, and when the lines one client provokes cross the rates the thresholds set. Everything a client can provoke - a password that did not match, a login for an account that does not exist, a connection that ended before authentication, a connection the server refused because it was at `MaxStartups` - is counted within `--lookback` and judged by how many of them arrived, not by the fact that they did: one is a typo or a bot, hundreds within ten minutes is somebody guessing passwords. Every host that answers on port 22 collects these all day, so counting them by rate is what keeps the check from being permanently yellow, and counting them per source address is what tells one determined client from the open network going past. sshd writes no severity into its lines, so what is reported is what this check recognizes; anything else it wrote is read but not counted. The log is read either from a file, from a systemd unit (`systemd:`) or from a container (`docker:`/`podman:`/`kubectl:`). `--server-log` may be given several times, and everything named is then read as one window. Without it the check takes the first of the usual authentication logs of the distributions that exists and reads the journal of the sshd unit along with it, because sshd logs to its standard error until it has loaded its host keys: a rejected configuration, a host key it could not read and the "no hostkeys available" it exits with never reach the syslog file, and nothing a running sshd logs reaches the journal on a host that has a syslog daemon. What both hold is counted once. The most recent rotated file is read along with the live one, so the window does not end where logrotate last ran. Requires root or sudo.
+Scans the log of the OpenSSH server for the events an administrator has to act on: a server that refused to start, a host key it could not load, a key file it refused because of how it looks on disk, a key somebody revoked and is still using, a session that died on a signal, and a root login that only `PermitRootLogin` stopped - which means the credentials for it were valid. Startups, restarts, shutdowns and successful logins are counted alongside them, so a server that keeps restarting is visible. Alerts when one of those events shows up, and when the lines one client provokes cross the rates the thresholds set. Everything a client can provoke - a password that did not match, a login for an account that does not exist, a connection that ended before authentication, a connection the server refused because it was at `MaxStartups` - is counted within `--lookback` and judged by how many of them arrived, not by the fact that they did: one is a typo or a bot, hundreds within ten minutes is somebody guessing passwords. Every host that answers on port 22 collects these all day, so counting them by rate is what keeps the check from being permanently yellow, and counting them per source address is what tells one determined client from the open network going past. sshd writes no severity into its lines, so what is reported is what this check recognizes; anything else it wrote is read but not counted. The log is read either from a file, from a systemd unit (`systemd:`) or from a container (`docker:`/`podman:`/`kubectl:`). `--server-log` may be given several times, and everything named is then read as one window. Without it the check takes the first of the usual authentication logs of the distributions that exists and reads the journal of the sshd unit along with it, because sshd logs to its standard error until it has loaded its host keys: a rejected configuration, a host key it could not read and the "no hostkeys available" it exits with never reach the syslog file, and nothing a running sshd logs reaches the journal on a host that has a syslog daemon. What both hold is counted once. The most recent rotated file is read along with the live one, so the window does not end where logrotate last ran. A start sshd refused and a host key it could not load count until the next start that no longer reports them. Requires root or sudo.
 
 **Important Notes:**
 
@@ -22,6 +22,7 @@ Scans the log of the OpenSSH server for the events an administrator has to act o
 * **The window spans the last rotation.** logrotate moves the old file aside (`secure-20260828` on the RHEL family, `auth.log.1` on the Debian family, then `.gz`) and the syslog daemon opens a fresh one. A check reading the live file alone would report a healthy server an hour after it broke. The most recent rotated file is therefore read along with the live one, gzip, xz and bzip2 included, and the last section names every file it read. A rotator told to compress with something else, or to move its output to another directory, is out of reach; an event older than one rotation is too.
 * **A start is one event even though sshd logs one line per address.** `Server listening on 0.0.0.0 port 22.` and `Server listening on :: port 22.` are written within the same second on every dual-stack host, and the check counts them as the one start they are. A restart moves both the restart and the startup counter, because sshd starts listening again after it re-reads its configuration.
 * **Reading a container log costs the timestamps.** The container engines stamp every line themselves and that stamp is stripped while reading, so a line sshd wrote through syslog keeps no time of its own. The counted events then report every line as undated and never reach their thresholds. `docker:`/`podman:`/`kubectl:` is therefore useful here for the named events and the lifecycle counters, not for the rates.
+* **A start sshd refused counts until the next start that no longer reports it.** sshd reports an address it could not bind, a configuration it rejected and a host key it could not load on every start that still has the problem. A line older than the last `Server listening on` and not logged again since has been fixed and is no longer reported. Without such a line in the window, it counts for as long as it is in the window.
 * The check reads a window of the log on every run and reports what that window holds, rather than only what is new. The summary names how many lines that window holds, because everything else is counted within it: right after logrotate the window is a handful of lines, and a run reporting no login at all is then telling the truth about those rather than about the day. It also means an event keeps being reported until it leaves the window or the service is acknowledged (see `--icinga-callback`). The counted events are the exception: their state follows `--lookback` and falls back on its own as the burst ages out.
 * Reading the authentication log needs root or sudo. Both `/var/log/secure` and `/var/log/auth.log` are installed mode `0600` and `0640`, owned by root.
 * `--server-log` is confined to `/var/log`. The check runs as root via sudo, so it refuses a path that resolves outside that directory, which stops it from being turned into an arbitrary root file read. To read a log stored elsewhere, bind-mount that location under `/var/log`.
@@ -30,7 +31,7 @@ Scans the log of the OpenSSH server for the events an administrator has to act o
 **Data Collection:**
 
 * Takes the first of `/var/log/secure` and `/var/log/auth.log` that exists.
-* Falls back to `systemd:sshd.service`, or to `systemd:ssh.service` on the distributions that use that name, deciding by which of the two has a unit file below `/etc/systemd/system`, `/usr/lib/systemd/system` or `/lib/systemd/system`.
+* Falls back to `systemd:sshd.service`, or to `systemd:ssh.service` on the distributions that use that name, deciding by which of the two has a unit file below `/etc/systemd/system`, `/usr/lib/systemd/system` or `/lib/systemd/system`. An alias counts as the unit it points at: on Debian and Ubuntu, `sshd.service` is an alias of `ssh.service`, so the check reads `systemd:ssh.service`.
 * Supports reading from a file path, `docker:CONTAINER`, `podman:CONTAINER`, `kubectl:CONTAINER` or `systemd:UNITNAME` via `--server-log`, which can be given several times; everything named is read as one window. A wildcard is not expanded, so name each file.
 * On a host that systemd runs, reads the journal of the sshd unit along with the file where `--server-log` names nothing, and counts an event the two share once.
 * Reads at most the last 30000 lines of the source, the most recent rotated file included, and reports how many lines it actually saw, which files they came from, whether it stopped at that cap, and which stretch of time they cover.
@@ -109,7 +110,9 @@ host key it could not read and the "no hostkeys available" it exits with never
 reach the syslog file, and nothing a running sshd logs reaches the journal on
 a host that has a syslog daemon. What both hold is counted once. The most
 recent rotated file is read along with the live one, so the window does not
-end where logrotate last ran. Requires root or sudo.
+end where logrotate last ran. A start sshd refused and a host key it could not
+load count until the next start that no longer reports them. Requires root or
+sudo.
 
 options:
   -h, --help            show this help message and exit
@@ -319,7 +322,7 @@ https://linuxfabrik.github.io/monitoring-plugins/check-plugins/sshd-logfile/
 Output of a healthy host:
 
 ```text
-2026-08-28 19:25 .. 2026-08-28 19:25 (47s): No failed logins and nothing else worth reporting found. 1 startup detected (last: Aug 28 19:25:03 host sshd[231]: Server listening on 0.0.0.0 port 22.). 1 shutdown detected (last: Aug 28 19:25:50 host sshd[231]: Received signal 15; terminating.). 0 successful logins in the last 10m (1 in the window read) (last: Aug 28 19:25:05 host sshd-session[236]: Accepted password for alice from 127.0.0.1 port 54876 ssh2).
+2026-08-28 19:25 .. 2026-08-28 19:25 (47s): No failed logins in the last 10m and nothing else worth reporting found. 1 startup detected (last: 2026-08-28 19:25:03). 1 shutdown detected (last: 2026-08-28 19:25:50).
 
 Read 9 lines from 1 source:
 * `/var/log/secure` (size: 909.0B)
@@ -328,46 +331,55 @@ Read 9 lines from 1 source:
 Output of a host whose sshd could not take its port, and whose users cannot get in with their keys:
 
 ```text
-2026-08-28 19:25 .. 2026-08-28 19:25 (51s): Found 3 startup failures [CRITICAL], 1 refused key file [WARNING]. 0 authentication failures in the last 10m (5 in the window read). 0 invalid-user attempts in the last 10m (1 in the window read). 0 access denials in the last 10m (1 in the window read). 0 throttled connections in the last 10m (2 in the window read). 0 aborted connections in the last 10m (12 in the window read). 6 startups detected (last: Aug 28 19:25:52 host sshd[367]: Server listening on 0.0.0.0 port 22.). 4 restarts detected (last: Aug 28 19:25:48 host sshd[231]: Received SIGHUP; restarting.). 2 shutdowns detected (last: Aug 28 19:25:54 host sshd[367]: Received signal 15; terminating.). 0 successful logins in the last 10m (1 in the window read) (last: Aug 28 19:25:05 host sshd-session[236]: Accepted password for alice from 127.0.0.1 port 54876 ssh2).
+2026-08-28 19:25 .. 2026-08-28 19:25 (51s): Found 3 startup failures [CRITICAL], 1 refused key file [WARNING]. 6 startups detected (last: 2026-08-28 19:25:52). 4 restarts detected (last: 2026-08-28 19:25:48). 2 shutdowns detected (last: 2026-08-28 19:25:54).
 
 Startup failures:
-* Aug 28 19:25:53 host sshd[371]: error: Bind to port 22 on 0.0.0.0 failed: Address already in use.
-* Aug 28 19:25:53 host sshd[371]: error: Bind to port 22 on :: failed: Address already in use.
-* Aug 28 19:25:53 host sshd[371]: fatal: Cannot bind any address.
+* 1x error: Bind to port 22 on 0.0.0.0 failed: Address already in use. (last: 2026-08-28 19:25:53)
+* 1x error: Bind to port 22 on :: failed: Address already in use. (last: 2026-08-28 19:25:53)
+* 1x fatal: Cannot bind any address. (last: 2026-08-28 19:25:53)
 
 Refused key files:
-* Aug 28 19:25:41 host sshd-session[329]: Authentication refused: bad ownership or modes for file /home/alice/.ssh/authorized_keys
-
-Read 73 lines from 1 source:
-* `/var/log/secure` (size: 7.4KiB)
+* 1x Authentication refused: bad ownership or modes for file /home/alice/.ssh/authorized_keys (last: 2026-08-28 19:25:41)
 
 Recommendations:
 * sshd could not start or could not take all its addresses; `sshd -t` names a rejected directive, and a port that is already taken names the process holding it in `ss --listening --processes`
 * sshd ignored a key file because of its ownership or its mode; the home directory and `.ssh` may not be group- or world-writable, and `chmod 700 ~/.ssh; chmod 600 ~/.ssh/authorized_keys` is what the file itself needs
+
+Read 73 lines from 1 source:
+* `/var/log/secure` (size: 7.4KiB)
 ```
 
 Output of a host somebody is guessing passwords on:
 
 ```text
-2026-08-28 01:33 .. 2026-08-29 07:53 (1D 6h): 147 authentication failures from 198.51.100.7 in the last 10m [WARNING] (2841 in the window read). 173 invalid-user attempts from 198.51.100.7 in the last 10m (3277 in the window read). 0 successful logins in the last 10m (4 in the window read) (last: Aug 29 07:44:11 host sshd-session[4711]: Accepted publickey for alice from 198.51.100.9 port 51234 ssh2: RSA SHA256:linuxfabrik).
+2026-08-28 01:33 .. 2026-08-29 07:53 (1D 6h): 14 authentication failures from 198.51.100.7 in the last 10m [WARNING]. 36 invalid-user attempts from 203.0.113.5 in the last 10m [WARNING]. 2 successful logins in the last 10m (last: 2026-08-29 07:44:11).
+
+Authentication failures in the last 10m:
+* 198.51.100.7: 14x, 2 accounts (root, alice)
+
+Invalid-user attempts in the last 10m:
+* 203.0.113.5: 36x, 36 accounts (admin, ansible, oracle, postgres, test and 31 more)
+* 198.51.100.7: 3x, 2 accounts (git, deploy)
+
+Recommendations:
+* Authentications are failing in bulk for accounts that exist, which is what a guessing run against known user names looks like; the names and addresses in the log say whether it is that or an automation still using a password that was changed
+* Logins are being attempted for accounts that do not exist, which is what a scanner working through a name list looks like; an intrusion prevention system or the firewall is where that is answered, and a look at the names says whether the list is generic or made for this host
 
 Read the most recent 30K lines from 2 sources:
 * `/var/log/secure` (size: 25.0KiB) + `/var/log/secure-20260828` (size: 1.2MiB)
 * `systemd:sshd.service`
-
-Recommendations:
-* Authentications are failing in bulk for accounts that exist, which is what a guessing run against known user names looks like; the names and addresses in the log say whether it is that or an automation still using a password that was changed
 ```
 
 
 ## States
 
-* CRIT if the window holds a start sshd refused to complete: an address it could not bind, a configuration it rejected, a re-exec that failed, or the exit it takes when no host key is left.
+* CRIT if the window holds a start sshd refused to complete: an address it could not bind, a configuration it rejected, a re-exec that failed, or the exit it takes when no host key is left. A later start that no longer reports it ends that.
 * CRIT if the window holds a key that was revoked and is still being offered.
-* WARN if the window holds a host key sshd could not load, a key file it refused for its ownership or its mode, a session process that died on a signal, or a root login that only `PermitRootLogin` stopped.
+* WARN if the window holds a host key sshd could not load (until a later start no longer reports it), a key file it refused for its ownership or its mode, a session process that died on a signal, or a root login that only `PermitRootLogin` stopped.
 * WARN or CRIT if more failed authentications, invalid users, access denials, throttled connections or aborted connections arrived within `--lookback` than `--auth-failures-warning` / `--auth-failures-critical`, `--invalid-users-warning` / `--invalid-users-critical`, `--access-denials-warning` / `--access-denials-critical`, `--throttled-connections-warning` / `--throttled-connections-critical` and `--aborted-connections-warning` / `--aborted-connections-critical` allow. A single one of any of them except a throttled connection never alerts.
 * WARN if the log file is configured but is not an existing regular file.
 * WARN if a log this check was told to read could not be read at all. The run goes on with the other sources rather than reporting the state of the ones that happened to work.
+* If the most recent 30000 lines read per source reach back less far than `--lookback`, the output says so and recommends a shorter `--lookback`, without changing the state. Every rate is then counted over a shorter stretch of time than its thresholds assume and counts low, so a burst that matters could stay below them.
 * UNKNOWN if not a single line in the window was written by sshd. The source is then something else, `SyslogFacility` sends sshd's lines to a file this check is not looking at, or nobody has connected to this host for as long as the window reaches back. Naming the source with `--server-log` settles the first two and is what to do in the third case as well.
 * UNKNOWN if the host keeps none of the usual authentication logs and has no sshd unit either, so there is nothing to read without `--server-log`.
 * OK if the log file is empty, which is what a log looks like right after logrotate ran.
@@ -407,13 +419,13 @@ Recommendations:
 The syslog file only holds what a running sshd wrote. A server that never came up wrote its reason to standard error and exited.
 
 1. `systemctl status sshd` (or `ssh`) says whether it is running, and [systemd-unit](https://linuxfabrik.github.io/monitoring-plugins/check-plugins/systemd-unit/) is what monitors that.
-2. `--server-log=systemd:sshd.service` points this check at the journal instead of at the file, where a rejected configuration and a host key sshd could not read are visible.
+2. `--server-log=systemd:sshd.service` (`systemd:ssh.service` on Debian and Ubuntu) points this check at the journal instead of at the file, where a rejected configuration and a host key sshd could not read are visible.
 3. `sshd -t` names the directive sshd refused, without touching the running server.
 
 ### The check reports no sshd line although sshd is running
 
 1. `SyslogFacility` in `/etc/ssh/sshd_config` decides where sshd's lines go. Anything other than `AUTH` or `AUTHPRIV` sends them to a file this check does not probe for; name that file with `--server-log`.
-2. A host without a syslog daemon keeps no such file at all. Read the journal instead: `--server-log=systemd:sshd.service`.
+2. A host without a syslog daemon keeps no such file at all. Read the journal instead: `--server-log=systemd:sshd.service`, or `--server-log=systemd:ssh.service` on Debian and Ubuntu.
 3. Where sshd is socket-activated with `Accept=yes`, every connection runs as `sshd@...service` and the journal of `sshd.service` holds only the listener. Read the file, or the whole journal through the generic [journald-query](https://linuxfabrik.github.io/monitoring-plugins/check-plugins/journald-query/) check.
 
 ### The check is permanently yellow on an internet-facing host
@@ -436,6 +448,12 @@ sshd counts every connection that has not authenticated yet against `MaxStartups
 1. `sshd -T | grep maxstartups` says what the host actually allows.
 2. Raising the limit is the fix where the load is real. Where it is not, the addresses in the log say who is filling it.
 3. `ControlMaster` on the client side turns many sessions into one connection and removes the cause rather than the symptom.
+
+### The rates cover only part of `--lookback`
+
+`The rates count low: they cover only the last <duration> of --lookback (<duration>), as far as the most recent 30K lines read per source reach back`
+
+The log grows faster than the 30000 lines this check reads per source reach back, so the rates are counted over less time than `--lookback` names. Lower `--lookback` to the duration the message names and the rate thresholds in proportion, for example `--lookback=300` with half the thresholds where the check covers five of the ten minutes. Where one application floods the log, keeping that out of it widens the window again.
 
 
 ## Credits, License

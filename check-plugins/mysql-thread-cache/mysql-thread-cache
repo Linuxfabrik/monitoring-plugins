@@ -22,7 +22,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026071201'
+__version__ = '2026122701'
 
 DESCRIPTION = """Checks the MySQL/MariaDB thread cache hit rate (`100 - Threads_created / Connections
 * 100`). A low rate means the server keeps creating new threads instead of reusing cached ones,
@@ -293,13 +293,15 @@ def main():
         _max=100,
     )
 
-    # Per-CONTRIBUTING: emit Connections / Threads_created as per-second
-    # deltas (computed in-plugin against a local SQLite cache) instead of
+    # Per docs/developer-guide/output.md: emit Connections / Threads_created as
+    # per-second deltas (computed in-plugin against a local SQLite cache) instead of
     # cumulative `c` counters that force Grafana to do
     # non_negative_difference() per panel.
     rates = lib.db_sqlite.per_second_deltas(
         SQLITE_DB,
-        'mysql-thread-cache',
+        # one baseline per server, so two servers checked from the same host do
+        # not compute a rate from each other's counters
+        f'{args.DEFAULTS_FILE}:{args.DEFAULTS_GROUP}',
         {
             'connections': connections,
             'threads_created': threads_created,
