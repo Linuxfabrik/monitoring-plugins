@@ -147,7 +147,7 @@ printf '%s\n' \
     'add_entry -password -p svc-monitoring@EXAMPLE.COM -k 1 -e aes256-cts-hmac-sha1-96' \
     "${PW}" \
     "write_kt /var/kerberos/krb5/user/$(id -u icinga)/client.keytab" \
-    'quit' | sudo ktutil
+    'quit' | ktutil
 unset PW
 
 chown icinga:icinga /var/kerberos/krb5/user/$(id -u icinga)/client.keytab
@@ -462,9 +462,9 @@ Command does not finish in time?
 
 For Kerberos errors, `KRB5_TRACE=/dev/stderr` in front of `kinit`, `kvno` or the plugin shows which domain controller is asked and what it answers. It only works in a shell, not when the monitoring daemon runs the plugin (see [Kerberos](#kerberos), step 2).
 
-### `failed to map segment from shared object` while installing `pyspnego[kerberos]`
+### `failed to map segment from shared object`
 
-`/tmp` is mounted `noexec`, and pip builds `gssapi` there. Build in a directory that allows execution:
+pip fails with this while installing `pyspnego[kerberos]`: `/tmp` is mounted `noexec`, and pip builds `gssapi` there. Build in a directory that allows execution:
 
 ```bash
 install --directory --mode=0700 /root/pip-build

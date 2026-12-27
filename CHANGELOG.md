@@ -111,7 +111,7 @@ Icinga Director:
 
 * All dump Service Sets (Bitwarden Server, GitLab, InfluxDB Dump, ...) also alert when the last successful dump is too old, which needs the current dump services of LFOps.
 * Apache Tomcat Service Set: Checks every Tomcat unit (`tomcat*.service`), so instances such as `tomcat@author` and Debian's `tomcat9` no longer alert as a missing `tomcat.service`.
-* by-ssh, by-winrm: Run on the Icinga master instead of on the agent of the host.
+* by-ssh, by-winrm: Run on the Icinga master or satellite instead of on the agent of the host.
 * Collabora Online Service Set: Also runs collabora-stats, which needs the admin console password in `/var/spool/icinga2/.collabora`.
 * deb-updates, rpm-updates: Check for updates every 8 hours instead of once a day, and alert on a pending security update only after 30 hours.
 * Duplicity Service Set: Also alerts when the last successful backup of a source is too old, which needs the current `duba` of LFOps.
@@ -120,7 +120,6 @@ Icinga Director:
 * libvirtd, virtqemud Service Sets: Also check the virtlogd socket; virtqemud also checks the network, secret and storage daemons.
 * MariaDB and MySQL Metrics Service Sets: Also check long-running queries, which moved there from the Schemas Service Sets.
 * Mastodon, Rocket.Chat Service Sets: The container services are now called `Mastodon Container` and `Rocket.Chat Container`, so their history starts over once.
-* MongoDB Service Set: Also checks the MongoDB version and the featureCompatibilityVersion.
 * needs-restarting: Alerts on a pending reboot or service restart only after 24 hours instead of 4 hours.
 * NFS Client Service Set: `NFS Mounts` runs with sudo, so it also reaches mounts below a directory closed to the monitoring user.
 * openstack-swift-stat: Sends notifications around the clock like the other OpenStack checks, instead of never.
