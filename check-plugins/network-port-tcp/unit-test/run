@@ -70,7 +70,13 @@ class TestCheck(unittest.TestCase):
         cls.listener.close()
 
     def run_check(self, *params):
-        return lib.base.coe(lib.shell.shell_exec([self.check, *params]))
+        cmd = [self.check, *params]
+        # Windows does not start a script through its shebang (`CreateProcess` fails
+        # with WinError 193), so hand it to the interpreter running the test, as
+        # `lib.lftest.run()` does.
+        if lib.base.WINDOWS:
+            cmd.insert(0, sys.executable)
+        return lib.base.coe(lib.shell.shell_exec(cmd))
 
     def test_ok_single_connection(self):
         stdout, stderr, retc = self.run_check(
