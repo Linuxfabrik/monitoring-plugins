@@ -12,6 +12,7 @@ import sys
 
 sys.path.insert(0, '..')
 
+import re
 import unittest
 
 import lib.lftest
@@ -137,7 +138,87 @@ TESTS = [
             'linuxfabrik-ns2 ! lf-c9058a64 ! 1/1 ! 0     ! ',
         ],
     },
+    {
+        # `age` is stored in seconds: the pods were captured on 2026-12-27
+        'id': 'crit-query-age-older-than',
+        'test': 'stdout/pods-k3s-many-statuses,,0',
+        'params': '--query="age > 60"',
+        'assert-retc': STATE_CRIT,
+        'assert-in': ['12 of 17 pods are not healthy.', 'lf-running', 'lf-crashloop'],
+    },
+    {
+        'id': 'ok-query-age-younger-than',
+        'test': 'stdout/pods-k3s-many-statuses,,0',
+        'params': '--query="age < 60"',
+        'assert-retc': STATE_OK,
+        'assert-not-in': ['lf-running', 'lf-crashloop'],
+    },
+    {
+        # the restarts of all containers count, not just those of the first one
+        'id': 'crit-query-restarts',
+        'test': 'stdout/pods-k3s-many-statuses,,0',
+        'params': '--query="restarts >= 5"',
+        'assert-retc': STATE_CRIT,
+        'assert-in': [
+            '5 of 5 pods are not healthy.',
+            'lf-crashing-second',
+            'lf-crashloop',
+            'lf-init-failing',
+            'lf-native-sidecar-crashing',
+            'lf-oom',
+        ],
+        'assert-not-in': ['lf-running'],
+    },
+    {
+        # the phase is still there for a query, next to the status
+        'id': 'crit-query-phase',
+        'test': 'stdout/pods-k3s-many-statuses,,0',
+        'params': "--query=\"phase = 'Running' and status != 'Running'\"",
+        'assert-retc': STATE_CRIT,
+        'assert-in': ['5 of 6 pods are not healthy.', 'lf-terminating'],
+        'assert-not-in': ['lf-running', 'lf-unschedulable'],
+    },
 ]
+
+# `stdout/pods-k3s-many-statuses` is `kubectl get pods --namespace=lftest
+# --output=json` from a k3s cluster (Kubernetes 1.37 on Rocky Linux 9) with one pod
+# per situation. The table below is what `kubectl get pods` printed for the same
+# pods at the same moment: READY, STATUS, RESTARTS. The plugin has to show the same,
+# and the last column is the state it derives from that.
+KUBECTL_GET_PODS = [
+    ('lf-completed', '0/1', 'Completed', 0, STATE_OK),
+    ('lf-config-missing', '0/1', 'ContainerCreating', 0, STATE_CRIT),
+    ('lf-crashing-second', '1/2', 'CrashLoopBackOff', 5, STATE_CRIT),
+    ('lf-crashloop', '0/1', 'CrashLoopBackOff', 5, STATE_CRIT),
+    ('lf-failed', '0/1', 'Error', 0, STATE_CRIT),
+    ('lf-gated', '0/1', 'SchedulingGated', 0, STATE_CRIT),
+    ('lf-image-missing', '0/1', 'ImagePullBackOff', 0, STATE_CRIT),
+    ('lf-init-failing', '0/1', 'Init:Error', 6, STATE_CRIT),
+    ('lf-init-running', '0/1', 'Init:0/1', 0, STATE_CRIT),
+    ('lf-native-sidecar-crashing', '1/2', 'Init:CrashLoopBackOff', 5, STATE_CRIT),
+    ('lf-native-sidecar-healthy', '2/2', 'Running', 0, STATE_OK),
+    # a failing readiness probe: `kubectl` says "Running" as well
+    ('lf-not-ready', '0/1', 'Running', 0, STATE_OK),
+    ('lf-oom', '0/1', 'CrashLoopBackOff', 5, STATE_CRIT),
+    ('lf-partly-done', '1/2', 'NotReady', 0, STATE_CRIT),
+    ('lf-running', '1/1', 'Running', 0, STATE_OK),
+    ('lf-terminating', '1/1', 'Terminating', 0, STATE_OK),
+    ('lf-unschedulable', '0/1', 'Pending', 0, STATE_CRIT),
+]
+for name, ready, status, restarts, state in KUBECTL_GET_PODS:
+    marker = r' \[CRITICAL\]' if state == STATE_CRIT else r'\s*\|'
+    TESTS.append(
+        {
+            'id': f'{"crit" if state == STATE_CRIT else "ok"}-like-kubectl-{name}',
+            'test': 'stdout/pods-k3s-many-statuses,,0',
+            'params': f'--query="name = \'{name}\'"',
+            'assert-retc': state,
+            'assert-regex': (
+                rf'! {name} ! {ready} ! {restarts} +! [^!]+! [^!]*! '
+                rf'{re.escape(status)}{marker}'
+            ),
+        }
+    )
 
 
 class TestCheck(unittest.TestCase):

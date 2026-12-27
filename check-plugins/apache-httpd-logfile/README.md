@@ -3,19 +3,20 @@
 
 ## Overview
 
-Scans the Apache HTTP Server error log for the events an administrator has to act on: children that died on a signal or had to be killed at a stop, a server that ran out of workers, processes it failed to fork, backends a reverse proxy or PHP-FPM could not reach or that dropped requests, and stapling switched on for a certificate it cannot work for. Startups, restarts and shutdowns are counted alongside them, so a server that keeps restarting is visible. Alerts when one of those events shows up, when the lines one client provokes cross the rates the thresholds set, and when a line arrives at a level `--critical-level` or `--warning-level` covers. What Apache logged about one request and one client - a denied access, a password that did not match, a request line it refused to parse - is counted within `--lookback` and judged by how many of them arrived, not by the fact that they did: one is a bot or a bad link, hundreds within ten minutes is somebody walking the site or guessing passwords. Those lines are counted there and nowhere else, so the background noise every internet-facing server produces does not keep the check permanently yellow. What is left is what Apache said about itself, and that is counted by the level it wrote at the head of the line: `emerg`, `alert` and `crit` return CRITICAL, `error` returns WARNING, and `--critical-level` and `--warning-level` move that split. The events named above carry their own state and are counted there and nowhere else, because the level says nothing about what happened and Apache logs some of them at `notice` anyway. A message that merely contains the word "error" never counts, and a `LogLevel` below `warn` hides a line from this check just as it hides it from the file. The log is read either from a file, from a systemd unit (`systemd:`) or from a container (`docker:`/`podman:`/`kubectl:`). `--server-log` may be given several times, and everything named is then read as one window. Without it the check follows the configuration from the main file through its `Include`/`IncludeOptional` files and reads the server's `ErrorLog` together with every `ErrorLog` a virtual host sets, so a host whose sites log to their own files is watched where the sites write and not only where the server does; where no configuration can be read, the common locations of the distributions are probed instead. The journal of the Apache unit is read along with them, because a server which fails to start writes to its standard error instead of into the error log, and a rejected configuration or an address already in use is in the journal only. What the sources hold in common is counted once. The most recent rotated file is read along with the live one, so the window does not end where logrotate last ran. A problem Apache reports while loading its configuration counts until the next start or reload that no longer reports it. Requires root or sudo.
+Scans the Apache HTTP Server error log for the events an administrator has to act on: children that died on a signal or had to be killed at a stop, a server that ran out of workers, processes it failed to fork, backends a reverse proxy or PHP-FPM could not reach or that dropped requests, and stapling switched on for a certificate it cannot work for. Startups, restarts and shutdowns are counted alongside them, so a server that keeps restarting is visible. Alerts when one of those events shows up, when the lines one client provokes cross the rates the thresholds set, and when a line arrives at a level `--critical-level` or `--warning-level` covers. What Apache logged about one request and one client - a password that did not match, a request line it refused to parse, a denied access - is counted within `--lookback` and judged by how many of them arrived, not by the fact that they did: one is a bot or a bad link, hundreds within ten minutes is somebody guessing passwords or scanning the site. A denied access - a `Require` doing its job, or a path Apache refused by itself because it climbs above the document root - raises no state unless its thresholds are set. Those lines are counted there and nowhere else, so the background noise every internet-facing server produces does not keep the check permanently yellow. What is left is what Apache said about itself, and that is counted by the level it wrote at the head of the line: `emerg`, `alert` and `crit` return CRITICAL, `error` returns WARNING, and `--critical-level` and `--warning-level` move that split. The events named above carry their own state and are counted there and nowhere else, because the level says nothing about what happened and Apache logs some of them at `notice` anyway. A message that merely contains the word "error" never counts, and a `LogLevel` below `warn` hides a line from this check just as it hides it from the file. The log is read either from a file, from a systemd unit (`systemd:`) or from a container (`docker:`/`podman:`/`kubectl:`). `--server-log` may be given several times, and everything named is then read as one window. Without it the check follows the configuration from the main file through its `Include`/`IncludeOptional` files and reads the server's `ErrorLog` together with every `ErrorLog` a virtual host sets, so a host whose sites log to their own files is watched where the sites write and not only where the server does; where no configuration can be read, the common locations of the distributions are probed instead. The journal of the Apache unit is read along with them, because a server which fails to start writes to its standard error instead of into the error log, and a rejected configuration or an address already in use is in the journal only. What the sources hold in common is counted once. The most recent rotated file is read along with the live one, so the window does not end where logrotate last ran. A problem Apache reports while loading its configuration counts until the next start or reload that no longer reports it. Requires root or sudo.
 
 **Important Notes:**
 
 * **`ErrorLog syslog:` hides the lifecycle unless `LogLevel` is `notice`.** A log file carries Apache's `notice` lines whatever `LogLevel` says; syslog does not, so the default `warn` drops every start, restart and shutdown while errors still arrive. The check reports the combination when it finds it.
 * **A server that never started is invisible in the error log, which is why the journal is read too.** Apache writes a rejected configuration, a port it could not bind and a log it could not open to its standard error and then gives up, so none of it reaches the file; under systemd that output lands in the journal. Everything a running Apache logs goes the other way, into the file and not into the journal. The check therefore reads both by default and counts once what it finds in both, so one service answers both questions. Use [systemd-unit](https://linuxfabrik.github.io/monitoring-plugins/check-plugins/systemd-unit/) to know whether Apache is running at all.
 * **A line is counted once.** A named event (a child crash, a saturated server, stapling that cannot work) carries its own state and is counted as that event, not as an `error` line as well; the same holds for the rate-counted request lines. What the per-level counts hold are the lines no catalog claimed, which is what `--critical-level` and `--warning-level` act on.
-* **Apache's error log holds two different kinds of line, and this check treats them differently.** Apache adds a `[client 198.51.100.7:4000]` field whenever the line is about one request or one client connection, and never otherwise - that is not a guess but the boundary in its own logging API. It writes `[remote ...]` instead for a connection without a scoreboard slot, which is every HTTP/2 stream and every request a mod_wsgi daemon serves; the address is the client's in both cases. A line carrying that field says something went wrong with one request: a bot denied access to a protected path, a scanner posting `/cgi-bin/.%2e/.%2e/bin/sh`, a client sending one host name in SNI and another in the `Host` header. Those are counted within `--lookback` and reported as a rate, because one of them is worth nothing and hundreds of them within ten minutes are worth knowing about. A line without that field is Apache talking about itself, and that one is judged by its level. Deliberately independent of the message code, because the code moves: the same scanner request is `AH00126` on httpd 2.4.37 and `AH10244` on 2.4.62, while both are a `[core:error]` about one client.
+* **Apache's error log holds two different kinds of line, and this check treats them differently.** Apache adds a `[client 198.51.100.7:4000]` field whenever the line is about one request or one client connection, and never otherwise - that is not a guess but the boundary in its own logging API. It writes `[remote ...]` instead for a connection without a scoreboard slot, which is every HTTP/2 stream and every request a mod_wsgi daemon serves; the address is the client's in both cases. A line carrying that field says something went wrong with one request: a bot denied access to a protected path, a client sending one host name in SNI and another in the `Host` header. Those are counted within `--lookback` and reported as a rate, because one of them is worth nothing and hundreds of them within ten minutes are worth knowing about. A line without that field is Apache talking about itself, and that one is judged by its level. Deliberately independent of the message code, because a list of every code Apache logs about one request would never be complete.
 * **The summary says what the failed requests were.** The request error counter takes whatever Apache logged about one request, so its number is followed by what most of the counted lines are about: a known cause in words (`requests for PHP files that do not exist`), anything else by its message code and the beginning of the message. The recommendation for a known cause comes first, the general advice to look at paths and host names only for lines no cause explains.
 * **What is genuinely the server's fault keeps its own state, even when it arrives per request.** A child that died on a signal, a server out of workers and a start Apache refused all raise their own state, whatever their scope and whatever their level; the named events take precedence over the rate.
 * **A client does not get to choose which source it is counted under.** Parts of the lines this check reads are the client's own text - the account it asked for, the identification string it sent - and a client that writes an address into them would otherwise move its own lines into somebody else's count, or spread them out to stay below a threshold. The address is therefore taken from where the server writes the peer and nowhere else, and the two spellings of one client (`198.51.100.7` and `::ffff:198.51.100.7`) are counted as the one client they are.
 * **A rate is counted per source address, not as a total.** Six failures from one address within the window is somebody working on this host; six failures spread over six addresses is the open network going past, and only the first is worth reporting. What the state follows is therefore the busiest single source, which is also the quantity an intrusion prevention system counts before it blocks one - so the thresholds compare against the same thing that system does. The summary names that source and, where they differ, the total and how many addresses it came from. Lines that name no source are counted together as one, so a burst of unattributable lines still reports. `--no-per-source` goes back to judging everything that arrived, for a log that reaches this check through something that rewrites or drops the address of the peer. Behind a reverse proxy every client is the proxy, so a crowd is judged against the rate meant for one client: where every request-scoped line in the window names the same internal address, the summary calls it probably a reverse proxy, and once it raises a state the recommendation names the `mod_remoteip` directives that let Apache log the client instead. Counters that are not about who caused them - a backend that could not be reached, connections refused for want of slots - always judge the total, because the address on such a line says nothing about the cause.
 * **The rate thresholds assume an intrusion prevention system in front of this check.** A host reachable from the internet collects failed logins and probes around the clock, and the answer to those is a system that reads the same log, counts what a single source fails within a few minutes and blocks it. Such a system commonly lets five failures per source through before it steps in, so the defaults here sit just above that: what this check reports is what got past the blocking, not what the blocking is already handling. The window is `--lookback`, ten minutes by default, which is the same window those systems count in. On a host without one, the counters see every attempt of every source and the defaults are far too tight - raise them until they sit clear of what the host collects on a quiet day, and keep the ratio rather than the absolute number: a threshold is useful when it is a multiple of the normal rate, not when it is a fraction of it. `0` switches a threshold off entirely.
+* **Denied requests are counted, but raise no state by default.** `client denied by server configuration` is a `Require` doing what it was written for, typically against a crawler the site blocks by its user agent, and one such crawler keeps a site above any threshold for days without anything to act on. A path that climbs above the document root, such as `/%2e%2e/.env` (`AH10244: invalid URI path`, `AH00126: Invalid URI in request`), is refused by Apache itself with a 400 and counted as a denied request too. The count stays in the summary and the perfdata. Whether real users are locked out is what a check of the site itself answers; set `--client-denials-warning` / `--client-denials-critical` to be told about a walk of the site anyway.
 * **A failed backend request is counted, not reported, and counted once.** Apache writes two or three lines about one request a backend failed (the connection attempt and the request, or the FastCGI header that did not arrive and the request); the check counts the request. A restart of PHP-FPM removes its socket for a moment and fails the requests arriving meanwhile, a reload keeps the socket but cuts off the requests that are running unless `process_control_timeout` is set, and a backend that is really gone fails every request. A handful across a day is maintenance and must not page anybody; dozens within minutes is an outage. They are therefore judged by `--proxy-failures-warning` and `--proxy-failures-critical` over `--lookback`, and the recommendation says for each cause - refused, timed out, dropped - which backend it hit and what to do. Whether the site answers at all is the job of an HTTP check, not of a log check.
 * **Some lines look like problems and are not.** PHP-FPM's `the log buffer is full` notice (its own access log line was shortened), the `INFO` and `DEBUG` lines a mod_wsgi application such as FreeIPA or a Django project writes to its standard error (mod_wsgi relays all of it at `error`), the streams mod_http2 still waits for when a client connection closes (`h2_stream(...,CLEANUP)`, the symptom of a slow backend the proxy counter already reports) and a client mod_perl lost (`Broken pipe`) are left out of every count.
 * **One failing request is one event, however many lines it takes to say so.** mod_wsgi relays what an application writes to its standard error line by line, each at `error` and each with the client's address, so a Python traceback of seventeen lines arrives as seventeen lines from one thread within a few microseconds. Lines of the same thread that follow each other within a second count once.
@@ -93,36 +94,38 @@ counted alongside them, so a server that keeps restarting is visible. Alerts
 when one of those events shows up, when the lines one client provokes cross
 the rates the thresholds set, and when a line arrives at a level
 `--critical-level` or `--warning-level` covers. What Apache logged about one
-request and one client - a denied access, a password that did not match, a
-request line it refused to parse - is counted within `--lookback` and judged
+request and one client - a password that did not match, a request line it
+refused to parse, a denied access - is counted within `--lookback` and judged
 by how many of them arrived, not by the fact that they did: one is a bot or a
-bad link, hundreds within ten minutes is somebody walking the site or guessing
-passwords. Those lines are counted there and nowhere else, so the background
-noise every internet-facing server produces does not keep the check
-permanently yellow. What is left is what Apache said about itself, and that is
-counted by the level it wrote at the head of the line: `emerg`, `alert` and
-`crit` return CRITICAL, `error` returns WARNING, and `--critical-level` and
-`--warning-level` move that split. The events named above carry their own
-state and are counted there and nowhere else, because the level says nothing
-about what happened and Apache logs some of them at `notice` anyway. A message
-that merely contains the word "error" never counts, and a `LogLevel` below
-`warn` hides a line from this check just as it hides it from the file. The log
-is read either from a file, from a systemd unit (`systemd:`) or from a
-container (`docker:`/`podman:`/`kubectl:`). `--server-log` may be given
-several times, and everything named is then read as one window. Without it the
-check follows the configuration from the main file through its
-`Include`/`IncludeOptional` files and reads the server's `ErrorLog` together
-with every `ErrorLog` a virtual host sets, so a host whose sites log to their
-own files is watched where the sites write and not only where the server does;
-where no configuration can be read, the common locations of the distributions
-are probed instead. The journal of the Apache unit is read along with them,
-because a server which fails to start writes to its standard error instead of
-into the error log, and a rejected configuration or an address already in use
-is in the journal only. What the sources hold in common is counted once. The
-most recent rotated file is read along with the live one, so the window does
-not end where logrotate last ran. A problem Apache reports while loading its
-configuration counts until the next start or reload that no longer reports it.
-Requires root or sudo.
+bad link, hundreds within ten minutes is somebody guessing passwords or
+scanning the site. A denied access - a `Require` doing its job, or a path
+Apache refused by itself because it climbs above the document root - raises no
+state unless its thresholds are set. Those lines are counted there and nowhere
+else, so the background noise every internet-facing server produces does not
+keep the check permanently yellow. What is left is what Apache said about
+itself, and that is counted by the level it wrote at the head of the line:
+`emerg`, `alert` and `crit` return CRITICAL, `error` returns WARNING, and
+`--critical-level` and `--warning-level` move that split. The events named
+above carry their own state and are counted there and nowhere else, because
+the level says nothing about what happened and Apache logs some of them at
+`notice` anyway. A message that merely contains the word "error" never counts,
+and a `LogLevel` below `warn` hides a line from this check just as it hides it
+from the file. The log is read either from a file, from a systemd unit
+(`systemd:`) or from a container (`docker:`/`podman:`/`kubectl:`).
+`--server-log` may be given several times, and everything named is then read
+as one window. Without it the check follows the configuration from the main
+file through its `Include`/`IncludeOptional` files and reads the server's
+`ErrorLog` together with every `ErrorLog` a virtual host sets, so a host whose
+sites log to their own files is watched where the sites write and not only
+where the server does; where no configuration can be read, the common
+locations of the distributions are probed instead. The journal of the Apache
+unit is read along with them, because a server which fails to start writes to
+its standard error instead of into the error log, and a rejected configuration
+or an address already in use is in the journal only. What the sources hold in
+common is counted once. The most recent rotated file is read along with the
+live one, so the window does not end where logrotate last ran. A problem
+Apache reports while loading its configuration counts until the next start or
+reload that no longer reports it. Requires root or sudo.
 
 options:
   -h, --help            show this help message and exit
@@ -139,11 +142,11 @@ options:
   --client-denials-critical CLIENT_DENIALS_CRITICAL
                         Number of denied requests within `--lookback` that
                         returns CRITICAL. 0 turns the threshold off. Example:
-                        `--client-denials-critical=200`. Default: 60
+                        `--client-denials-critical=200`. Default: 0
   --client-denials-warning CLIENT_DENIALS_WARNING
                         Number of denied requests within `--lookback` that
                         returns WARNING. 0 turns the threshold off. Example:
-                        `--client-denials-warning=50`. Default: 6
+                        `--client-denials-warning=50`. Default: 0
   --critical-level {emerg,alert,crit,error,warn,none}
                         Least severe Apache log level that returns CRITICAL.
                         Each level includes everything more severe than
@@ -264,7 +267,7 @@ options:
                         request and one client, denied requests and failed
                         passwords excluded, as those have counters of their
                         own. 0 turns the threshold off. Example: `--request-
-                        errors-warning=50`. Default: 6
+                        errors-warning=50`. Default: 10
   --server-log SERVER_LOG
                         Log source to read from. Accepts a file path,
                         `docker:CONTAINER`, `podman:CONTAINER`,
@@ -304,8 +307,8 @@ https://linuxfabrik.github.io/monitoring-plugins/check-plugins/apache-httpd-logf
 # and no application logs through Apache.
 ./apache-httpd-logfile --critical-level=error
 
-# An internet-facing site behind a WAF that already answers scans. Report a walk of the
-# site only once it is large enough to matter, and never at night.
+# A site where a denied request is rare enough to be worth a look. Report a walk of the
+# site once it is large enough to matter, and never at night.
 ./apache-httpd-logfile --client-denials-warning=1000 --client-denials-critical=0
 
 # A login form that is being guessed at should be seen within the hour rather than
@@ -333,7 +336,7 @@ https://linuxfabrik.github.io/monitoring-plugins/check-plugins/apache-httpd-logf
 Output of a healthy host:
 
 ```text
-2026-08-28 17:12 .. 2026-08-28 17:12 (3s): No errors or warnings found. 1 startup detected (last: [Fri Aug 28 17:12:25.860583 2026] [mpm_event:notice] [pid 1929:tid 1929] AH00489: Apache/2.4.62 (Rocky Linux) configured -- resuming normal operations). 1 shutdown detected (last: [Fri Aug 28 17:12:28.865860 2026] [mpm_event:notice] [pid 1929:tid 1929] AH00491: caught SIGTERM, shutting down).
+2026-08-28 17:12 .. 2026-08-28 17:12 (3s): No errors or warnings found. 1 startup detected (last: 2026-08-28 17:12:25). 1 shutdown detected (last: 2026-08-28 17:12:28).
 
 Read 6 lines from 1 source:
 * `/var/log/httpd/error_log` (size: 815.0B)
@@ -342,42 +345,38 @@ Read 6 lines from 1 source:
 Output of a host that ran out of workers, lost a child to a segfault and could not reach its backend:
 
 ```text
-2026-08-28 17:11 .. 2026-08-28 17:12 (27s): 1 error line found [WARNING] (last: [Fri Aug 28 17:12:07.128098 2026] [cgid:error] [pid 1835:tid 1835] AH01239: cgid daemon process died, restarting). Found 1 child crash [WARNING], 1 worker saturation [CRITICAL]. 2 startups detected (last: [Fri Aug 28 17:12:08.167550 2026] [mpm_event:notice] [pid 1835:tid 1835] AH00489: Apache/2.4.62 (Rocky Linux) configured -- resuming normal operations). 1 restart detected (last: [Fri Aug 28 17:12:08.157150 2026] [mpm_event:notice] [pid 1835:tid 1835] AH00493: SIGUSR1 received.  Doing graceful restart). 1 shutdown detected (last: [Fri Aug 28 17:12:11.175839 2026] [mpm_event:notice] [pid 1835:tid 1835] AH00491: caught SIGTERM, shutting down); Last 10m: 0 client denials (1 in the whole window). 0 proxy failures (1 in the whole window).
+2026-08-28 17:11 .. 2026-08-28 17:12 (27s): 1 error line found [WARNING]. Found 1 child crash [WARNING], 1 worker saturation [CRITICAL]. 2 startups detected (last: 2026-08-28 17:12:08). 1 restart detected (last: 2026-08-28 17:12:08). 1 shutdown detected (last: 2026-08-28 17:12:11).
 
 Error lines:
-* [Fri Aug 28 17:12:07.128098 2026] [cgid:error] [pid 1835:tid 1835] AH01239: cgid daemon process died, restarting
+* 1x [cgid:error] AH01239: cgid daemon process died, restarting (last: 2026-08-28 17:12:07)
 
-Read 17 lines from 1 source:
-* `/var/log/httpd/error_log` (size: 2.4KiB)
+Child crashes:
+* 1x [core:notice] AH00051: child pid 1837 exit signal Segmentation fault (11), possible coredump in /etc/httpd (last: 2026-08-28 17:12:07)
 
-Where the numbers come from:
-* 1 child crash:
-  sudo grep -n -e '\bAH00050\b' -e '\bAH00051\b' -e '\bAH00052\b' -e '\bAH00060\b' /var/log/httpd/error_log
-* 1 worker saturation:
-  sudo grep -n -e '\bAH00161\b' -e '\bAH00286\b' -e '\bAH00484\b' -e '\bAH00288\b' -e '\bAH03490\b' /var/log/httpd/error_log
-* 1 client denial:
-  sudo grep -n -e '\bAH01630\b' -e '\bAH01797\b' /var/log/httpd/error_log
-* 1 proxy failure:
-  sudo grep -n -e '\bAH00860\b' -e '\bAH00866\b' -e '\bAH00896\b' -e '\bAH00898\b' -e '\bAH00940\b' -e '\bAH01075\b' -e '\bAH01079\b' -e '\bAH01110\b' -e '\bAH01114\b' -e '\bAH02452\b' -e '\bAH10101\b' /var/log/httpd/error_log
+Worker saturations:
+* 1x [mpm_event:error] AH00484: server reached MaxRequestWorkers setting, consider raising the MaxRequestWorkers setting (last: 2026-08-28 17:11:47)
 
 Recommendations:
 * Children died on a signal Apache did not send them; look for a core dump, a faulty module, or the OOM killer in the kernel log
-* The server ran out of workers; raise `MaxRequestWorkers` (and `ServerLimit` with it) or shorten the requests, otherwise clients wait in the listen queue
+* The server ran out of workers; many requests from one address in the access log at that moment point to a scanner, which a limit on the connections per source in the firewall keeps out, otherwise raise `MaxRequestWorkers` (and `ServerLimit` with it) or shorten the requests, since clients wait in the listen queue
+
+Read 17 lines from 1 source:
+* `/var/log/httpd/error_log` (size: 2.4KiB)
 ```
 
-Output of a host somebody is walking:
+Output of a host somebody is walking, with `--client-denials-warning=6`:
 
 ```text
-2026-08-28 17:34 .. 2026-08-28 17:34 (4s): 1 startup detected (last: [Fri Aug 28 17:34:38.859461 2026] [mpm_event:notice] [pid 2335:tid 2335] AH00489: Apache/2.4.62 (Rocky Linux) configured -- resuming normal operations). 1 shutdown detected (last: [Fri Aug 28 17:34:42.936750 2026] [mpm_event:notice] [pid 2335:tid 2335] AH00491: caught SIGTERM, shutting down); Last 10m: 0 client denials (4 in the whole window). 0 authentication failures (2 in the whole window).
+2026-08-28 17:34 .. 2026-08-28 17:34 (4s): 1 startup detected (last: 2026-08-28 17:34:38). 1 shutdown detected (last: 2026-08-28 17:34:42); Last 10m: 14 client denials from 198.51.100.7 [WARNING]. 2 authentication failures from 203.0.113.5.
+
+Client denials in the last 10m:
+* 198.51.100.7: 14x, 4 messages (`AH01630: client denied by se...iguration: /var/www/html/.env`, `AH01630: client denied by se...on: /var/www/html/.git/config`, `AH01630: client denied by se...r/www/html/private/index.html`, `AH01797: client denied by se...: /var/www/html/server-status`)
+
+Recommendations:
+* Clients are being denied access in bulk; the paths in the log say whether somebody is walking the site, and an intrusion prevention system or the firewall is where that is answered
 
 Read 12 lines from 1 source:
 * `/var/log/httpd/error_log` (size: 1.8KiB)
-
-Where the numbers come from:
-* 4 client denials:
-  sudo grep -n -e '\bAH01630\b' -e '\bAH01797\b' /var/log/httpd/error_log
-* 2 authentication failures:
-  sudo grep -n -e '\bAH01614\b' -e '\bAH01617\b' -e '\bAH01618\b' -e '\bAH01631\b' -e '\bAH01807\b' -e '\bAH01808\b' /var/log/httpd/error_log
 ```
 
 ## States
@@ -386,12 +385,13 @@ Where the numbers come from:
 * WARN if the window holds `error` lines, and with `--warning-level` also on `warn`.
 * CRIT if the window holds a saturated server, a process Apache could not fork, or a start Apache refused to complete. Apache logs a saturated server at `error` and a refused start without any level at all, so neither of them would be reported by level alone.
 * WARN if the window holds a child that died on a signal, a child Apache had to kill with SIGKILL because it did not exit within 10 seconds of a stop or restart, or a server that came within `MinSpareThreads` of `MaxRequestWorkers`. Apache logs a dead child at `notice`.
-* WARN or CRIT if more denied requests, failed passwords, unreachable backends or other failed requests arrived within `--lookback` than `--proxy-failures-warning` / `--proxy-failures-critical`, `--client-denials-warning` / `--client-denials-critical`, `--auth-failures-warning` / `--auth-failures-critical` and `--request-errors-warning` / `--request-errors-critical` allow. A single one of any of them never alerts, and none of them is counted by its level.
+* WARN or CRIT if more denied requests, failed passwords, unreachable backends or other failed requests arrived within `--lookback` than `--proxy-failures-warning` / `--proxy-failures-critical`, `--client-denials-warning` / `--client-denials-critical` (off by default), `--auth-failures-warning` / `--auth-failures-critical` and `--request-errors-warning` / `--request-errors-critical` allow. A single one of any of them never alerts, and none of them is counted by its level.
 * WARN if OCSP stapling is switched on for a certificate it cannot be set up for, or its responder could not be reached. Apache says so once per certificate on every start and then serves TLS without stapling; a line older than the last start or reload that no longer reported it does not count.
 * WARN if the log file is configured but is not an existing regular file.
 * UNKNOWN if not a single line in the window carries an Apache log level or message code. The source is then something else, the access log for example.
 * UNKNOWN if no log file could be determined at all, or if `ErrorLog` hands the log to syslog or pipes it into a program and no virtual host names a file either, neither of the two being a file the check can open. Where the virtual hosts do name files, those carry the run and the output says that the server's own log is missing from it.
 * WARN if a log this check was told to read could not be read at all. The run goes on with the other sources rather than reporting the state of the ones that happened to work.
+* If the most recent 30000 lines read per source reach back less far than `--lookback`, the output says so and recommends a shorter `--lookback`, without changing the state. Every rate is then counted over a shorter stretch of time than its thresholds assume and counts low, so a burst that matters could stay below them.
 * OK if the log file is empty, which is what a log looks like right after logrotate ran.
 * OK with `--no-match-severity` at its default when `--match` dropped every line; set it to `warn`, `crit` or `unknown` to have a filter that matches nothing reported instead.
 * The size of the log file is reported and trended but never alerted on. Apache defines no cutoff of its own, and an unrotated log is the business of `logrotate` and of the [disk-usage](https://linuxfabrik.github.io/monitoring-plugins/check-plugins/disk-usage/) check.
@@ -405,7 +405,7 @@ Where the numbers come from:
 | apache_httpd_alert_lines | Number | Number of `alert` lines found in the log. |
 | apache_httpd_auth_failures | Number | Number of failed passwords and unknown users within the rate window. |
 | apache_httpd_child_crashes | Number | Number of children that died on a signal Apache did not send them. |
-| apache_httpd_client_denials | Number | Number of requests the configuration denied within the rate window. |
+| apache_httpd_client_denials | Number | Number of requests the configuration denied or Apache refused for their path within the rate window. |
 | apache_httpd_crit_lines | Number | Number of `crit` lines found in the log. |
 | apache_httpd_emerg_lines | Number | Number of `emerg` lines found in the log. |
 | apache_httpd_error_lines | Number | Number of `error` lines about the server itself; what Apache logged about one request is counted separately. |
@@ -431,7 +431,7 @@ Where the numbers come from:
 The error log only holds what a running Apache wrote. A server that never came up wrote its reason to standard error and exited, and a server that is simply not running writes nothing at all.
 
 1. `systemctl status httpd` (or `apache2`) says whether it is running, and [systemd-unit](https://linuxfabrik.github.io/monitoring-plugins/check-plugins/systemd-unit/) is what monitors that.
-2. `--server-log=systemd:httpd.service` points this check at the journal instead of at the file, where a rejected configuration and an address already in use are visible.
+2. `--server-log=systemd:httpd.service` (`systemd:apache2.service` on Debian and Ubuntu) points this check at the journal instead of at the file, where a rejected configuration and an address already in use are visible.
 3. `apachectl configtest` names the directive Apache refused, without touching the running server.
 
 ### The check keeps reporting the same lines
@@ -458,7 +458,7 @@ A scanner probing for PHP files reached the server through a reverse proxy. Apac
 
 ### The check does not alert although the log is full of `error` lines
 
-Read the lines. If they carry a `[client ...]` field, Apache logged them about one request and this check counts them as a rate rather than by their level, which is what keeps a scanned server green. The `Last ...:` group says how many arrived recently, and the `... in the whole window` note next to each how many the whole window holds.
+Read the lines. If they carry a `[client ...]` field, Apache logged them about one request and this check counts them as a rate rather than by their level, which is what keeps a scanned server green. The `Last ...:` group says how many arrived recently; what arrived before that is history the output leaves out and the performance data trends.
 
 1. Lower `--request-errors-warning` to have a smaller number of them reported. On a server nobody but the application talks to, `--request-errors-warning=1` is reasonable.
 2. Widen `--lookback` to judge over a longer stretch, for instance `--lookback=3600`.
@@ -472,17 +472,21 @@ Every request a backend failed is counted once, so restarting the backend leaves
 2. Where a single one already matters, `--proxy-failures-warning=1` reports it.
 3. Whether the site answers at all is not something a log can say. Watch that with an HTTP check against the site itself.
 
-### `does not look like an Apache error log`
+### The log does not look like an Apache error log
+
+`None of the <n> lines read from <source> carries an Apache log level or message code`
 
 Not one line in the window carried an Apache log level or an `AHnnnnn` message code, so the source holds something else. The file that gets mixed up with it most often is the access log, which `CustomLog` writes in a completely different format. Check `--server-log` and the `ErrorLog` directive; `apachectl -S` prints the paths Apache actually uses, virtual hosts included.
 
 ### `ErrorLog` hands the log to syslog, or pipes it into a program
 
-`ErrorLog syslog:local1` gives the messages to the syslog daemon, and `ErrorLog "|/usr/sbin/rotatelogs ..."` hands them to a program; in neither case is there a file this check can open. Where the virtual hosts write into files of their own, those are read anyway and the output says that the server's own log is not part of the run. Where they do not, point the check at the unit with `--server-log=systemd:httpd.service`, or at the file the syslog daemon or the rotator writes.
+`ErrorLog syslog:local1` gives the messages to the syslog daemon, and `ErrorLog "|/usr/sbin/rotatelogs ..."` hands them to a program; in neither case is there a file this check can open. Where the virtual hosts write into files of their own, those are read anyway, together with the journal of the unit. Where they do not, point the check at the unit with `--server-log=systemd:httpd.service` (`systemd:apache2.service` on Debian and Ubuntu), or at the file the syslog daemon or the rotator writes.
 
 Logging to syslog also costs the lifecycle: Apache writes a `notice` line into a log file whatever `LogLevel` says, but through syslog the level applies, so the default `LogLevel warn` drops every start, restart and shutdown while errors still arrive. Measured on Rocky 9 (httpd 2.4.62, rsyslog 8.2510): with `LogLevel warn` a denied request (`AH01630`, level `error`) reaches the journal, while `AH00489`, `AH00493` and `AH00491` reach neither the journal nor the files rsyslog writes; with `LogLevel notice` all of them are there. The check says so when it finds that combination.
 
-### `Refusing to read "…": resolved path is outside the allowed roots`
+### The log lies outside `/var/log`
+
+`Refusing to read "<path>": resolved path is outside the allowed roots`
 
 The check runs as root and therefore only opens a log that resolves inside `/var/log`. Bind-mount the directory holding the log under `/var/log`; a symlink that points out of it is rejected, because the confinement resolves symlinks before it decides.
 
@@ -500,6 +504,12 @@ Every request that arrives while all workers are busy waits in the listen queue,
 
 1. Raise `ServerLimit` above `MaxRequestWorkers / ThreadsPerChild`, for example to twice that value. Apache still starts no more threads than `MaxRequestWorkers` allows; the spare slots only hold the children that are finishing. `ServerLimit` takes effect on a restart, not on a reload.
 2. Look at the access log for the seconds around the first line. A client that opens hundreds of connections at once, such as a scanner, drains the idle threads the same way; a rate limit in front of the server, such as an intrusion prevention system, is the remedy for that.
+
+### The rates cover only part of `--lookback`
+
+`The rates count low: they cover only the last <duration> of --lookback (<duration>), as far as the most recent 30K lines read per source reach back`
+
+The log grows faster than the 30000 lines this check reads per source reach back, so the rates are counted over less time than `--lookback` names. Lower `--lookback` to the duration the message names and the rate thresholds in proportion, for example `--lookback=300` with half the thresholds where the check covers five of the ten minutes. Where one application floods the log, keeping that out of it widens the window again.
 
 
 ## Credits, License

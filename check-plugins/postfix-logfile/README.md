@@ -3,7 +3,7 @@
 
 ## Overview
 
-Scans the Postfix mail log for the events an administrator has to act on, on both sides of the server. Outbound: mail that could not be delivered, a relay host that cannot be reached, credentials it will not take, a TLS handshake that fails, and a mail system that refused to start. Inbound: what a client provoked - a login it got wrong, a recipient the server refused, a conversation that ended in the middle. Alerts when one of those events shows up, when the lines one client provokes cross the rates the thresholds set, and when a line arrives at a level `--critical-level` or `--warning-level` covers. The inbound lines are counted within `--lookback` and judged by how many of them arrived, per source address: one is a bot or a typo, dozens within ten minutes is somebody working on this host. Every server that answers on port 25 collects these all day, so counting them by rate is what keeps the check from being permanently yellow. Deliveries that were deferred or bounced are counted the same way, because a single one is a mailbox that is full and a burst of them is the relay being down. What is left is counted by the word Postfix puts in front of the message: `panic` and `fatal` return CRITICAL, `error` and `warning` return WARNING, which `--critical-level` and `--warning-level` move. The events named above carry their own state and are counted there and nowhere else. The log is read either from a file, from a systemd unit (`systemd:`) or from a container (`docker:`/`podman:`/`kubectl:`). `--server-log` may be given several times, and everything named is then read as one window. Without it the check takes `maillog_file` from the Postfix configuration where it is set, falls back to the mail log of the distribution, and reads the journal of the Postfix unit along with it; what both hold is counted once. The most recent rotated file is read along with the live one, so the window does not end where logrotate last ran. Requires root or sudo.
+Scans the Postfix mail log for the events an administrator has to act on, on both sides of the server. Outbound: mail that could not be delivered, a relay host that cannot be reached, credentials it will not take, a TLS handshake that fails, and a mail system that refused to start. Inbound: what a client provoked - a login it got wrong, a recipient the server refused, a conversation that ended in the middle. Alerts when one of those events shows up, when the lines one client provokes cross the rates the thresholds set, and when a line arrives at a level `--critical-level` or `--warning-level` covers. The inbound lines are counted within `--lookback` and judged by how many of them arrived, per source address: one is a bot or a typo, dozens within ten minutes is somebody working on this host. Every server that answers on port 25 collects these all day, so counting them by rate is what keeps the check from being permanently yellow. Deliveries that were deferred or bounced are counted the same way, because a single one is a mailbox that is full and a burst of them is the relay being down. What is left is counted by the word Postfix puts in front of the message: `panic` and `fatal` return CRITICAL, `error` and `warning` return WARNING, which `--critical-level` and `--warning-level` move. The events named above carry their own state and are counted there and nowhere else. The log is read either from a file, from a systemd unit (`systemd:`) or from a container (`docker:`/`podman:`/`kubectl:`). `--server-log` may be given several times, and everything named is then read as one window. Without it the check takes `maillog_file` from the Postfix configuration where it is set, falls back to the mail log of the distribution, and reads the journal of the Postfix unit along with it; what both hold is counted once. The most recent rotated file is read along with the live one, so the window does not end where logrotate last ran. A start Postfix refused counts until the next start or reload that no longer reports it, and credentials a relay refused count until that relay accepts a message again. Requires root or sudo.
 
 **Important Notes:**
 
@@ -19,6 +19,8 @@ Scans the Postfix mail log for the events an administrator has to act on, on bot
 * **A start is one event even though Postfix logs two lines.** `postfix-script: starting the Postfix mail system` and `master: daemon started -- version 3.5.25` are one start, and the second of the pair is collapsed rather than counted.
 * **The window spans the last rotation.** logrotate moves the old file aside (`maillog-20260828` on the RHEL family, `mail.log.1` on the Debian family, then `.gz`) and the syslog daemon opens a fresh one. The most recent rotated file is therefore read along with the live one, gzip, xz and bzip2 included, and the last section names every file it read.
 * **Postfix can write its own log file.** From Postfix 3.4 on, `maillog_file` takes the lines away from syslog and puts them where it names. The check reads that setting and follows it.
+* **What is logged while Postfix is stopped on purpose does not count once it runs again.** Between a stop Postfix announced and the start that follows it, a command may ask the stopped mail system for something: `postqueue` asked for the queue during a reboot logs `fatal: Queue report unavailable - mail system is down`. Such a line counts by its level only until the start is in the log. A crash announces no stop, so what it leaves behind keeps counting, and so does everything logged before the stop.
+* **A refused start counts until the next start, and refused credentials until the next delivery.** A start Postfix refused is reported again by every start that still has the problem, so a line older than the last start or reload and not logged again since has been fixed and is no longer reported. Credentials a relay refused hold the mail in the queue, which tries again on its own; the first message the same relay accepts afterwards says the credentials are right again, and what was logged before it no longer counts. The relay is taken from the delivery line the SMTP client wrote along with the refusal. Without a later start or delivery in the window, both count for as long as they are in the window.
 * The check reads a window of the log on every run and reports what that window holds, rather than only what is new. It also means an event keeps being reported until it leaves the window or the service is acknowledged (see `--icinga-callback`). The counted events are the exception: their state follows `--lookback` and falls back on its own as the burst ages out.
 * Reading the mail log needs root or sudo. The RHEL family installs `/var/log/maillog` mode `0600`, owned by root.
 * `--server-log` is confined to `/var/log`. The check runs as root via sudo, so it refuses a path that resolves outside that directory, which stops it from being turned into an arbitrary root file read. This also applies to the path `maillog_file` names. To read a log stored elsewhere, bind-mount that location under `/var/log`.
@@ -106,7 +108,10 @@ check takes `maillog_file` from the Postfix configuration where it is set,
 falls back to the mail log of the distribution, and reads the journal of the
 Postfix unit along with it; what both hold is counted once. The most recent
 rotated file is read along with the live one, so the window does not end where
-logrotate last ran. Requires root or sudo.
+logrotate last ran. A start Postfix refused counts until the next start or
+reload that no longer reports it, what was logged while Postfix was stopped on
+purpose no longer counts once it has started again, and credentials a relay
+refused count until that relay accepts a message again. Requires root or sudo.
 
 options:
   -h, --help            show this help message and exit
@@ -352,7 +357,13 @@ https://linuxfabrik.github.io/monitoring-plugins/check-plugins/postfix-logfile/
 Output of a host that only sends its own mail, with somebody working through a mailbox on it:
 
 ```text
-2026-08-29 09:00 .. 2026-08-29 09:15 (14m 59s): 0 failed logins in the last 10m (6 in the window read). 0 rejected messages in the last 10m (2 in the window read). 0 aborted connections in the last 10m (5 in the window read). 1 startup detected (last: Aug 29 09:00:01 mail postfix/postfix-script[1101]: starting the Postfix mail system). 0 deliveries in the last 10m (1 in the window read) (last: Aug 29 09:15:00 mail postfix/smtp[2220]: 3F2A14804001: to=<user@example.org>, relay=mail.example.org[198.51.100.20]:25, delay=0.4, delays=0.1/0/0.2/0.1, dsn=2.0.0, status=sent (250 2.0.0 Ok: queued)).
+2026-08-29 09:00 .. 2026-08-29 09:15 (14m 59s): 6 failed logins from 198.51.100.7 in the last 10m [WARNING]. 2 rejected messages from 198.51.100.9 in the last 10m. 3 aborted connections from 198.51.100.11 in the last 10m. 1 startup detected (last: 2026-08-29 09:00:01). 1 delivery in the last 10m (last: 2026-08-29 09:15:00).
+
+Failed logins in the last 10m:
+* 198.51.100.7: 6x, 3 messages (`SASL LOGIN authentication failed: Password:`, `SASL PLAIN authentication failed: Invalid password`, `SASL login authentication failed: UGFzc3dvcmQ6`)
+
+Recommendations:
+* Logins are failing in bulk, which is what a run against a mailbox looks like; the addresses and the `sasl_username` in the log say whether one account is being worked on
 
 Read 20 lines from 1 source:
 * `/var/log/maillog` (size: 2.5KiB)
@@ -361,35 +372,35 @@ Read 20 lines from 1 source:
 Output of a host whose relay is unreachable, refuses the credentials and speaks no TLS, and whose mail system then failed to start:
 
 ```text
-2026-08-29 17:17 .. 2026-08-29 17:19 (1m 55s): Found 2 startup failures [CRITICAL], 1 refused credential [WARNING]. 0 rejected messages in the last 10m (1 in the window read). 0 aborted connections in the last 10m (9 in the window read). 0 unreachable next hops in the last 10m (3 in the window read). 0 TLS failures in the last 10m (3 in the window read). 0 deferred deliveries in the last 10m (3 in the window read). 0 bounced deliveries in the last 10m (1 in the window read). 3 startups detected (last: Aug 29 17:18:20 mail postfix/postfix-script[1182]: starting the Postfix mail system). 5 reloads detected (last: Aug 29 17:19:46 mail postfix/postfix-script[1323]: refreshing the Postfix mail system). 2 shutdowns detected (last: Aug 29 17:18:15 mail postfix/master[1093]: terminating on signal 15). 0 deliveries in the last 10m (2 in the window read) (last: Aug 29 17:17:57 mail postfix/local[943]: C5E354804356: to=<root@mail.example.com>, relay=local, delay=0, delays=0/0/0/0, dsn=2.0.0, status=sent (delivered to mailbox)).
+2026-08-29 17:17 .. 2026-08-29 17:19 (1m 55s): Found 2 startup failures [CRITICAL], 1 refused credential [WARNING]. 3 startups detected (last: 2026-08-29 17:18:20). 5 reloads detected (last: 2026-08-29 17:19:46). 2 shutdowns detected (last: 2026-08-29 17:18:15).
 
 Startup failures:
-* Aug 29 17:18:14 mail postfix[1099]: fatal: chdir(/var/spool/postfix-nonexistent): No such file or directory
-* Aug 29 17:18:15 mail postfix[1106]: fatal: chdir(/var/spool/postfix-nonexistent): No such file or directory
+* 2x fatal: chdir(/var/spool/postfix-nonexistent): No such file or directory (last: 2026-08-29 17:18:15)
 
 Refused credentials:
-* Aug 29 17:19:48 mail postfix/smtp[1338]: warning: SASL authentication failure: No worthy mechs found
-
-Read 74 lines from 1 source:
-* `/var/log/maillog` (size: 8.2KiB)
+* 1x warning: SASL authentication failure: No worthy mechs found (last: 2026-08-29 17:19:48)
 
 Recommendations:
 * The mail system did not start; `postfix check` names what it refuses, and nothing leaves this host until it does
 * The relay refused the credentials this host offered; check `smtp_sasl_password_maps` and whether the account still exists
+
+Read 74 lines from 1 source:
+* `/var/log/maillog` (size: 8.2KiB)
 ```
 
 
 ## States
 
-* CRIT if a line carries a level of `--critical-level` or above (`panic` and `fatal` by default).
-* CRIT if the mail system did not start, or if the queue could not be written.
+* CRIT if a line carries a level of `--critical-level` or above (`panic` and `fatal` by default), except for a line logged between a stop Postfix announced and the start that followed it.
+* CRIT if the mail system did not start, until a later start or reload no longer reports it, or if the queue could not be written.
 * WARN if a line carries a level of `--warning-level` or above (`error` and `warning` by default), up to the level `--critical-level` names.
-* WARN if the relay refused the credentials this host offered. Unlike a connection that did not come off, this one never fixes itself on the next attempt.
+* WARN if the relay refused the credentials this host offered, until the same relay accepts a message again. Unlike a connection that did not come off, this one never fixes itself on the next attempt.
 * WARN or CRIT if more failed logins, rejected messages or aborted connections arrived within `--lookback` than `--auth-failures-warning` / `--auth-failures-critical`, `--rejects-warning` / `--rejects-critical` and `--aborted-connections-warning` / `--aborted-connections-critical` allow, counted per source address.
 * WARN or CRIT if more connections to the next hop failed or more TLS handshakes did not come off within `--lookback` than `--relay-failures-warning` / `--relay-failures-critical` and `--tls-failures-warning` / `--tls-failures-critical` allow, counted as a total.
 * WARN or CRIT if more deliveries were deferred or bounced within `--lookback` than `--deferred-warning` / `--deferred-critical` and `--bounced-warning` / `--bounced-critical` allow, counted as a total.
 * WARN if the log file is configured but is not an existing regular file.
 * WARN if a log this check was told to read could not be read at all. The run goes on with the other sources rather than reporting the state of the ones that happened to work.
+* If the most recent 30000 lines read per source reach back less far than `--lookback`, the output says so and recommends a shorter `--lookback`, without changing the state. Every rate is then counted over a shorter stretch of time than its thresholds assume and counts low, so a burst that matters could stay below them.
 * UNKNOWN if not a single line in the window was written by Postfix. The source is then something else, the log of the application that hands its mail over for example.
 * UNKNOWN if no log could be determined at all.
 * OK if the log file is empty, which is what a log looks like right after logrotate ran.
@@ -425,7 +436,9 @@ Recommendations:
 
 ## Troubleshooting
 
-### `None of the ... lines read from ... was written by Postfix`
+### The log does not look like the Postfix log
+
+`None of the <n> lines read from <source> was written by Postfix`
 
 Not one line in the window carried a Postfix syslog identifier. The file that gets mixed up with this one most often is the log of an application that hands its mail over, or the mail log of another host. Check `--server-log`, and `postconf maillog_file` to see whether Postfix writes its own file rather than logging through syslog.
 
@@ -436,6 +449,12 @@ Neither `/var/log/maillog` nor `/var/log/mail.log` exists and this host has no P
 ### Deferrals that never turn into bounces
 
 A message stays in the queue until `maximal_queue_lifetime` runs out - five days by default - so a relay that is down produces deferrals for days and bounces only afterwards. The deferral count is therefore the earlier signal of the two.
+
+### The rates cover only part of `--lookback`
+
+`The rates count low: they cover only the last <duration> of --lookback (<duration>), as far as the most recent 30K lines read per source reach back`
+
+The log grows faster than the 30000 lines this check reads per source reach back, so the rates are counted over less time than `--lookback` names. Lower `--lookback` to the duration the message names and the rate thresholds in proportion, for example `--lookback=300` with half the thresholds where the check covers five of the ten minutes. Where one application floods the log, keeping that out of it widens the window again.
 
 
 ## Credits, License

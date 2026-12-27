@@ -30,7 +30,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026110201'
+__version__ = '2026122201'
 
 DESCRIPTION = """Scans the Apache HTTP Server error log for the events an administrator
 has to act on: children that died on a signal or had to be killed at a stop, a server that
@@ -41,12 +41,14 @@ them, so a server that keeps restarting is visible.
 Alerts when one of those events shows up, when the lines one client provokes cross
 the rates the thresholds set, and when a line arrives at a level `--critical-level`
 or `--warning-level` covers.
-What Apache logged about one request and one client - a denied access, a password that did
-not match, a request line it refused to parse - is counted within `--lookback` and judged
-by how many of them arrived, not by the fact that they did: one is a bot or a bad link,
-hundreds within ten minutes is somebody walking the site or guessing passwords. Those
-lines are counted there and nowhere else, so the background noise every internet-facing
-server produces does not keep the check permanently yellow.
+What Apache logged about one request and one client - a password that did not match, a
+request line it refused to parse, a denied access - is counted within `--lookback` and
+judged by how many of them arrived, not by the fact that they did: one is a bot or a bad
+link, hundreds within ten minutes is somebody guessing passwords or scanning the site. A
+denied access - a `Require` doing its job, or a path Apache refused by itself because it
+climbs above the document root - raises no state unless its thresholds are set. Those
+lines are counted there and nowhere else, so the background noise every
+internet-facing server produces does not keep the check permanently yellow.
 What is left is what Apache said about itself, and that is counted by the level it wrote
 at the head of the line: `emerg`, `alert` and `crit` return CRITICAL, `error` returns
 WARNING, and `--critical-level` and `--warning-level` move that split. The events named
@@ -84,10 +86,18 @@ LEVEL_NONE = 'none'
 # The window they are counted in is `--lookback`, whose default is those same ten
 # minutes. A host without such a system collects far more and wants them raised;
 # the README says by how much.
+#
+# Denied requests are the exception and are counted, but not judged, by default.
+# `client denied by server configuration` is a `Require` doing what it was
+# written for, typically against a crawler the site blocks by its user agent,
+# and nothing an administrator can act on: one such crawler keeps a site that
+# blocks it above any threshold for days. Whether real users are locked out is
+# what a check of the site itself answers, and a password being guessed is the
+# authentication failure counter.
 DEFAULT_AUTH_FAILURES_CRITICAL = 60
 DEFAULT_AUTH_FAILURES_WARNING = 6
-DEFAULT_CLIENT_DENIALS_CRITICAL = 60
-DEFAULT_CLIENT_DENIALS_WARNING = 6
+DEFAULT_CLIENT_DENIALS_CRITICAL = 0
+DEFAULT_CLIENT_DENIALS_WARNING = 0
 DEFAULT_CRITICAL_LEVEL = 'crit'
 DEFAULT_ICINGA_CALLBACK = False
 DEFAULT_INSECURE = True
@@ -98,7 +108,7 @@ DEFAULT_PER_SOURCE = True
 DEFAULT_PROXY_FAILURES_CRITICAL = 100
 DEFAULT_PROXY_FAILURES_WARNING = 10
 DEFAULT_REQUEST_ERRORS_CRITICAL = 60
-DEFAULT_REQUEST_ERRORS_WARNING = 6
+DEFAULT_REQUEST_ERRORS_WARNING = 10
 DEFAULT_TIMEOUT = 8
 DEFAULT_WARNING_LEVEL = 'error'
 
@@ -124,11 +134,6 @@ LEADING_DATE_REGEX = re.compile(r'^\[[^\]]*\d{4}\]\s*')
 IDENTIFIERS = ('httpd', 'apache2')
 
 UNIT_CANDIDATES = ('httpd.service', 'apache2.service')
-UNIT_DIRECTORIES = (
-    '/etc/systemd/system',
-    '/usr/lib/systemd/system',
-    '/lib/systemd/system',
-)
 
 # How long a path may be in the summary before it is abbreviated for display.
 # The paths the distributions use fit within it untouched; a host serving a
@@ -354,10 +359,17 @@ EVENTS = (
         # and `prefork.c` (AH00161).
         'regex': re.compile(r'\bAH(?:00161|00286|00484|00288|03490)\b'),
         'state': STATE_CRIT,
+        # A single client opening several hundred connections at once fills
+        # every worker as well as a traffic peak does, and raising the limit
+        # only feeds it more: measured on Rocky 10 (httpd 2.4.63, event MPM,
+        # MaxRequestWorkers 400), 400 parallel connections from one address
+        # raise AH00484 on their own. Hence the access log comes first.
         'recommendation': (
-            'The server ran out of workers; raise `MaxRequestWorkers` (and'
-            ' `ServerLimit` with it) or shorten the requests, otherwise clients'
-            ' wait in the listen queue'
+            'The server ran out of workers; many requests from one address in'
+            ' the access log at that moment point to a scanner, which a limit'
+            ' on the connections per source in the firewall keeps out,'
+            ' otherwise raise `MaxRequestWorkers` (and `ServerLimit` with it)'
+            ' or shorten the requests, since clients wait in the listen queue'
         ),
         'specific_recommendations': (
             (
@@ -386,6 +398,11 @@ EVENTS = (
         # counterpart is as old as the branch.
         'regex': re.compile(r'\bAH(?:00287|10159)\b'),
         'state': STATE_WARN,
+        # Both messages are logged once per server start, so their order says
+        # nothing: after a saturation the warning is usually the tail of the
+        # same peak, and "before the next peak reaches it" would be wrong
+        # advice. Its count and state stay, only the advice gives way.
+        'superseded_by': 'worker_saturations',
         'recommendation': (
             'The server came within `MinSpareThreads` of `MaxRequestWorkers`;'
             ' raise the limit before the next traffic peak reaches it'
@@ -462,12 +479,14 @@ EVENTS = (
 )
 
 # What Apache writes once per rejected request rather than once per problem: an
-# access somebody is not allowed, and a password that did not match. One of them
-# is a misconfigured link or a bot, and no reason to get anybody out of bed;
-# hundreds of them in ten minutes is somebody walking the site or guessing
-# passwords. They are therefore counted against a rate rather than reported line
-# by line, and they are kept out of the per-level counts above, so the background
-# noise every internet-facing server produces leaves the check green.
+# access somebody is not allowed or a path Apache refused, and a password that did
+# not match. One of them is a misconfigured link or a bot, and no reason to get
+# anybody out of bed; hundreds of failed passwords in ten minutes is somebody
+# guessing them. Denied requests only raise a state where their thresholds are set
+# (see DEFAULT_CLIENT_DENIALS_WARNING). They are therefore counted against a rate
+# rather than reported line by line, and they are kept out of the per-level
+# counts above, so the background noise every internet-facing server produces
+# leaves the check green.
 #
 # `mod_auth_digest` carries no message codes at all and is not matched; it is
 # also not what a site set up today uses.
@@ -475,17 +494,22 @@ EVENTS = (
 # The last entry catches everything else Apache logged about one request, which
 # is what the two named ones are a special case of. A reverse proxy on the open
 # internet collects those all day: a client that sends one host name in SNI and
-# another in the `Host` header, a scanner posting `/cgi-bin/.%2e/.%2e/bin/sh`,
-# a request line Apache refuses to parse. Naming each code would be an endless
-# list, so the scope decides instead of the code.
+# another in the `Host` header, a request line Apache refuses to parse. Naming
+# each code would be an endless list, so the scope decides instead of the code.
 RATE_EVENTS = (
     {
         'key': 'client_denials',
         'label': 'client denial',
         'perfdata': 'apache_httpd_client_denials',
         # `client denied by server configuration` from mod_authz_core and from
-        # the deprecated mod_access_compat.
-        'regex': re.compile(r'\bAH(?:01630|01797)\b'),
+        # the deprecated mod_access_compat. Also a request Apache answers with
+        # 400 because of its path: one that climbs above the root
+        # (`/%2e%2e/.env`, AH10244 `invalid URI path`,
+        # `ap_process_request_internal()`) or does not start with a slash
+        # (AH00126 `Invalid URI in request`, `ap_core_translate()`). That is
+        # Apache turning a scanner away by itself, as much a non-event as a
+        # `Require` doing its job. Read off httpd 2.4.37 and 2.4.63.
+        'regex': re.compile(r'\bAH(?:00126|01630|01797|10244)\b'),
         'critical': 'CLIENT_DENIALS_CRITICAL',
         'warning': 'CLIENT_DENIALS_WARNING',
         'recommendation': (
@@ -762,8 +786,14 @@ INTERNAL_NETWORKS = tuple(
     )
 )
 
-# How much of a message the summary quotes when no cause above names it.
+# How much of a message a listing quotes next to the others of the same client.
 MESSAGE_MAX_LEN = 60
+
+# The process and thread Apache writes into every line, which differ between two
+# lines saying the same thing.
+PID_REGEX = re.compile(r'\[pid [^\]]*\]\s*')
+# The module and level Apache writes in front of a message, `[proxy_fcgi:error]`.
+MODULE_REGEX = re.compile(r'^\[[\w-]+:\w+\]\s*')
 
 # The levels at which a request-scoped line is counted as a rate instead of by
 # its level. `crit` and above stay level-driven whatever their scope: across the
@@ -1209,186 +1239,73 @@ def get_proxy(lines):
 
 
 def get_message(log_line):
-    """Return what a request-scoped line says, without the head Apache puts in
-    front of it and without the referer it appends."""
-    match = SCOPE_REGEX.search(log_line)
-    message = log_line[match.end() :] if match else log_line
-    return message.split(', referer: ', 1)[0].strip()
+    """Return what a line says, with everything that differs between two lines
+    saying the same thing taken out: the prefix of the transport, the timestamp,
+    the process and thread, the client and the referer.
 
-
-def describe_lines(lines):
-    """Return what most of the lines are about, for the summary, or ''.
-
-    A known cause is named in words, anything else by the message code and the
-    beginning of the most recent message carrying it, because the rest of a
-    message (a path, a host name) differs from line to line.
+    The client is taken out because a listing grouped by message would otherwise
+    hold one entry per client and port; where the client matters, the listing is
+    grouped by it instead, see get_detail().
     """
-    if not lines:
-        return ''
-    groups = {}
-    for line in lines:
-        cause = next(
-            (item for item in REQUEST_CAUSES if item['regex'].search(line)), None
-        )
-        if cause:
-            key, text = cause['label'], cause['label']
-        else:
-            message = get_message(line)
-            code = CODE_REGEX.search(message)
-            key = code.group(0) if code else message
-            if len(message) > MESSAGE_MAX_LEN:
-                message = message[:MESSAGE_MAX_LEN].rstrip() + '...'
-            text = f'`{message}`'
-        # The text of the most recent line wins, the lines are in time order.
-        groups[key] = (groups.get(key, (0, ''))[0] + 1, text)
-    count, text = max(groups.values(), key=lambda item: item[0])
-    share = 'all of them' if count == len(lines) else f'{count} of them'
-    return f'{share} {text}'
+    message = lib.logsource.strip_syslog_prefix(log_line)
+    message = LEADING_DATE_REGEX.sub('', message)
+    message = PID_REGEX.sub('', message)
+    message = SCOPE_REGEX.sub('', message)
+    message = message.split(', referer: ', 1)[0]
+    return ' '.join(message.split())
 
 
-def split_alternatives(pattern):
-    """Split a pattern at every `|` that is not inside a group."""
-    parts = []
-    depth = 0
-    current = ''
-    escaped = False
-    for char in pattern:
-        if escaped:
-            current += char
-            escaped = False
-            continue
-        if char == '\\':
-            current += char
-            escaped = True
-            continue
-        if char == '(':
-            depth += 1
-        elif char == ')':
-            depth -= 1
-        elif char == '|' and depth == 0:
-            parts.append(current)
-            current = ''
-            continue
-        current += char
-    parts.append(current)
-    return parts
+def get_detail(log_line):
+    """Return what a request-scoped line is about, short enough to stand in a
+    list next to the others of the same client.
 
-
-def to_grep_args(pattern):
-    """Return a Python pattern as `-e` arguments for `grep`, or None where it has
-    no form this can take apart.
-
-    Not one expression with alternation, because `lib.base.oao()` replaces every
-    `|` in the message with `!`: the character separates the message from the
-    performance data and cannot survive in it. A command carrying `AH(00860!...)`
-    would be printed, copied and find nothing, which is worse than printing no
-    command at all. `grep` takes each alternative as its own `-e` instead and
-    needs no `|` anywhere.
-
-    Every pattern here is a list of alternatives, each of them either a literal
-    or of the shape `prefix(?:a|b|c)suffix`. Anything else returns None and the
-    caller names the source without a command, rather than printing one that
-    looks right and matches something else.
+    A known cause is named in words. Anything else by its message, without the
+    module and level in front of it, shortened in the middle: the beginning with
+    its message code says what happened, the end says to what - the path a
+    scanner asked for, the backend a proxy could not reach. Cut at the end, every
+    `client denied by server configuration` of a scanner reads the same.
     """
-    args = []
-    for part in split_alternatives(pattern):
-        if '(' not in part:
-            args.append(part)
-            continue
-        match = re.fullmatch(r'([^()|]*)\(\?:([^()|]*(?:\|[^()|]*)*)\)([^()|]*)', part)
-        if not match:
-            return None
-        prefix, alternatives, suffix = match.groups()
-        args.extend(f'{prefix}{item}{suffix}' for item in alternatives.split('|'))
-    return args
+    for cause in REQUEST_CAUSES:
+        if cause['regex'].search(log_line):
+            return cause['label']
+    message = MODULE_REGEX.sub('', get_message(log_line), count=1)
+    return f'`{lib.txt.shorten(message, MESSAGE_MAX_LEN)}`'
 
 
-def get_origins(sources):
-    """Map every log line to the source it was read from.
+def get_origins(sources, several_files):
+    """Map every log line to the name of the source it was read from, where that
+    is worth saying.
+
+    A reverse proxy reads a log per site, and which of them a line came from is
+    where an administrator goes looking. On a host that reads one file and the
+    journal of the unit, every line is in the file and saying so is noise, so
+    only where more than one file was read does a line get its origin.
 
     `read_many()` drops a line an earlier source already delivered and keeps that
     earlier one, so the first source holding a line is the one it was counted
     from, and the one an administrator finds it in.
     """
     origins = {}
+    if not several_files:
+        return origins
     for source in sources:
+        success, parsed = lib.logsource.parse(source['label'])
+        name = source['label']
+        if success and parsed[0] == lib.logsource.KIND_FILE:
+            name = os.path.basename(name)
         for line in source['lines']:
-            origins.setdefault(line, source['label'])
+            origins.setdefault(line, name)
     return origins
 
 
-def describe_matching(event, hits, origins):
-    """Return the lines that say where an event was counted and what matched it.
-
-    A count nobody can reproduce is a number to be believed rather than checked.
-    The sources named are the ones the counted lines actually came from, not
-    every source read: a reverse proxy reads a dozen logs and the events are
-    usually in one of them.
-
-    Each source kind gets the command that reads it, because a path handed to
-    `grep` and a unit handed to `journalctl` are not interchangeable, and an
-    event whose criterion is not a pattern at all gets its criterion spelled out
-    instead of a command that would count something else.
-    """
-    files = []
-    units = []
-    containers = []
-    for line in hits:
-        origin = origins.get(line)
-        if origin is None:
-            continue
-        success, parsed = lib.logsource.parse(origin)
-        if not success:
-            continue
-        kind, engine, target = parsed
-        if kind == lib.logsource.KIND_FILE:
-            bucket, item = files, target
-        elif kind == lib.logsource.KIND_JOURNALD:
-            bucket, item = units, target
-        else:
-            bucket, item = containers, (engine, target)
-        if item not in bucket:
-            bucket.append(item)
-    if not files and not units and not containers:
-        return []
-
-    label = lib.txt.pluralize(event['label'], len(hits), event.get('suffix', 's'))
-    heading = f'{len(hits)} {label}'
-    where = ', '.join(
-        f'`{item}`'
-        for item in files
-        + [f'systemd:{u}' for u in units]
-        + [f'{engine}:{target}' for engine, target in containers]
-    )
-
-    # A criterion that is not a pattern is described rather than run: the
-    # request-scoped fallback holds the lines no named counter claimed, and no
-    # single command can express that subtraction.
-    if event.get('criterion'):
-        return [f'{heading} in {where}: {event["criterion"]}']
-
-    args = to_grep_args(event['regex'].pattern) if event['regex'] else None
-    if not args:
-        return [f'{heading} in {where}']
-    expression = ' '.join(f"-e '{item}'" for item in args)
-    commands = []
-    # The logs and the journal of the unit are readable by root only on most
-    # distributions, so the commands carry `sudo`.
-    if files:
-        commands.append(f'sudo grep -n {expression} {" ".join(files)}')
-    # Process substitution rather than a pipe: `lib.base.oao()` replaces every
-    # `|` in the message, and the command would no longer run. `sudo` goes inside
-    # it, because sudo closes the descriptor the substitution hands to `grep`.
-    commands.extend(
-        f'grep -n {expression} <(sudo journalctl --unit={unit})' for unit in units
-    )
-    # A container writes its error log to standard error, which `logs` hands on as
-    # its own standard error.
-    commands.extend(
-        f'grep -n {expression} <(sudo {engine} logs {target} 2>&1)'
-        for engine, target in containers
-    )
-    return [f'{heading}:'] + [f'  {item}' for item in commands]
+def get_group(log_line, origins):
+    """Return what a line is grouped under in a listing: its message, and the
+    source it came from where get_origins() named one."""
+    message = get_message(log_line)
+    origin = origins.get(log_line)
+    if origin is None:
+        return message
+    return f'{message} (in `{origin}`)'
 
 
 def get_proxy_recommendations(lines):
@@ -1702,32 +1619,6 @@ def get_log_file_real_paths(config_root=''):
     return found
 
 
-def get_units(config_root=''):
-    """Return the the Apache HTTP Server units this host has a unit file for.
-
-    A unit file two names point at is one unit: the MariaDB package ships
-    `mysqld.service` and `mysql.service` as symlinks to `mariadb.service`, and
-    reading that journal three times would count every line three times.
-    """
-    # A unit file says only that a package shipped one: hosts with another init
-    # system carry them too, and have no journal to read ([#1544]).
-    if not lib.logsource.systemd_booted(config_root):
-        return []
-    found = []
-    seen = set()
-    for candidate in UNIT_CANDIDATES:
-        for directory in UNIT_DIRECTORIES:
-            for filename in lib.disk.glob(f'{config_root}{directory}/{candidate}'):
-                if not lib.disk.file_exists(filename, allow_empty=True):
-                    continue
-                identity = os.path.realpath(filename)
-                if identity in seen:
-                    continue
-                seen.add(identity)
-                found.append(os.path.basename(filename))
-    return found
-
-
 def dedup_key(line):
     """Identify the event in a line, whichever transport delivered it.
 
@@ -1752,6 +1643,10 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    if args.LOOKBACK < 1:
+        lib.base.cu('--lookback must be at least 1 second.')
+
     # The hidden --config-root points the unit tests at a fixture tree. This check
     # runs as root, so only a tree inside its own unit-test/ directory counts: any
     # other would let a caller learn which files exist on the host.
@@ -1781,10 +1676,8 @@ def main():
 
     # fetch data
     server_logs = args.SERVER_LOG
-    # Where the server's own log went when it went somewhere this check cannot
-    # open. Only worth saying once the sites' logs carry the run, which is why it
-    # is a sentence in the summary rather than the abort further down.
-    main_log_notice = ''
+    # What a server that logs through syslog loses, said where it can be fixed and
+    # kept out of the first line, which is reserved for what the check alerts on.
     main_log_recommendation = ''
     if not server_logs:
         main_log, vhost_logs = get_configured_log_files(args.CONFIG_ROOT)
@@ -1797,44 +1690,27 @@ def main():
             probed = get_log_file_real_paths(args.CONFIG_ROOT)
             main_log = probed[0] if probed else None
             vhost_logs = vhost_logs or probed[1:]
-        units = get_units(args.CONFIG_ROOT)
+        units = lib.logsource.find_units(UNIT_CANDIDATES, args.CONFIG_ROOT)
         # A site's log or the unit's journal is enough to carry the run. A server
         # and sites that all hand their log to syslog leave only the unit, and the
         # syslog target must not stay behind as a "file".
         if main_log in (SYSLOG_TARGET, PIPE_TARGET) and (vhost_logs or units):
-            if vhost_logs and units:
-                covered = 'the sites and the unit'
-            elif vhost_logs:
-                covered = 'the sites'
-            else:
-                covered = 'the unit'
-            # Named precisely, because the journal of the unit is read as well
-            # and the summary would otherwise contradict itself. What a server
-            # logging this way loses is its lifecycle: Apache writes a `notice`
-            # line into a log file whatever `LogLevel` says, but through syslog
-            # the level applies, so the default `warn` drops every start,
-            # restart and shutdown. Measured on Rocky 9 (httpd 2.4.62, rsyslog
-            # 8.2510): with `LogLevel warn` a denied request (AH01630, `error`)
-            # reaches the journal while AH00489, AH00493 and AH00491 reach
-            # neither the journal, nor rsyslog's files, nor a file of their own;
-            # with `LogLevel notice` they are all there.
-            target = 'syslog' if main_log == SYSLOG_TARGET else 'a program'
-            main_log_notice = (
-                f'`ErrorLog` hands the log the server writes about itself to '
-                f'{target}, so this run covers {covered} but not that log'
-            )
+            # What a server logging through syslog loses is its lifecycle: Apache
+            # writes a `notice` line into a log file whatever `LogLevel` says,
+            # but through syslog the level applies, so the default `warn` drops
+            # every start, restart and shutdown. Measured on Rocky 9 (httpd
+            # 2.4.62, rsyslog 8.2510): with `LogLevel warn` a denied request
+            # (AH01630, `error`) reaches the journal while AH00489, AH00493 and
+            # AH00491 reach neither the journal, nor rsyslog's files, nor a file
+            # of their own; with `LogLevel notice` they are all there.
             level = get_log_level(args.CONFIG_ROOT) or 'warn'
             if main_log == SYSLOG_TARGET and LEVEL_LADDER.index(
                 level if level in LEVEL_LADDER else 'warn'
             ) < LEVEL_LADDER.index('notice'):
-                main_log_notice += (
-                    f' - and `LogLevel {level}` drops the `notice` lines there, '
-                    f'so no startup, restart or shutdown can be seen at all'
-                )
                 main_log_recommendation = (
-                    'Set `LogLevel notice` to see the server start, restart and '
-                    'stop: through syslog the level applies to those lines, '
-                    'where a log file would carry them whatever `LogLevel` says'
+                    f'`ErrorLog` goes to syslog, where `LogLevel {level}` drops'
+                    ' the lines about the server starting, restarting and'
+                    ' stopping; set `LogLevel notice` to see them'
                 )
             main_log = None
         # The unit alongside the files, not instead of them: a server that failed
@@ -1853,15 +1729,16 @@ def main():
         lib.base.cu(
             '`ErrorLog` hands the log to syslog, so it is not a file this check '
             'can open. Point `--server-log` at the systemd unit '
-            '(`--server-log=systemd:httpd.service`) or at the file the syslog '
-            'daemon writes.'
+            '(`--server-log=systemd:httpd.service`, on Debian and Ubuntu '
+            '`systemd:apache2.service`) or at the file the syslog daemon writes.'
         )
     if server_logs == [PIPE_TARGET]:
         lib.base.cu(
             '`ErrorLog` pipes the log into a program, so it is not a file this '
             'check can open. Name the file that program writes with '
             '`--server-log`, or point the parameter at the systemd unit '
-            '(`--server-log=systemd:httpd.service`).'
+            '(`--server-log=systemd:httpd.service`, on Debian and Ubuntu '
+            '`systemd:apache2.service`).'
         )
 
     # The plugin runs as root via sudo, so restrict an on-disk log to the system
@@ -2002,11 +1879,9 @@ def main():
     last_repeated = None  # moment of the last repeated-event line counted
     for log_line in result['lines']:
         haystack = log_line.lower()
-        if any(item.search(haystack) for item in compiled_ignore):
-            continue
         # `--match` (include) is applied first, then `--ignore` (exclude), so a
         # line hit by `--ignore` is dropped even if it also matches `--match`.
-        if compiled_match and not any(item.search(haystack) for item in compiled_match):
+        if not lib.txt.is_wanted(haystack, compiled_match, compiled_ignore):
             continue
         considered_cnt += 1
         # Drop a line an operator has already taken on. The whole log line is
@@ -2122,21 +1997,12 @@ def main():
     # A problem Apache reports while loading its configuration is logged again on
     # every start or reload. One older than the last of them, and not logged
     # again since, has been fixed and is no longer reported.
-    starts = [
-        lib.logsource.timestamp(line, parse_timestamp)
-        for line in found['startups'] + found['restarts'] + systemd_starts
-    ]
-    starts = [moment for moment in starts if moment is not None]
-    if starts:
-        cutoff = max(starts) - datetime.timedelta(seconds=START_MARGIN)
-        for event in EVENTS:
-            if not event.get('resolved_by_start'):
-                continue
-            found[event['key']] = [
-                line
-                for line in found[event['key']]
-                if (lib.logsource.timestamp(line, parse_timestamp) or cutoff) >= cutoff
-            ]
+    starts = found['startups'] + found['restarts'] + systemd_starts
+    for event in EVENTS:
+        if event.get('resolved_by_start'):
+            found[event['key']] = lib.logsource.since_last(
+                found[event['key']], starts, parse_timestamp, margin=START_MARGIN
+            )
 
     # `--match` narrowed the run down to nothing, so this run looked at no line at
     # all rather than at a quiet log. Only reachable when the operator set a
@@ -2209,11 +2075,17 @@ def main():
     # paths - and the summary line is what a monitoring server shows in a list.
     # The paths are not abbreviated there: a bullet has the room, and that is
     # where an administrator copies them from.
-    described = [
-        lib.logsource.describe(item, sizes.get(item['label']))
-        for item in result['sources']
-    ]
-    sources = f'{len(described)} {lib.txt.pluralize("source", len(described))}'
+    # A directory holding more than a handful of them is folded into one entry;
+    # a line behind a count names the file it comes from itself.
+    described = lib.base.coe(lib.logsource.describe_sources(result['sources'], sizes))
+    source_cnt = len(result['sources'])
+    sources = f'{source_cnt} {lib.txt.pluralize("source", source_cnt)}'
+    file_cnt = 0
+    for item in result['sources']:
+        success, parsed = lib.logsource.parse(item['label'])
+        if success and parsed[0] == lib.logsource.KIND_FILE:
+            file_cnt += 1
+    several_files = file_cnt > 1
 
     if result['duplicates']:
         # Named rather than silently dropped: an administrator who sees two
@@ -2234,6 +2106,7 @@ def main():
     # something to say about them is not the quiet one the literal below claims.
     rate_counts = {}
     rate_facts = []
+    rate_states = {}
     # Behind a reverse proxy every client counts as the proxy. Only the counters
     # judged per source are affected, so only their lines decide.
     proxy = None
@@ -2268,13 +2141,18 @@ def main():
             key=get_source if per_source else None,
         )
         rate_counts[event['key']] = window['count']
-        if not hits:
+        rate_states[event['key']] = STATE_OK
+        # Only what arrived within the rate window is worth a sentence: what the
+        # rest of the window read holds is history, and the performance data
+        # trends it.
+        if not window['total'] and not window['undated']:
             continue
         rate_state = lib.base.get_state(
             window['count'],
             getattr(args, event['warning']) or None,
             getattr(args, event['critical']) or None,
         )
+        rate_states[event['key']] = rate_state
         state = lib.base.get_worst(state, rate_state)
         recent = [
             line
@@ -2288,32 +2166,11 @@ def main():
             if window['busiest'] == proxy:
                 fact += ' (probably a reverse proxy)'
         fact += lib.base.state2str(rate_state, prefix=' ')
-        extras = []
-        if window['total'] != window['count']:
-            extras.append(
-                f'{window["total"]} in total from {window["sources"]}'
-                f' {lib.txt.pluralize("address", window["sources"], "es")}'
-            )
-        if len(hits) != window['total']:
-            extras.append(f'{len(hits)} in the whole window')
-        if extras:
-            fact += ' (' + ', '.join(extras) + ')'
         if window['undated']:
             fact += (
                 f', {window["undated"]} of them without a timestamp and therefore'
                 f' not counted'
             )
-        # The fallback counter holds whatever Apache logged about a request, so
-        # its number alone does not say what failed. What the counted lines are
-        # about does, and it is the first thing an administrator reads.
-        if event['key'] == SCOPE_FALLBACK_KEY and window['count']:
-            what_failed = describe_lines(
-                [line for line in recent if get_source(line) == window['busiest']]
-                if window['busiest']
-                else recent
-            )
-            if what_failed:
-                fact += f', {what_failed}'
         rate_facts.append(fact)
         if rate_state == STATE_OK:
             continue
@@ -2372,7 +2229,6 @@ def main():
             f'{len(lines)} {item["level"]} '
             f'{lib.txt.pluralize("line", len(lines))} found'
             f'{lib.base.state2str(level_state, prefix=" ")}'
-            f' (last: {lines[-1]})'
         )
     if (
         not any(counts.values())
@@ -2400,6 +2256,8 @@ def main():
         )
         # Some lines of an event call for advice of their own, and the generic
         # one would send the administrator to the wrong setting.
+        if found.get(event.get('superseded_by')):
+            continue
         specific = event.get('specific_recommendations', ())
         if not specific or any(
             not any(regex.search(line) for regex, _ in specific) for line in hits
@@ -2416,12 +2274,18 @@ def main():
     for item in LIFECYCLE:
         lines = found[item['key']]
         # A counter at zero says nothing the performance data does not, and a
-        # sentence about it would only push the verdict further right.
+        # sentence about it would only push the verdict further right. The
+        # moment of the last one rather than its line: the line is in the log,
+        # the summary only has to say when to look.
         if lines:
-            facts.append(
+            fact = (
                 f'{len(lines)} {lib.txt.pluralize(item["label"], len(lines))}'
-                f' {item["verb"]} (last: {lines[-1]})'
+                f' {item["verb"]}'
             )
+            last = lib.logsource.timestamp(lines[-1], parse_timestamp)
+            if last is not None:
+                fact += f' (last: {last:%Y-%m-%d %H:%M:%S})'
+            facts.append(fact)
 
     # A few lines without a level and without a message code are normal where
     # something else logs into the same file; a majority of them means the source
@@ -2440,11 +2304,34 @@ def main():
                 ' check that the source is the error log and not the access log'
             )
 
-    if main_log_notice:
-        facts.append(main_log_notice)
-
     if result['notice']:
         facts.append(result['notice'].rstrip('.'))
+
+    # The rates are counted over `--lookback`, and the window this check reads ends
+    # at its cap. Where a log grows faster than the cap reaches back, the oldest
+    # line read is younger than the start of `--lookback`, every rate counts low,
+    # and a burst fast enough to matter can stay under its threshold. Said, so the
+    # counts do not pass for complete ones, but without a state of its own: the
+    # log being busy is nothing to act on at night, and the rates that did cross
+    # their thresholds still alert.
+    covered_from = lib.logsource.covered_since(
+        result['sources'], rate_since, parse_timestamp
+    )
+    if covered_from is not None:
+        covered_span = max(
+            int((datetime.datetime.now() - covered_from).total_seconds()), 1
+        )
+        facts.append(
+            f'The rates count low: they cover only the last'
+            f' {lib.human.seconds2human(covered_span)} of `--lookback`'
+            f' ({lib.human.seconds2human(args.LOOKBACK)}), as far as the most recent'
+            f' {lib.human.number2human(MAXLINES)} lines read per source reach back'
+        )
+        recommendations.append(
+            f'Lower `--lookback` to {covered_span} seconds or less, and the rate'
+            f' thresholds in proportion, so the rates are counted over the'
+            f' stretch of time the check actually reads'
+        )
 
     # A source that could not be read at all leaves a hole in the window: with a
     # second source still delivering, the run goes on, but reporting the state of
@@ -2485,38 +2372,72 @@ def main():
         )
     sections.append(covered + '; '.join(summary) + '.')
 
+    # What the check alerts on, grouped by what the lines say, so a burst of a
+    # few hundred reads as the two or three things that happened, each with its
+    # count and the moment of the last one.
+    origins = get_origins(result['sources'], several_files)
     for item in LEVELS:
         lines = levels[item['level']]
         if lines:
+            groups = lib.logsource.group_lines(
+                lines,
+                parse_line=parse_timestamp,
+                group=lambda line: get_group(line, origins),
+            )
             sections.append(
                 f'{item["level"].capitalize()} lines:\n'
-                + '\n'.join(f'* {line}' for line in lib.txt.shorten_list(lines))
+                + '\n'.join(
+                    f'* {text}'
+                    for text in lib.logsource.describe_groups(groups, last=True)
+                )
+            )
+    for event in EVENTS:
+        lines = found[event['key']]
+        if lines:
+            groups = lib.logsource.group_lines(
+                lines,
+                parse_line=parse_timestamp,
+                group=lambda line: get_group(line, origins),
+            )
+            label = lib.txt.pluralize(event['label'], 2, event.get('suffix', 's'))
+            # Not `capitalize()`, which lowercases the rest of an acronym.
+            sections.append(
+                f'{label[:1].upper()}{label[1:]}:\n'
+                + '\n'.join(
+                    f'* {text}'
+                    for text in lib.logsource.describe_groups(groups, last=True)
+                )
             )
 
-    # What was read, last of the sections: the verdict and the lines behind it
-    # come first, the provenance after them.
-    sections.append(
-        source_heading + '\n' + '\n'.join(f'* {item}' for item in described)
-    )
-
-    # And how every count above was arrived at. A number in a check is only worth
-    # something if the administrator can go and look at the lines behind it, and
-    # with a dozen sites logging into a dozen files, finding them means knowing
-    # which file and which pattern. Only counts that actually fired are listed,
-    # so a quiet host does not carry a block of commands nobody needs to run.
-    origins = get_origins(result['sources'])
-    matching = []
-    for event in list(EVENTS) + list(RATE_EVENTS):
-        hits = found[event['key']]
-        if hits:
-            matching.extend(describe_matching(event, hits, origins))
-    if matching:
-        sections.append(
-            'Where the numbers come from:\n'
-            + '\n'.join(
-                f'* {item}' if not item.startswith('  ') else item for item in matching
-            )
+    # The lines behind a counted event that raised a state, from within the rate
+    # window. Grouped per client where the state was judged per client, with
+    # what each one ran into, because that is what tells a scanner probing paths
+    # from one broken page; otherwise by what the lines say.
+    for event in RATE_EVENTS:
+        if rate_states[event['key']] == STATE_OK:
+            continue
+        per_source = args.PER_SOURCE and event.get('per_source', True)
+        groups = lib.logsource.group_lines(
+            found[event['key']],
+            since=rate_since,
+            parse_line=parse_timestamp,
+            group=get_source if per_source else lambda line: get_group(line, origins),
+            detail=get_detail if per_source else None,
         )
+        if groups:
+            label = lib.txt.pluralize(event['label'], 2)
+            sections.append(
+                f'{label[:1].upper()}{label[1:]} in the last'
+                f' {lib.human.seconds2human(args.LOOKBACK)}:\n'
+                + '\n'.join(
+                    f'* {text}'
+                    for text in lib.logsource.describe_groups(
+                        groups,
+                        detail_label='message' if per_source else None,
+                        unnamed='no client',
+                    )
+                )
+            )
 
     # Last, because it is about what this check can see rather than about what
     # raised the state.
@@ -2623,6 +2544,11 @@ def main():
         )
     if ack_conn is not None:
         lib.db_sqlite.close(ack_conn)
+
+    # What was read comes last, after everything else, the notes about the
+    # acknowledgement included: the verdict, the lines behind it and what to do
+    # about them come first, the provenance after them.
+    msg += f'\n\n{source_heading}\n' + '\n'.join(f'* {item}' for item in described)
 
     # over and out
     lib.base.oao(

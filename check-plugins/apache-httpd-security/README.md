@@ -3,9 +3,9 @@
 
 ## Overview
 
-Checks the local security posture of an Apache httpd installation: which modules the server has loaded, which account its worker processes run under, the ownership and permissions of the configuration files, the process ID file, the lock file directory and the core dump directory, and how large a request the server accepts. Paths and accounts are read back from the running installation rather than from a configuration file, so a value left at a compiled-in default and a directive overridden further down the configuration are both reported as they actually take effect. The request limits are taken from the configuration files the server itself names, and where a directive is absent the value httpd falls back to is reported instead. Each finding maps to a copy-pasteable recommendation. Alerts when a module widens the attack surface without being needed, when the worker account is not a dedicated unprivileged system account, when a file or directory the server relies on can be modified by somebody other than root, or when a request limit is more permissive than recommended. Individual checks can be excluded with `--ignore`. Requires root or sudo.
+Checks the local security posture of an Apache httpd installation: which modules the server has loaded, which account its worker processes run under, the ownership and permissions of the configuration files, the process ID file, the lock file directory and the core dump directory, how large a request the server accepts, how long it waits for a slow client, and whether it answers the TRACE method. Paths and accounts are read back from the running installation rather than from a configuration file, so a value left at a compiled-in default and a directive overridden further down the configuration are both reported as they actually take effect. The request limits are taken from the configuration files the server itself names, and where a directive is absent the value httpd falls back to is reported instead. Each finding maps to a copy-pasteable recommendation. Alerts when a module widens the attack surface without being needed, when the worker account is not a dedicated unprivileged system account, when a file or directory the server relies on can be modified by somebody other than root, when a request limit or a timeout is more permissive than recommended, or when TRACE is enabled. Individual checks can be excluded with --ignore. Requires root or sudo.
 
-The checks follow the "Minimize Apache Modules", "Principles, Permissions, and Ownership" and "Request Limits" chapters of the CIS Apache HTTP Server 2.4 Benchmark.
+The checks follow the "Minimize Apache Modules", "Principles, Permissions, and Ownership", "Request Limits" and "Denial of Service Mitigations" chapters of the CIS Apache HTTP Server 2.4 Benchmark, plus its recommendation to disable the HTTP TRACE method.
 
 **Important Notes:**
 
@@ -20,6 +20,8 @@ The checks follow the "Minimize Apache Modules", "Principles, Permissions, and O
 * A scoreboard file that is not configured at all is compliant, and reported as such.
 * The four request limits are reported whether or not the configuration sets them, because httpd enforces a value either way. An absent `LimitRequestLine`, `LimitRequestFields` or `LimitRequestFieldSize` leaves a compiled-in value the benchmark accepts, so those pass. An absent `LimitRequestBody` caps the request body at 1 GiB, which the benchmark does not accept, so a stock installation fails that one until the directive is written out. Such a value carries `(default)` in the result column.
 * `LimitRequestBody` may also be set per virtual host, directory or location. Every value the configuration files carry is reported and judged, so a single permissive block is visible even when the server level is restrictive. Which block a value belongs to is not resolved; the recommendation names the value, and the operator knows where it lives.
+* The timeouts are judged like the request limits: every value the configuration files carry counts, and an absent directive is judged by the value httpd falls back to. An absent `Timeout` is 60 seconds, which the benchmark does not accept, so a stock Red Hat installation fails that check until the directive is written out; Debian writes `Timeout 300`. The request header and body timeouts need `mod_reqtimeout`, whose defaults the benchmark accepts. `KeepAlive` and `MaxKeepAliveRequests` from the same chapter are not checked.
+* `TraceEnable` is on unless the configuration turns it off, on the Red Hat and the Debian family alike. A virtual host that sets `TraceEnable on` answers TRACE for its own name even when the server level is off, so every value is judged.
 * `LimitRequestBody` caps every upload the server accepts, and an upload rejected by it never reaches the application. A host that has to accept larger uploads raises the directive for the vhost or location in question and excludes this check with `--ignore='Request body limit'`, rather than lifting the limit everywhere.
 
 ### Data Collection
@@ -56,8 +58,9 @@ usage: apache-httpd-security [-h] [-V] [--always-ok] [--brief]
 Checks the local security posture of an Apache httpd installation: which
 modules the server has loaded, which account its worker processes run under,
 the ownership and permissions of the configuration files, the process ID file,
-the lock file directory and the core dump directory, and how large a request
-the server accepts. Paths and accounts are read back from the running
+the lock file directory and the core dump directory, how large a request the
+server accepts, how long it waits for a slow client, and whether it answers
+the TRACE method. Paths and accounts are read back from the running
 installation rather than from a configuration file, so a value left at a
 compiled-in default and a directive overridden further down the configuration
 are both reported as they actually take effect. The request limits are taken
@@ -66,9 +69,9 @@ absent the value httpd falls back to is reported instead. Each finding maps to
 a copy-pasteable recommendation. Alerts when a module widens the attack
 surface without being needed, when the worker account is not a dedicated
 unprivileged system account, when a file or directory the server relies on can
-be modified by somebody other than root, or when a request limit is more
-permissive than recommended. Individual checks can be excluded with --ignore.
-Requires root or sudo.
+be modified by somebody other than root, when a request limit or a timeout is
+more permissive than recommended, or when TRACE is enabled. Individual checks
+can be excluded with --ignore. Requires root or sudo.
 
 options:
   -h, --help            show this help message and exit
@@ -133,26 +136,32 @@ sudo ./apache-httpd-security --brief
 ```
 
 ```text
-7 of 16 checks failed.
+10 of 28 checks failed.
 
 Recommendations:
-* WebDAV modules: Deactivate the `LoadModule` lines for `mod_dav`, `mod_dav_fs` and `mod_dav_lock`. Accepted here? Exclude it with --ignore='WebDAV modules'.
-* Status module: Deactivate the `LoadModule` line for `mod_status` unless the module feeds your monitoring. Accepted here? Exclude it with --ignore='Status module'.
-* Autoindex module: Deactivate the `LoadModule` line for `mod_autoindex` so a directory without an index file stops listing its content. Accepted here? Exclude it with --ignore='Autoindex module'.
-* Proxy modules: Deactivate the `LoadModule` lines for the `mod_proxy` family unless the host really is a reverse proxy. Accepted here? Exclude it with --ignore='Proxy modules'.
-* User directories module: Deactivate the `LoadModule` line for `mod_userdir` so home directories stop being served. Accepted here? Exclude it with --ignore='User directories module'.
-* Info module: Deactivate the `LoadModule` line for `mod_info`; it exposes the whole configuration, including credentials of other modules. Accepted here? Exclude it with --ignore='Info module'.
-* Basic and digest auth: Deactivate the `LoadModule` lines for `mod_auth_basic` and `mod_auth_digest`. Accepted here? Exclude it with --ignore='Basic and digest auth'.
+* WebDAV modules: Deactivate the `LoadModule` lines for `mod_dav`, `mod_dav_fs` and `mod_dav_lock`. Loaded: dav_fs_module, dav_lock_module, dav_module. Accepted here? Exclude it with --ignore='WebDAV modules'.
+* Status module: Deactivate the `LoadModule` line for `mod_status` unless the module feeds your monitoring. Loaded: status_module. Accepted here? Exclude it with --ignore='Status module'.
+* Autoindex module: Deactivate the `LoadModule` line for `mod_autoindex` so a directory without an index file stops listing its content. Loaded: autoindex_module. Accepted here? Exclude it with --ignore='Autoindex module'.
+* Proxy modules: Deactivate the `LoadModule` lines for the `mod_proxy` family unless the host really is a reverse proxy. Loaded: proxy_ajp_module, proxy_balancer_module, proxy_connect_module, proxy_express_module, proxy_fcgi_module, proxy_fdpass_module, proxy_ftp_module, proxy_hcheck_module, proxy_http2_module, proxy_http_module, proxy_module, proxy_scgi_module, proxy_uwsgi_module, proxy_wstunnel_module. Accepted here? Exclude it with --ignore='Proxy modules'.
+* User directories module: Deactivate the `LoadModule` line for `mod_userdir` so home directories stop being served. Loaded: userdir_module. Accepted here? Exclude it with --ignore='User directories module'.
+* Info module: Deactivate the `LoadModule` line for `mod_info`; it exposes the whole configuration, including credentials of other modules. Loaded: info_module. Accepted here? Exclude it with --ignore='Info module'.
+* Basic and digest auth: Deactivate the `LoadModule` lines for `mod_auth_basic` and `mod_auth_digest`. Loaded: auth_basic_module, auth_digest_module. Accepted here? Exclude it with --ignore='Basic and digest auth'.
+* Request body limit: Set `LimitRequestBody 102400` in the server configuration and lower any block that overrides it with a larger value. The directive caps every upload the server accepts, so raise it deliberately for the vhost or directory that needs more instead of lifting it everywhere. Accepted here? Exclude it with --ignore='Request body limit'.
+* Timeout: Set `Timeout 10` in the server configuration and lower any virtual host that overrides it with a larger value. Accepted here? Exclude it with --ignore='Timeout'.
+* TRACE method: Set `TraceEnable off` in the server configuration and in every virtual host that sets it. Accepted here? Exclude it with --ignore='TRACE method'.
 
-Check Name              ! Result                                                                    ! State
-------------------------+---------------------------------------------------------------------------+----------
-WebDAV modules          ! dav_fs_module, dav_lock_module, dav_module                                ! [WARNING]
-Status module           ! status_module                                                             ! [WARNING]
-Autoindex module        ! autoindex_module                                                          ! [WARNING]
-Proxy modules           ! proxy_ajp_module, proxy_balancer_module, proxy_connect_module and 11 more ! [WARNING]
-User directories module ! userdir_module                                                            ! [WARNING]
-Info module             ! info_module                                                               ! [WARNING]
-Basic and digest auth   ! auth_basic_module, auth_digest_module                                     ! [WARNING]
+Check Name              ! Result                                              ! Detail                                                                                                 ! State
+------------------------+-----------------------------------------------------+--------------------------------------------------------------------------------------------------------+----------
+WebDAV modules          ! dav_fs_module, dav_lock_module and 1 more           ! Loaded, so part of the attack surface.                                                                 ! [WARNING]
+Status module           ! status_module                                       ! Loaded, so part of the attack surface.                                                                 ! [WARNING]
+Autoindex module        ! autoindex_module                                    ! Loaded, so part of the attack surface.                                                                 ! [WARNING]
+Proxy modules           ! proxy_ajp_module, proxy_balancer_module and 12 more ! Loaded, so part of the attack surface.                                                                 ! [WARNING]
+User directories module ! userdir_module                                      ! Loaded, so part of the attack surface.                                                                 ! [WARNING]
+Info module             ! info_module                                         ! Loaded, so part of the attack surface.                                                                 ! [WARNING]
+Basic and digest auth   ! auth_basic_module, auth_digest_module               ! Loaded, so part of the attack surface.                                                                 ! [WARNING]
+Request body limit      ! 1073741824 (default)                                ! Above the recommended maximum of 102400.                                                               ! [WARNING]
+Timeout                 ! 60s (default)                                       ! Above the recommended maximum of 10 seconds, which keeps a slow or idle client on a worker for longer. ! [WARNING]
+TRACE method            ! on (default)                                        ! TRACE is answered with a copy of the request, cookies and other headers included.                      ! [WARNING]
 ```
 
 The same host, ignoring the module a site knowingly runs:
@@ -162,17 +171,23 @@ sudo ./apache-httpd-security --brief --ignore='Status module'
 ```
 
 ```text
-6 of 15 checks failed, 1 overridden.
+9 of 27 checks failed, 1 overridden.
 ```
 
 A host whose worker account and runtime paths are wrong. The `Detail` column carries the reasoning:
 
 ```bash
-sudo ./apache-httpd-security --brief
+sudo ./apache-httpd-security --brief --match='(Worker|Config|dump|Lock)'
 ```
 
 ```text
-11 of 16 checks failed.
+4 of 6 checks failed.
+
+Recommendations:
+* Worker account: Create a dedicated system account for the web server (`groupadd -r apache; useradd apache -r -g apache -s /sbin/nologin`) and point the `User` and `Group` directives at it. Accepted here? Exclude it with --ignore='Worker account'.
+* Config other write: `chmod o-w /etc/httpd/conf.d/zz-bad.conf` (currently 0646) Accepted here? Exclude it with --ignore='Config other write'.
+* Core dump directory: Move the core dump directory to a directory of its own, owned by root and outside the document root. Leave `/var/www/html` as it is, it holds the web content. Accepted here? Exclude it with --ignore='Core dump directory'.
+* Lock file: Move the lock file to a directory of its own, owned by root and outside the document root. Leave `/tmp` as it is, other programs share it. Accepted here? Exclude it with --ignore='Lock file'.
 
 Check Name          ! Result                    ! Detail                                                   ! State
 --------------------+---------------------------+----------------------------------------------------------+----------
@@ -189,12 +204,12 @@ sudo ./apache-httpd-security
 ```
 
 ```text
-Everything is ok. All 16 checks passed.
+Everything is ok. All 28 checks passed.
 
-Check Name              ! Result                       ! State
-------------------------+------------------------------+------
-Log config module       ! log_config_module loaded     ! [OK]
-WebDAV modules          ! WebDAV modules not loaded    ! [OK]
+Check Name               ! Result                                             ! Detail                                                   ! State
+-------------------------+----------------------------------------------------+----------------------------------------------------------+------
+Log config module        ! log_config_module loaded                           ! Request logging available.                               ! [OK]
+WebDAV modules           ! WebDAV modules not loaded                          ! Not loaded, so not part of the attack surface.           ! [OK]
 ...
 ```
 
@@ -208,7 +223,9 @@ WebDAV modules          ! WebDAV modules not loaded    ! [OK]
     * the worker account runs as root, is an account shared with other daemons (`daemon`, `nfsnobody`, `nobody`, `nogroup`), has a uid at or above `UID_MIN`, or a running process uses an account other than the configured one,
     * a configuration file is not owned by `root:root`, or is writable by other,
     * the core dump directory, the lock file directory, the process ID file directory or the scoreboard file directory sits inside the document root, is not owned by root, or is writable beyond its owner,
-    * a request limit is above the value the benchmark recommends, or is zero, which lifts the limit for `LimitRequestBody` and `LimitRequestFields` and breaks every request for `LimitRequestLine` and `LimitRequestFieldSize`.
+    * a request limit is above the value the benchmark recommends, or is zero, which lifts the limit for `LimitRequestBody` and `LimitRequestFields` and breaks every request for `LimitRequestLine` and `LimitRequestFieldSize`,
+    * `Timeout` is above 10 seconds, `KeepAliveTimeout` above 15 seconds, the request header timeout above 40 seconds or the request body timeout above 20 seconds, a request timeout is 0, or `mod_reqtimeout` is not loaded,
+    * `TraceEnable` is not `off`.
 * Returns UNKNOWN if neither `httpd` nor `apachectl` is found, if the binary given via `--command` does not exist, resolves outside a standard binary directory (`/bin`, `/opt`, `/sbin`, `/usr`) or could be changed by anybody but root, or if the configuration does not parse, in which case the binary produces no output at all.
 * A check that cannot be carried out, because a directory could not be read for example, is reported as not evaluated. It does not count towards the result and does not drive the state.
 * A check `--ignore` excludes is reported as `overridden [OK]` and counted in the summary. It drives neither the state nor the recommendations.
@@ -249,6 +266,17 @@ That is expected on the Red Hat family, which ships a `LoadModule` line for ever
 Expected. A configuration that never mentions `LimitRequestBody` does not leave the request body unlimited, it caps it at 1 GiB, which is far above the 102400 bytes the benchmark asks for. Write the directive out, at a value that covers the largest upload the site has to accept, and reload.
 
 Note what the directive does before lowering it on a host that takes uploads: a request body above the limit is answered with `413 Request Entity Too Large` by httpd itself, so the application never sees the upload, and the application's own upload settings (`upload_max_filesize` and `post_max_size` in PHP, for example) never come into play. Raise the limit for the vhost, directory or location that needs it, and exclude this check with `--ignore='Request body limit'` on a host where a larger limit is deliberate.
+
+### `Timeout` or `TRACE method` fires on a fresh installation
+
+Expected on both the Red Hat and the Debian family. Neither ships `TraceEnable off`, and their `Timeout` (60 seconds when absent, 300 on Debian) is above the 10 seconds the benchmark asks for. Write both out at server level:
+
+```text
+Timeout 10
+TraceEnable off
+```
+
+A lower `Timeout` also ends a backend request that takes longer, for an application reached through `mod_proxy` for example. Raise `ProxyTimeout` for that backend rather than the server-wide `Timeout`.
 
 ### The worker account check fires although the account is correct
 

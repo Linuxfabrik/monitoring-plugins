@@ -35,6 +35,7 @@ Checks OpenStack Swift object storage account statistics, including total contai
 | Runs on                               | Cross-platform |
 | Compiled for Windows                  | No (runs with Python interpreter) |
 | Requirements                          | An rc file with OpenStack credentials, readable by the user running the check |
+| Uses State File                       | `$TEMP/linuxfabrik-monitoring-plugins-cache.db` |
 
 
 ## Help

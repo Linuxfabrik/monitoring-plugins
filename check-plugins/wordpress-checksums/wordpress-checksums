@@ -29,7 +29,7 @@ import lib.wordpress
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102501'
+__version__ = '2026122201'
 
 DESCRIPTION = """Verifies the files of a local WordPress installation against the checksums
 wordpress.org publishes for the installed release, and reports every file that was
@@ -429,15 +429,6 @@ def get_digest(root, relative_path, algorithm):
     if not os.access(filename, os.R_OK):
         return '', 'Permission denied'
     return '', 'Unreadable'
-
-
-def keep(path, match_patterns, ignore_patterns):
-    """Report whether a `<component>/<path>` survives the two filters. `--match` restricts
-    to what matches, `--ignore` drops what matches, and `--ignore` wins.
-    """
-    if match_patterns and not any(p.search(path) for p in match_patterns):
-        return False
-    return not any(p.search(path) for p in ignore_patterns)
 
 
 def present_of(root, wanted):
@@ -934,7 +925,7 @@ def main():
         component_findings = [
             item
             for item in unfiltered_findings
-            if keep(
+            if lib.txt.is_wanted(
                 f'{item["component"]}/{item["path"]}', match_patterns, ignore_patterns
             )
         ]

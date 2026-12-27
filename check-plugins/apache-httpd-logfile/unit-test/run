@@ -26,13 +26,11 @@ covered here; the journal fixture is a file holding what `journalctl` printed.
 """
 
 import datetime
-import glob
 import importlib.machinery
 import importlib.util
 import os
-import re
 import shutil
-import subprocess  # nosec B404 - runs the plugin and grep, argv lists only
+import subprocess  # nosec B404 - runs the plugin, argv lists only
 import sys
 import tempfile
 import time
@@ -118,6 +116,29 @@ CASES = [
         'assert-in': ['error_log.1`', '1 worker saturation'],
     },
     {
+        # AH00484 and AH10159 are logged once per server start each, so a
+        # pressure warning after a saturation is the tail of the same peak and
+        # gets no advice of its own.
+        'id': 'crit-saturation-then-pressure-advises-once',
+        'params': [f'--server-log={fixture("rocky10-saturation-then-pressure.txt")}'],
+        'assert-retc': STATE_CRIT,
+        'assert-in': [
+            '1 worker saturation [CRITICAL], 1 worker pressure warning [WARNING]',
+            'many requests from one address in the access log',
+        ],
+        'assert-not-in': ['before the next traffic peak'],
+    },
+    {
+        'id': 'warn-pressure-alone-advises-ahead-of-the-peak',
+        'params': [f'--server-log={fixture("rocky10-pressure-only.txt")}'],
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            '1 worker pressure warning [WARNING]',
+            'raise the limit before the next traffic peak reaches it',
+        ],
+        'assert-not-in': ['worker saturation'],
+    },
+    {
         # Apache logs a child that died on a signal at `notice` and a saturated
         # server at `error`, so neither the level alone nor the state alone says
         # what happened.
@@ -127,20 +148,20 @@ CASES = [
         'assert-in': [
             '1 child crash',
             '1 worker saturation',
-            # An unreachable backend is a rate, not a single event: these two are
-            # a backend that was restarted, and they are hours old by now.
-            # one refused request: the connection attempt names the backend and is
-            # not counted a second time
-            '0 proxy failures (1 in the whole window)',
-            '2 startups detected',
+            '2 startups detected (last: 2026-08-28 17:12:08)',
             '1 restart detected',
             '1 shutdown detected',
             'Recommendations:',
             "'apache_httpd_child_crashes'=1",
-            # the log is readable by root only, so the command to reproduce a
-            # count carries sudo
-            "  sudo grep -n -e '\\bAH00050\\b'",
+            # what the state is about, one entry per message, with its moment
+            'Child crashes:\n* 1x [core:notice] AH00051: child pid 1837 exit signal'
+            ' Segmentation fault (11), possible coredump in /etc/httpd'
+            ' (last: 2026-08-28 17:12:07)',
+            'Error lines:\n* 1x [cgid:error] AH01239: cgid daemon process died',
         ],
+        # An unreachable backend is a rate, not a single event: the one refused
+        # request is hours old by now, so it is history the summary leaves out.
+        'assert-not-in': ['proxy failure', 'Where the numbers come from'],
     },
     {
         # Apache repeats `scoreboard is full` about once a second for as long as
@@ -170,13 +191,11 @@ CASES = [
         'assert-in': [
             '1 child crash',
             '1 worker saturation',
-            # one refused request: the connection attempt names the backend and is
-            # not counted a second time
-            '0 proxy failures (1 in the whole window)',
             '2 startups detected',
             '1 restart detected',
             '1 shutdown detected',
         ],
+        'assert-not-in': ['proxy failure'],
     },
     {
         # A run that only produced `error` lines about the server itself is
@@ -244,7 +263,6 @@ CASES = [
             'Read 9 lines from ',
             # the predecessor is named, so the fact says where they came from
             'error_log-20260828`',
-            '(1 in the whole window)',
         ],
     },
     {
@@ -254,34 +272,38 @@ CASES = [
         'id': 'ok-a-single-failed-request-is-not-an-alert',
         'params': [f'--config-root={config_root("just-rotated")}'],
         'assert-retc': STATE_OK,
-        'assert-in': ['Last 10m: 0 request errors'],
-        'assert-not-in': ['error line found'],
+        'assert-in': ["'apache_httpd_request_errors'=0;"],
+        'assert-not-in': ['error line found', 'request error'],
     },
     {
-        # Scanner traffic: five requests Apache refused, all of them carrying a
-        # client and none of them saying anything about the server. Apache 2.4.62
-        # calls this AH10244 where 2.4.37 called it AH00126, which is why the
-        # scope decides here and not a list of codes.
+        # Scanner traffic: four paths Apache refused with 400 (AH10244) and a CGI
+        # probe, all of them carrying a client and none of them saying anything
+        # about the server. A refused path is a denied request, which raises no
+        # state by default.
         'id': 'ok-scanner-noise-is-counted-not-reported',
-        'params': [f'--server-log={fixture("rocky9-scanner-noise.txt")}'],
+        'params': [
+            f'--server-log={fixture("rocky9-scanner-noise.txt")}',
+            '--lookback=31536000',
+        ],
         'assert-retc': STATE_OK,
         'assert-in': [
-            '(5 in the whole window)',
-            "'apache_httpd_request_errors'=0;6;60;0",
+            'Last 1Y: 4 client denials from 127.0.0.1',
+            "'apache_httpd_client_denials'=4;;;0",
+            "'apache_httpd_request_errors'=1;10;60;0",
         ],
-        'assert-not-in': ['error line found', 'invalid URI path'],
+        'assert-not-in': ['error line found', '[WARNING]', '[CRITICAL]'],
     },
     {
         'id': 'crit-scanner-noise-above-the-threshold',
         'params': [
             f'--server-log={fixture("rocky9-scanner-noise.txt")}',
             '--lookback=31536000',
-            '--request-errors-critical=5',
+            '--client-denials-critical=4',
         ],
         'assert-retc': STATE_CRIT,
         'assert-in': [
-            'Last 1Y: 5 request errors from 127.0.0.1',
-            'Requests are failing in bulk',
+            'Last 1Y: 4 client denials from 127.0.0.1',
+            'Clients are being denied access in bulk',
         ],
     },
     {
@@ -328,11 +350,14 @@ CASES = [
             '--auth-failures-critical=0',
         ],
         'assert-retc': STATE_OK,
-        'assert-in': [
-            '4 in the whole window',
-            '2 in the whole window',
-            "'apache_httpd_error_lines'=0",
-        ],
+        'assert-in': ["'apache_httpd_error_lines'=0"],
+        'assert-not-in': ['client denial', 'authentication failure'],
+    },
+    {
+        'id': 'unknown-negative-lookback',
+        'params': ['--lookback=-5'],
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['--lookback must be at least 1 second.'],
     },
     {
         'id': 'unknown-source-is-an-access-log',
@@ -382,11 +407,15 @@ CASES = [
         'params': [
             f'--server-log={fixture("rocky8-php-fpm-backend.txt")}',
             '--lookback=1000000000',
+            '--request-errors-warning=6',
         ],
         'assert-retc': STATE_WARN,
         'assert-in': [
             '7 request errors from 192.0.2.66 [WARNING]',
-            'all of them requests for PHP files that do not exist',
+            # who, how often, and what each client ran into, known causes in
+            # words
+            'Request errors in the last 31Y 8M:\n* 192.0.2.66: 7x, 1 message'
+            ' (requests for PHP files that do not exist)',
             '`<If "-f %{REQUEST_FILENAME}">`',
             "pool's `error_log` is unset or the pool user cannot write it",
             # the client that went away while sending its body is explained by
@@ -399,16 +428,16 @@ CASES = [
     {
         # Request errors without a known cause are named by the message code
         # and the beginning of the most recent message carrying it.
-        'id': 'warn-request-errors-name-their-most-frequent-message',
+        'id': 'warn-denials-name-their-most-frequent-message',
         'params': [
             f'--server-log={fixture("rocky9-scanner-noise.txt")}',
             '--lookback=1000000000',
-            '--request-errors-warning=4',
+            '--client-denials-warning=4',
         ],
         'assert-retc': STATE_WARN,
         'assert-in': [
-            '4 of them `AH10244: invalid URI path (/../../../etc/passwd)`',
-            'Requests are failing in bulk',
+            '`AH10244: invalid URI path (/../../../etc/passwd)`',
+            'Clients are being denied access in bulk',
         ],
     },
     {
@@ -537,7 +566,6 @@ CASES = [
         'assert-in': [
             'from 2 sources',
             'www.example.com-error.log',
-            '(1 in the whole window)',
         ],
     },
     {
@@ -550,7 +578,6 @@ CASES = [
         'assert-in': [
             'from 2 sources',
             'www.example.com-error.log',
-            '(1 in the whole window)',
         ],
     },
     {
@@ -589,25 +616,34 @@ CASES = [
         'assert-retc': STATE_CRIT,
         'assert-in': [
             'www.example.com-error.log',
-            'covers the sites but not that log',
             # Measured behaviour, not a guess: through syslog the level applies
-            # to a `notice` line, where a log file carries it either way.
-            '`LogLevel warn` drops the `notice` lines there',
-            'Set `LogLevel notice`',
+            # to a `notice` line, where a log file carries it either way. Said
+            # in the recommendations, the first line stays with the alert.
+            '`ErrorLog` goes to syslog, where `LogLevel warn` drops the lines'
+            ' about the server starting, restarting and stopping; set'
+            ' `LogLevel notice` to see them',
             'AH02572',
         ],
+        'assert-regex': r'^[^\n]*1 emerg line found \[CRITICAL\]\.\n',
     },
     {
         'id': 'unknown-error-log-goes-to-syslog',
         'params': [f'--config-root={config_root("syslog")}'],
         'assert-retc': STATE_UNKNOWN,
-        'assert-in': ['syslog', '--server-log=systemd:httpd.service'],
+        'assert-in': [
+            'syslog',
+            '--server-log=systemd:httpd.service',
+            'on Debian and Ubuntu `systemd:apache2.service`',
+        ],
     },
     {
         'id': 'unknown-error-log-goes-into-a-pipe',
         'params': [f'--config-root={config_root("piped")}'],
         'assert-retc': STATE_UNKNOWN,
-        'assert-in': ['pipes the log into a program'],
+        'assert-in': [
+            'pipes the log into a program',
+            'on Debian and Ubuntu `systemd:apache2.service`',
+        ],
     },
     {
         'id': 'unknown-no-log-found-at-all',
@@ -664,6 +700,25 @@ def _run(params):
     return result.returncode, result.stdout + result.stderr
 
 
+def _assert_sources_last(test, combined):
+    """What was read is the last section, after the recommendations."""
+    # `oao()` turns every `|` of the message into `!`, so the first one starts the
+    # performance data.
+    output = combined.split('|', 1)[0].rstrip('\n')
+    sources_at = output.rfind('\n\nRead ')
+    if sources_at == -1:
+        return
+    test.assertNotIn(
+        '\n\n', output[sources_at + 2 :], f'a section follows the sources:\n{combined}'
+    )
+    if 'Recommendations:' in output:
+        test.assertLess(
+            output.index('Recommendations:'),
+            sources_at,
+            f'the sources come before the recommendations:\n{combined}',
+        )
+
+
 def _check_case(test, case):
     returncode, combined = _run(case['params'])
     test.assertEqual(
@@ -677,19 +732,62 @@ def _check_case(test, case):
         test.assertNotIn(
             needle, combined, f'{needle!r} unexpectedly in output:\n{combined}'
         )
+    _assert_sources_last(test, combined)
 
 
 lib.lftest.attach_each(TestCheck, CASES, _check_case, id_func=lambda it: it['id'])
 
 
+class TestManySites(unittest.TestCase):
+    """A reverse proxy reads one error log per site, and the end of the report
+    says how many there were rather than listing them all."""
+
+    def setUp(self):
+        self.scratch_dir = tempfile.mkdtemp(prefix='sites-', dir=HERE)
+
+    def tearDown(self):
+        shutil.rmtree(self.scratch_dir, ignore_errors=True)
+
+    def test_the_logs_of_one_directory_are_folded(self):
+        params = []
+        for site in ('a', 'b', 'c', 'd', 'e'):
+            path = os.path.join(self.scratch_dir, f'{site}.example.com-error.log')
+            with open(path, 'w', encoding='utf-8') as handle:
+                if site == 'a':
+                    handle.write(
+                        DENIAL_LINE.format(
+                            timestamp=datetime.datetime.now().strftime(
+                                APACHE_TIMESTAMP_FORMAT
+                            ),
+                            peer='198.51.100.7',
+                        )
+                        + '\n'
+                    )
+            params.append(f'--server-log={path}')
+        returncode, combined = _run(params)
+        self.assertEqual(returncode, STATE_OK, combined)
+        self.assertIn(
+            f'Read 1 line from 5 sources:\n* `{self.scratch_dir}/`: 5 files, 4 of'
+            ' them without a line (size: ',
+            combined,
+        )
+        self.assertNotIn('b.example.com-error.log', combined)
+        _assert_sources_last(self, combined)
+
+
 class TestArrivalRate(unittest.TestCase):
     """A burst of denied requests alerts, the same burst an hour ago does not.
+
+    Denied requests are not judged by default, so the tests that exercise the
+    rate set the thresholds a site that wants them would set.
 
     The log is written here rather than taken from `fixtures/`, because a
     timestamp stored in the repository sits inside the rate window on the day it
     was captured and outside it on every day after. It goes below `unit-test/`,
     which is where the plugin allows itself to read outside /var/log.
     """
+
+    THRESHOLDS = ('--client-denials-warning=6', '--client-denials-critical=60')
 
     def setUp(self):
         self.scratch_dir = tempfile.mkdtemp(prefix='burst-', dir=HERE)
@@ -713,9 +811,19 @@ class TestArrivalRate(unittest.TestCase):
                 )
         return path
 
+    def test_burst_within_the_window_is_reported_but_quiet_by_default(self):
+        # A crawler the configuration blocks by its user agent: the count is in
+        # the output and the perfdata, the state stays OK.
+        path = self._write_denials(count=200, minutes_ago=5)
+        returncode, combined = _run([f'--server-log={path}'])
+        self.assertEqual(returncode, STATE_OK, combined)
+        self.assertIn('Last 10m: 200 client denials from 198.51.100.7', combined)
+        self.assertIn("'apache_httpd_client_denials'=200", combined)
+        self.assertNotIn('walking the site', combined)
+
     def test_burst_within_the_window_warns(self):
         path = self._write_denials(count=20, minutes_ago=5)
-        returncode, combined = _run([f'--server-log={path}'])
+        returncode, combined = _run([f'--server-log={path}', *self.THRESHOLDS])
         self.assertEqual(returncode, STATE_WARN, combined)
         self.assertIn('Last 10m: 20 client denials from 198.51.100.7', combined)
         self.assertIn('walking the site', combined)
@@ -723,7 +831,11 @@ class TestArrivalRate(unittest.TestCase):
     def test_burst_within_the_window_crits_above_the_threshold(self):
         path = self._write_denials(count=20, minutes_ago=5)
         returncode, combined = _run(
-            [f'--server-log={path}', '--client-denials-critical=10']
+            [
+                f'--server-log={path}',
+                '--client-denials-warning=6',
+                '--client-denials-critical=10',
+            ]
         )
         self.assertEqual(returncode, STATE_CRIT, combined)
 
@@ -732,27 +844,32 @@ class TestArrivalRate(unittest.TestCase):
         # network going past, and what an intrusion prevention system answers
         # long before this check would have anything to say.
         path = self._write_denials(count=20, minutes_ago=5, peers=10)
-        returncode, combined = _run([f'--server-log={path}'])
+        returncode, combined = _run([f'--server-log={path}', *self.THRESHOLDS])
         self.assertEqual(returncode, STATE_OK, combined)
         self.assertIn('2 client denials from 198.51.100.', combined)
-        self.assertIn('(20 in total from 10 addresses)', combined)
+        # a quiet counter lists nothing
+        self.assertNotIn('Client denials in the last 10m:', combined)
 
     def test_the_total_is_what_no_per_source_judges(self):
         path = self._write_denials(count=20, minutes_ago=5, peers=10)
-        returncode, combined = _run([f'--server-log={path}', '--no-per-source'])
+        returncode, combined = _run(
+            [f'--server-log={path}', '--no-per-source', *self.THRESHOLDS]
+        )
         self.assertEqual(returncode, STATE_WARN, combined)
         self.assertIn('Last 10m: 20 client denials', combined)
 
     def test_the_same_burst_an_hour_ago_is_quiet(self):
         path = self._write_denials(count=20, minutes_ago=60)
-        returncode, combined = _run([f'--server-log={path}'])
+        returncode, combined = _run([f'--server-log={path}', *self.THRESHOLDS])
         self.assertEqual(returncode, STATE_OK, combined)
-        self.assertIn('Last 10m: 0 client denials', combined)
-        self.assertIn('(20 in the whole window)', combined)
+        self.assertNotIn('client denial', combined)
+        self.assertIn("'apache_httpd_client_denials'=0;", combined)
 
     def test_a_wider_window_sees_the_older_burst(self):
         path = self._write_denials(count=20, minutes_ago=60)
-        returncode, combined = _run([f'--server-log={path}', '--lookback=7200'])
+        returncode, combined = _run(
+            [f'--server-log={path}', '--lookback=7200', *self.THRESHOLDS]
+        )
         self.assertEqual(returncode, STATE_WARN, combined)
         self.assertIn('Last 2h: 20 client denials from 198.51.100.7', combined)
 
@@ -804,10 +921,10 @@ class TestRelayedStandardError(unittest.TestCase):
         self.assertIn('Last 10m: 1 request error', combined)
 
     def test_separate_failures_are_counted_separately(self):
-        path = self._write(bursts=8, lines_per_burst=17)
+        path = self._write(bursts=12, lines_per_burst=17)
         returncode, combined = _run([f'--server-log={path}'])
         self.assertEqual(returncode, STATE_WARN, combined)
-        self.assertIn('Last 10m: 8 request errors', combined)
+        self.assertIn('Last 10m: 12 request errors', combined)
 
     def test_an_info_line_in_brackets_is_no_error(self):
         path = self._write(
@@ -932,7 +1049,11 @@ class TestReverseProxy(unittest.TestCase):
         self.assertEqual(returncode, STATE_WARN, combined)
         self.assertIn(
             'Last 10m: 21 request errors from 10.0.0.4 (probably a reverse proxy)'
-            ' [WARNING], all of them requests for PHP files that do not exist',
+            ' [WARNING].',
+            combined,
+        )
+        self.assertIn(
+            '* 10.0.0.4: 21x, 1 message (requests for PHP files that do not exist)',
             combined,
         )
         self.assertIn('`RemoteIPInternalProxy 10.0.0.4`', combined)
@@ -1204,60 +1325,69 @@ class TestSourceAddress(unittest.TestCase):
         self.assertIsNone(apache_httpd_logfile.get_source(line))
 
 
-class TestMatchingIsReproducible(unittest.TestCase):
-    """The commands the check prints have to find exactly the lines it counted.
+class TestListing(unittest.TestCase):
+    """What the listings group the lines under, and what they name per client."""
 
-    A command that comes back with a different number than the one it stands next
-    to is worse than no command at all: it sends an administrator looking for a
-    discrepancy that only exists in the check's own output.
-    """
+    LINE = (
+        '[Fri Aug 28 17:12:05.140464 2026] [authz_core:error] [pid 1838:tid 1860]'
+        ' [client ::1:36888] AH01630: client denied by server configuration:'
+        ' /var/www/html/private/index.html, referer: https://example.com/'
+    )
 
-    def test_no_printed_command_carries_a_pipe(self):
-        """`lib.base.oao()` turns every `|` in the message into `!`, so a printed
-        expression that relies on alternation arrives broken and finds nothing."""
-        for group in ('EVENTS', 'RATE_EVENTS', 'LIFECYCLE'):
-            for event in getattr(apache_httpd_logfile, group):
-                if not event.get('regex'):
-                    continue
-                args = apache_httpd_logfile.to_grep_args(event['regex'].pattern)
-                for arg in args or []:
-                    self.assertNotIn('|', arg, f'{event["key"]}: {arg}')
-
-    def test_grep_finds_what_the_check_counted(self):
-        fixtures = sorted(
-            glob.glob(os.path.join(os.path.dirname(__file__), 'fixtures', '*.txt'))
+    def test_the_message_loses_what_differs_between_occurrences(self):
+        self.assertEqual(
+            apache_httpd_logfile.get_message(self.LINE),
+            '[authz_core:error] AH01630: client denied by server configuration:'
+            ' /var/www/html/private/index.html',
         )
-        self.assertTrue(fixtures, 'no fixtures to check against')
-        for group in ('EVENTS', 'RATE_EVENTS', 'LIFECYCLE'):
-            for event in getattr(apache_httpd_logfile, group):
-                regex = event.get('regex')
-                if not regex:
-                    continue
-                args = apache_httpd_logfile.to_grep_args(regex.pattern)
-                if not args:
-                    # Deliberate: a pattern this cannot take apart gets its
-                    # source named without a command.
-                    continue
-                command = ['grep', '-c', '-n']
-                for arg in args:
-                    command += ['-e', arg]
-                for fixture_path in fixtures:
-                    with open(fixture_path, encoding='utf-8', errors='replace') as fh:
-                        counted = sum(1 for line in fh if regex.search(line))
-                    # grep from the command the plugin prints, on a fixture
-                    # of this directory, no shell.
-                    completed = subprocess.run(  # nosec B603
-                        [*command, fixture_path],
-                        capture_output=True,
-                        text=True,
-                        check=False,
-                    )
-                    found = int(completed.stdout.strip() or 0)
-                    self.assertEqual(
-                        counted,
-                        found,
-                        f'{event["key"]} on {os.path.basename(fixture_path)}',
-                    )
+
+    def test_the_message_of_a_journal_line_loses_the_transport_prefix(self):
+        self.assertEqual(
+            apache_httpd_logfile.get_message(
+                '2026-10-15T16:08:46+0200 proxy01 httpd[872]: [mpm_event:error]'
+                ' [pid 872:tid 139715603177152] AH03490: scoreboard is full'
+            ),
+            '[mpm_event:error] AH03490: scoreboard is full',
+        )
+
+    def test_the_detail_keeps_the_message_code_and_the_path(self):
+        # cut in the middle: the end of a denial is the path a scanner asked for
+        self.assertEqual(
+            apache_httpd_logfile.get_detail(self.LINE),
+            '`AH01630: client denied by se...r/www/html/private/index.html`',
+        )
+
+    def test_the_detail_of_a_known_cause_is_its_name(self):
+        self.assertEqual(
+            apache_httpd_logfile.get_detail(
+                '[proxy_fcgi:error] [pid 1:tid 2] [client 192.0.2.66:1] AH01071:'
+                " Got error 'Primary script unknown'"
+            ),
+            'requests for PHP files that do not exist',
+        )
+
+    def test_one_file_and_the_journal_name_no_origin(self):
+        sources = [
+            {'label': '/var/log/httpd/error_log', 'lines': [self.LINE]},
+            {'label': 'systemd:httpd.service', 'lines': [self.LINE]},
+        ]
+        origins = apache_httpd_logfile.get_origins(sources, several_files=False)
+        self.assertEqual(origins, {})
+        self.assertNotIn('(in ', apache_httpd_logfile.get_group(self.LINE, origins))
+
+    def test_several_files_name_the_one_a_line_came_from(self):
+        sources = [
+            {'label': '/var/log/httpd/error_log', 'lines': ['a']},
+            {'label': '/var/log/httpd/site-error.log', 'lines': [self.LINE, 'a']},
+        ]
+        origins = apache_httpd_logfile.get_origins(sources, several_files=True)
+        # the first source holding a line is the one it was counted from
+        self.assertEqual(origins['a'], 'error_log')
+        self.assertTrue(
+            apache_httpd_logfile.get_group(self.LINE, origins).endswith(
+                ' (in `site-error.log`)'
+            )
+        )
 
 
 class TestPathConfinement(unittest.TestCase):
@@ -1323,29 +1453,6 @@ class TestLogSize(unittest.TestCase):
         result = self._run(fixture('missing.log'))
         self.assertEqual(result.returncode, STATE_WARN, result.stdout)
         self.assertIn('does not seem to be an existing regular file', result.stdout)
-
-
-class TestDescribeMatching(unittest.TestCase):
-    """Each source kind gets the command that reads it."""
-
-    def test_a_container_gets_its_logs_command_not_journalctl(self):
-        event = {
-            'label': 'segfault',
-            'regex': re.compile(r'exit signal Segmentation fault'),
-        }
-        lines = apache_httpd_logfile.describe_matching(
-            event, ['a', 'b'], {'a': 'podman:web', 'b': 'systemd:httpd'}
-        )
-        self.assertIn(
-            "  grep -n -e 'exit signal Segmentation fault' <(sudo podman logs web 2>&1)",
-            lines,
-        )
-        self.assertIn(
-            "  grep -n -e 'exit signal Segmentation fault'"
-            ' <(sudo journalctl --unit=httpd)',
-            lines,
-        )
-        self.assertNotIn('--unit=web', ' '.join(lines))
 
 
 if __name__ == '__main__':

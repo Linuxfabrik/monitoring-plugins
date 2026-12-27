@@ -16,6 +16,13 @@ after), and the trees under `config/` mirror what the RHEL and the Debian family
 install. That keeps the tests honest about the log format instead of confirming
 the plugin's own reading of it.
 
+The `kill-*` trees hold one such log with two workers that died on SIGKILL: an
+idle one PHP-FPM killed itself while the pool shrank (frozen with SIGSTOP, so it
+could not leave on SIGQUIT), and one the OOM killer took under a memory limit.
+`var/log/journal/kernel.txt` in them is what `journalctl` printed for the kernel
+log of that host (kernel 7.3 on Fedora 44), which the plugin reads below
+`--config-root` instead of running the command.
+
 Reading a systemd unit or a container log is left to the library and is not
 covered here.
 """
@@ -34,6 +41,13 @@ from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.join(HERE, '..', 'php-fpm-logfile')
+
+
+# PHP-FPM stamps its lines in local time without saying which, and the journal
+# names the offset (`+01:00` in the `kernel.txt` fixtures). The two only line up
+# on a host in the zone both were written in, so the tests that pair them pin it,
+# in the POSIX notation that needs no time zone database: UTC+1 all year.
+KERNEL_LOG_TZ = {'TZ': 'CET-1'}
 
 
 def fixture(name):
@@ -117,6 +131,16 @@ CASES = [
         ],
     },
     {
+        # The rejected start above, followed by the clean start of another run
+        # moved to a minute later: PHP-FPM is running again, so what the
+        # refused start reported has been fixed and no longer counts.
+        'id': 'ok-a-later-start-resolves-the-rejected-configuration',
+        'params': [f'--server-log={fixture("rocky9-config-rejected-then-fixed.txt")}'],
+        'assert-retc': STATE_OK,
+        'assert-in': ['1 startup detected', "'php_fpm_error_lines'=0;"],
+        'assert-not-in': ['user has not been defined', 'ALERT line', 'ERROR line'],
+    },
+    {
         'id': 'crit-busy-pool-names-every-event',
         'params': [f'--server-log={fixture("rocky9-busy-pool.txt")}'],
         'assert-retc': STATE_CRIT,
@@ -124,33 +148,32 @@ CASES = [
             '1 worker crash',
             '1 killed worker',
             '1 pool saturation',
-            # A request that ran long is judged by how many of them arrived, and
-            # these are hours old by now.
-            '0 request timeouts in the last 10m (2 in the window read)',
-            '0 slow requests in the last 10m (3 in the window read)',
-            '2 startups detected',
+            '2 startups detected (last: 2026-08-28 15:20:22)',
             '1 reload detected',
             '1 shutdown detected',
             # A named event is kept out of the per-level counts, so its own
             # section is the only place its lines appear. Without them the
             # summary says a pool saturated without saying when or which one,
-            # and the access log cannot be read for the same minute.
-            'Pool saturation:\n* [28-Aug-2026 15:20:09] WARNING: [pool www] server'
-            ' reached pm.max_children setting (2), consider raising it',
-            'Worker crash:\n* [28-Aug-2026 15:20:17] WARNING: [pool www] child 178'
-            ' exited on signal 11 (SIGSEGV - core dumped)',
+            # and the access log cannot be read for the same minute. Grouped by
+            # what they say, the worker's process id masked.
+            'Pool saturations:\n* 1x WARNING: [pool www] server reached'
+            ' pm.max_children setting (2), consider raising it'
+            ' (last: 2026-08-28 15:20:09)',
+            'Worker crashes:\n* 1x WARNING: [pool www] child * exited on signal 11'
+            ' (SIGSEGV - core dumped)',
             # PHP-FPM sends SIGKILL itself to a worker that does not end in time,
             # and so does the OOM killer, so it is no crash; the recommendation
             # names both.
-            'Killed worker:\n* [28-Aug-2026 15:20:19] WARNING: [pool www] child 179'
-            ' exited on signal 9 (SIGKILL)',
+            'Killed workers:\n* 1x WARNING: [pool www] child * exited on signal 9'
+            ' (SIGKILL)',
+            'Error lines:\n* 3x ERROR: failed to ptrace(ATTACH) child *',
             'look for `Out of memory` in the kernel log',
             'Recommendations:',
             # Raising the cap is the wrong lever to reach for first, because
             # stuck workers or a crawler fill a pool the way real traffic does.
             'before raising `pm.max_children` (or `process.max`), check whether'
             ' workers were stuck',
-            # A pool that ran full once is a queue of a few seconds; this one
+            # A pool that ran full once is a peak of a few seconds; this one
             # is hours old and alone.
             '1 pool saturation [WARNING]',
         ],
@@ -167,8 +190,14 @@ CASES = [
         'id': 'ok-request-timeouts-are-not-warning-lines',
         'params': [f'--server-log={fixture("rocky8-request-timeouts.txt")}'],
         'assert-retc': STATE_OK,
-        'assert-in': ['0 request timeouts in the last 10m (3 in the window read)'],
-        'assert-not-in': ['WARNING line', 'idle connection timeout', 'killed worker'],
+        'assert-in': ["'php_fpm_request_timeouts'=0;"],
+        'assert-not-in': [
+            'WARNING line',
+            'idle connection timeout',
+            'killed worker',
+            # judged by how many arrived, and these are hours old by now
+            'request timeout',
+        ],
     },
     {
         # A worker kept on a connection the web server holds open for reuse times
@@ -180,8 +209,8 @@ CASES = [
         'assert-retc': STATE_WARN,
         'assert-in': [
             'Found 3 idle connection timeouts [WARNING]',
-            'Idle connection timeouts:\n* [01-Oct-2026 04:01:57] WARNING: [pool www]'
-            ' child 764180, script \'\' (request: " ") execution timed out',
+            'Idle connection timeouts:\n* 3x WARNING: [pool www] child *, script'
+            ' \'\' (request: " ") execution timed out (* sec), terminating',
             '`enablereuse=on` in Apache `mod_proxy_fcgi`',
         ],
         'assert-not-in': ['request timeouts in the last', 'WARNING line'],
@@ -197,8 +226,6 @@ CASES = [
             '1 worker crash',
             '1 killed worker',
             '1 pool saturation',
-            '0 request timeouts in the last 10m (2 in the window read)',
-            '0 slow requests in the last 10m (3 in the window read)',
             '2 startups detected',
             '1 reload detected',
             '1 shutdown detected',
@@ -225,10 +252,8 @@ CASES = [
         'id': 'ok-spawn-pressure-that-is-over',
         'params': [f'--server-log={fixture("rocky9-spawn-pressure.txt")}'],
         'assert-retc': STATE_OK,
-        'assert-in': [
-            '0 spawn pressure warnings in the last 10m (9 in the window read)'
-        ],
-        'assert-not-in': ['pool saturation', 'Recommendations:'],
+        'assert-in': ["'php_fpm_spawn_pressure'=0;"],
+        'assert-not-in': ['pool saturation', 'Recommendations:', 'spawn pressure'],
     },
     {
         'id': 'warn-spawn-pressure-inside-the-window',
@@ -283,6 +308,12 @@ CASES = [
         'assert-in': ['there-is-no-such-file.log', '1 startup detected'],
     },
     {
+        'id': 'unknown-negative-lookback',
+        'params': ['--lookback=-5'],
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['--lookback must be at least 1 second.'],
+    },
+    {
         # The pool `slowlog` is the file most often mistaken for the error log.
         'id': 'unknown-source-is-not-a-php-fpm-log',
         'params': [f'--server-log={fixture("rocky9-pool-slowlog.txt")}'],
@@ -296,8 +327,12 @@ CASES = [
         'id': 'ok-pool-error-log-is-read',
         'params': [f'--server-log={fixture("php-application-error-log.txt")}'],
         'assert-retc': STATE_OK,
-        'assert-in': ['0 PHP fatal errors in the last 10m (2 in the window read)'],
-        'assert-not-in': ['without a PHP-FPM log level', 'does not look like'],
+        'assert-in': ["'php_fpm_fatal_errors'=0;"],
+        'assert-not-in': [
+            'without a PHP-FPM log level',
+            'does not look like',
+            'PHP fatal error',
+        ],
     },
     {
         'id': 'warn-pool-fatal-errors-above-the-threshold',
@@ -320,9 +355,9 @@ CASES = [
         'assert-retc': STATE_OK,
         'assert-in': [
             '1 startup detected',
-            '0 PHP fatal errors in the last 10m (1 in the window read)',
+            "'php_fpm_fatal_errors'=0;",
         ],
-        'assert-not-in': ['without a PHP-FPM log level'],
+        'assert-not-in': ['without a PHP-FPM log level', 'PHP fatal error'],
     },
     {
         # A worker reported as timed out a second time survived the SIGTERM;
@@ -333,10 +368,13 @@ CASES = [
         'assert-retc': STATE_CRIT,
         'assert-in': [
             'Found 2 hung workers [CRITICAL], 1 pool saturation [WARNING]',
-            'Hung workers:\n* [27-Sep-2026 16:48:52] WARNING: [pool www] child 2101',
+            'Hung workers:\n* 1x WARNING: [pool www] child *, script'
+            " '/var/www/nextcloud/index.php'",
             'state `D`',
         ],
-        'assert-not-in': ['child 2103, script'],
+        # the worker that exited on SIGTERM did not hang, so its script is not
+        # among them
+        'assert-not-in': ["script '/var/www/nextcloud/cron.php'"],
     },
     {
         # Next to hung workers within the window, a full pool stays full.
@@ -392,7 +430,9 @@ CASES = [
         'assert-retc': STATE_WARN,
         'assert-in': [
             'Request timeouts in the last',
-            "child 764183, script '/var/www/html/report.php'",
+            # grouped by what they say: one slow page, not one line per worker
+            "* 2x WARNING: [pool www] child *, script '/var/www/html/report.php'"
+            ' (request: "GET /report.php") execution timed out (* sec), terminating',
             'when many different scripts timed out at once a backend',
         ],
     },
@@ -452,6 +492,63 @@ CASES = [
         'assert-in': ['error.log', '1 worker crash', '1 killed worker'],
     },
     {
+        # PHP-FPM writes the same line for both killed workers. The kernel log
+        # holds an OOM kill for one of them, a second after which PHP-FPM
+        # reaped it; the other one died nine seconds earlier and has none.
+        'id': 'warn-oom-kill-told-from-idle-kill',
+        'params': [f'--config-root={config_root("kill-oom-and-idle")}'],
+        'env': KERNEL_LOG_TZ,
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            'Found 1 OOM kill [WARNING]',
+            'OOM kills:\n* 1x WARNING: [pool www] child * exited on signal 9 (SIGKILL)',
+            '1 worker killed with SIGKILL, not by the OOM killer (last:'
+            ' 2026-11-12 17:14:21)',
+            'The kernel killed workers because memory ran out',
+            "'php_fpm_oom_kills'=1;0;;0",
+            "'php_fpm_worker_kills'=0;0;;0",
+            "'php_fpm_idle_kills'=1;;;0",
+        ],
+        'assert-not-in': ['Killed worker', 'either by PHP-FPM'],
+    },
+    {
+        # The kernel log answered and holds no OOM kill, so both workers were
+        # idle ones PHP-FPM ended while the pool shrank. No request is lost
+        # that way, and nobody has to look at it.
+        'id': 'ok-idle-kills-do-not-alert',
+        'params': [f'--config-root={config_root("kill-idle-only")}'],
+        'env': KERNEL_LOG_TZ,
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            '2 workers killed with SIGKILL, not by the OOM killer (last:'
+            ' 2026-11-12 17:14:30)',
+            "'php_fpm_oom_kills'=0;0;;0",
+            "'php_fpm_idle_kills'=2;;;0",
+        ],
+        'assert-not-in': [
+            'OOM kill:',
+            'Killed worker',
+            'Recommendations:',
+            '[WARNING]',
+        ],
+    },
+    {
+        # A PHP-FPM in a container that logs into a bind-mounted file in UTC
+        # while the host runs an hour ahead: the OOM kill is there, but an hour
+        # off every line. Nothing pairs, and nothing is declared harmless.
+        # The time in `kernel.txt` was moved by hand for this.
+        'id': 'warn-kernel-log-in-another-time-zone',
+        'params': [f'--config-root={config_root("kill-other-time-zone")}'],
+        'env': KERNEL_LOG_TZ,
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            'Found 2 killed workers [WARNING]',
+            'look for `Out of memory` in the kernel log',
+            "'php_fpm_worker_kills'=2;0;;0",
+        ],
+        'assert-not-in': ['OOM kill:', 'not by the OOM killer'],
+    },
+    {
         # Every pool names the file PHP writes its own errors to; `$pool` stands
         # for the name of the pool, and a pool that has not logged anything yet
         # has no file and is skipped without a word.
@@ -462,7 +559,6 @@ CASES = [
             'from 3 sources',
             'shop-error.log',
             'www-error.log',
-            '0 PHP fatal errors in the last 10m (3 in the window read)',
         ],
         'assert-not-in': ['report-error.log', 'could not be read'],
     },
@@ -491,7 +587,20 @@ CASES = [
         'id': 'unknown-error-log-goes-to-syslog',
         'params': [f'--config-root={config_root("syslog")}'],
         'assert-retc': STATE_UNKNOWN,
-        'assert-in': ['is set to syslog', '--server-log=systemd:php-fpm.service'],
+        'assert-in': [
+            'is set to syslog',
+            '--server-log=systemd:php-fpm.service',
+            'on Debian and Ubuntu for example `systemd:php8.2-fpm.service`',
+        ],
+    },
+    {
+        # Debian names the unit after the PHP version, so the hint names the one
+        # this host has rather than one it does not.
+        'id': 'unknown-error-log-goes-to-syslog-hint-names-the-unit',
+        'params': [f'--config-root={config_root("syslog-debian")}'],
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['is set to syslog', '`--server-log=systemd:php8.2-fpm.service`'],
+        'assert-not-in': ['php-fpm.service`, on Debian'],
     },
     {
         'id': 'unknown-no-log-found-at-all',
@@ -537,12 +646,32 @@ class TestCheck(unittest.TestCase):
     pass
 
 
+def _assert_sources_last(test, combined):
+    """What was read is the last section, after the recommendations."""
+    # `oao()` turns every `|` of the message into `!`, so the first one starts the
+    # performance data.
+    output = combined.split('|', 1)[0].rstrip('\n')
+    sources_at = output.rfind('\n\nRead ')
+    if sources_at == -1:
+        return
+    test.assertNotIn(
+        '\n\n', output[sources_at + 2 :], f'a section follows the sources:\n{combined}'
+    )
+    if 'Recommendations:' in output:
+        test.assertLess(
+            output.index('Recommendations:'),
+            sources_at,
+            f'the sources come before the recommendations:\n{combined}',
+        )
+
+
 def _check_case(test, case):
     result = subprocess.run(  # nosec B603 - argv list, no shell
         [PLUGIN, *case['params']],
         capture_output=True,
         text=True,
         check=False,
+        env={**os.environ, **case.get('env', {})},
     )
     combined = result.stdout + result.stderr
     test.assertEqual(
@@ -557,6 +686,7 @@ def _check_case(test, case):
         test.assertNotIn(
             needle, combined, f'{needle!r} unexpectedly in output:\n{combined}'
         )
+    _assert_sources_last(test, combined)
 
 
 lib.lftest.attach_each(TestCheck, CASES, _check_case, id_func=lambda it: it['id'])

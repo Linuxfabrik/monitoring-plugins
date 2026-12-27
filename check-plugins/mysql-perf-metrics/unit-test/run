@@ -136,6 +136,9 @@ def _check_image(test, containerfile):
         test.assertIn('`innodb_stats_on_metadata` is `OFF`', combined)
         test.assertIn('`concurrent_insert` is `AUTO`', combined)
         test.assertIn('mysql_deprecated_config_variables', combined)
+        # `--storage-type=skip` is the admin's choice, so the check is not even
+        # reported as not judged.
+        test.assertNotIn('innodb_flush_neighbors', combined)
 
         # MariaDB exposes `innodb_snapshot_isolation` already on 10.6.
         # Up to and including 11.4 the default is OFF; combined with the
@@ -198,11 +201,20 @@ class TestDetectStorageType(unittest.TestCase):
     """The rotational flag of a virtual disk is the hypervisor's word, and a Ceph
     volume on virtio_blk reports `1`, so `auto` must not judge it."""
 
-    def detect(self, disks, override='auto'):
+    def detect(self, disks, override='auto', rotation_rates=None):
+        """`rotation_rates` maps a disk to the medium rotation rate its VPD page B1
+        reports; a disk missing there has no such page."""
         plugin = _load_plugin_module('mysql-perf-metrics')
+        rotation_rates = rotation_rates or {}
 
-        def read_file(path):
-            return True, disks[path.split('/')[3]]
+        def read_file(path, **kwargs):
+            name = path.split('/')[3]
+            if path.endswith('/device/vpd_pgb1'):
+                if name not in rotation_rates:
+                    return False, 'No such file or directory'
+                rate = rotation_rates[name].to_bytes(2, 'big')
+                return True, b'\x00\xb1\x00\x3c' + rate + b'\x00\x00'
+            return True, disks[name]
 
         with (
             mock.patch.object(plugin.lib.disk, 'dir_exists', return_value=True),
@@ -233,6 +245,32 @@ class TestDetectStorageType(unittest.TestCase):
 
     def test_a_physical_disk_is_judged_next_to_a_virtual_one(self):
         self.assertEqual(self.detect({'sda': '1\n', 'vda': '0\n'}), 'hdd')
+
+    def test_a_scsi_disk_without_rotation_rate_counts_as_neither_class(self):
+        # VMware virtual disk on PVSCSI: rotational is the kernel's default
+        disks = {'dm-0': '1\n', 'sda': '1\n', 'sr0': '1\n'}
+        self.assertEqual(self.detect(disks, rotation_rates={'sda': 0}), 'unknown')
+
+    def test_a_disk_reporting_rpm_is_an_hdd(self):
+        self.assertEqual(
+            self.detect({'sda': '1\n'}, rotation_rates={'sda': 7200}), 'hdd'
+        )
+
+    def test_a_reserved_rotation_rate_proves_no_hdd(self):
+        self.assertEqual(
+            self.detect({'sda': '1\n'}, rotation_rates={'sda': 0x0400}), 'unknown'
+        )
+
+    def test_a_non_rotating_disk_next_to_an_unreported_one_is_an_ssd(self):
+        disks = {'sda': '1\n', 'sdb': '0\n'}
+        self.assertEqual(self.detect(disks, rotation_rates={'sda': 0, 'sdb': 1}), 'ssd')
+
+    def test_a_truncated_vpd_page_leaves_the_rotational_flag_standing(self):
+        plugin = _load_plugin_module('mysql-perf-metrics')
+        with mock.patch.object(
+            plugin.lib.disk, 'read_file', return_value=(True, b'\x00\xb1')
+        ):
+            self.assertTrue(plugin.reports_rotation_rate('/sys/block/sda'))
 
     def test_an_override_wins_on_a_virtual_disk(self):
         self.assertEqual(self.detect({'vda': '1\n'}, 'ssd'), 'ssd')

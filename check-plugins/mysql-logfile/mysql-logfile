@@ -31,7 +31,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026110301'
+__version__ = '2026122301'
 
 DESCRIPTION = """Scans the MySQL/MariaDB error log for errors, warnings, startups and
 shutdowns. On MySQL 8.0.22+ the plugin prefers the `performance_schema.error_log` table
@@ -90,7 +90,9 @@ LOGFILE_BIG_THRESHOLD = 32 * 1024 * 1024  # 32 MiB - matches mysqltuner's cutoff
 # The host it names is what the rate is counted per. It is whatever the server
 # resolved the peer to, an address or a name, and it is taken as it stands.
 # Verified against MariaDB 11.8 and MySQL 8.4.
-ACCESS_DENIED_REGEX = re.compile(r"Access denied for user '[^']*'@'(?P<source>[^']*)'")
+ACCESS_DENIED_REGEX = re.compile(
+    r"Access denied for user '(?P<user>[^']*)'@'(?P<source>[^']*)'"
+)
 
 # A client that went away without saying goodbye. The server writes one of these
 # for every connection that ends without `COM_QUIT`, which every application that
@@ -99,8 +101,36 @@ ACCESS_DENIED_REGEX = re.compile(r"Access denied for user '[^']*'@'(?P<source>[^
 # its level leaves the check permanently yellow on a host where nothing is wrong;
 # a burst of them, on the other hand, is a network or an application falling over.
 ABORTED_CONNECTION_REGEX = re.compile(
-    r"Aborted connection \d+ to db: '[^']*' user: '[^']*' host: '(?P<source>[^']*)'"
+    r"Aborted connection \d+ to db: '(?P<db>[^']*)' user: '(?P<user>[^']*)'"
+    r" host: '(?P<source>[^']*)'"
 )
+
+# A thread that waited a second for a free page of the buffer pool, or a page
+# cleaner that found nothing to evict or to write (`buf_pool_t::LRU_warn()` in
+# storage/innobase/buf/buf0flu.cc, called from buf0lru.cc and buf0flu.cc). The
+# server latches the line: it is written once and not again until the page cleaner
+# has been idle, so one line stands for a short stall during a nightly dump as
+# well as for a pool that is too small all day, and its count tells the two
+# apart no better than its level does. Left as a `[Warning]` it kept the check
+# yellow from one dump to the next. It is therefore reported without a state;
+# whether the pool is large enough is what mysql-innodb-buffer-pool-size checks.
+# Verified against the MariaDB sources, where the line exists since 10.6.17,
+# 10.11.7 and 11.4.1.
+BUFFER_POOL_STALL_REGEX = re.compile(
+    r'InnoDB: Could not free any blocks in the buffer pool'
+)
+
+# What differs between two lines saying the same thing, for grouping them in a
+# listing: the moment and the thread at the head (`2026-08-29  0:00:07 33332`,
+# `2026-05-09T08:00:00.000000Z 0`), and the connection id of an aborted
+# connection.
+LEADING_TIMESTAMP_REGEX = re.compile(
+    r'^\d{4}-\d{2}-\d{2}[ T]\s?\d{1,2}:\d{2}:\d{2}\S*\s+(?:\d+\s+)?'
+)
+CONNECTION_ID_REGEX = re.compile(r'\b(Aborted connection) \d+')
+# The account a client used is what it sent, so a long one is cut rather than
+# allowed to push the listing off the screen.
+ACCOUNT_MAX_LEN = 32
 
 # The server's own last word on a shutdown: `/usr/sbin/mariadbd: Shutdown complete`,
 # on MySQL `/usr/sbin/mysqld: Shutdown complete (mysqld 8.0.36)`. InnoDB reports its
@@ -129,11 +159,6 @@ ROTATED_FILES = 1
 # use, so nothing a log or a configuration file holds can point the check at
 # another unit.
 UNIT_CANDIDATES = ('mariadb.service', 'mysqld.service', 'mysql.service')
-UNIT_DIRECTORIES = (
-    '/etc/systemd/system',
-    '/usr/lib/systemd/system',
-    '/lib/systemd/system',
-)
 
 # How long a path may be in the summary before it is abbreviated for display.
 # The paths the distributions use fit within it untouched; a host serving a
@@ -579,30 +604,32 @@ def get_source(log_line):
     return lib.net.normalize_address(source) or source or None
 
 
-def get_units(config_root=''):
-    """Return the the database server units this host has a unit file for.
+def get_message(log_line):
+    """Return what a line says, with the moment, the thread and the connection
+    id taken out, which differ between two lines saying the same thing."""
+    message = lib.logsource.strip_syslog_prefix(log_line)
+    message = LEADING_TIMESTAMP_REGEX.sub('', message)
+    return CONNECTION_ID_REGEX.sub(r'\1 *', message)
 
-    A unit file two names point at is one unit: the MariaDB package ships
-    `mysqld.service` and `mysql.service` as symlinks to `mariadb.service`, and
-    reading that journal three times would count every line three times.
-    """
-    # A unit file says only that a package shipped one: hosts with another init
-    # system carry them too, and have no journal to read ([#1544]).
-    if not lib.logsource.systemd_booted(config_root):
-        return []
-    found = []
-    seen = set()
-    for candidate in UNIT_CANDIDATES:
-        for directory in UNIT_DIRECTORIES:
-            for filename in lib.disk.glob(f'{config_root}{directory}/{candidate}'):
-                if not lib.disk.file_exists(filename, allow_empty=True):
-                    continue
-                identity = os.path.realpath(filename)
-                if identity in seen:
-                    continue
-                seen.add(identity)
-                found.append(os.path.basename(filename))
-    return found
+
+def get_account(log_line):
+    """Return the account a denied login tried, or None."""
+    match = ACCESS_DENIED_REGEX.search(log_line)
+    if not match:
+        return None
+    return lib.txt.shorten(match.group('user'), ACCOUNT_MAX_LEN)
+
+
+def get_database(log_line):
+    """Return the database and account an aborted connection was using, or None,
+    which is what tells one application from another on the same host."""
+    match = ABORTED_CONNECTION_REGEX.search(log_line)
+    if not match:
+        return None
+    return (
+        f'`{lib.txt.shorten(match.group("db"), ACCOUNT_MAX_LEN)}` as'
+        f' `{lib.txt.shorten(match.group("user"), ACCOUNT_MAX_LEN)}`'
+    )
 
 
 def dedup_key(line):
@@ -630,6 +657,9 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    if args.LOOKBACK < 1:
+        lib.base.cu('--lookback must be at least 1 second.')
 
     # set default values for append parameters that were not specified
     if args.IGNORE is None:
@@ -753,7 +783,9 @@ def main():
             # default writes to its standard error, which under systemd is the
             # journal, and in a container it is all there is.
             server_logs = [log_error] if log_error else []
-            server_logs += [f'systemd:{unit}' for unit in get_units()]
+            server_logs += [
+                f'systemd:{unit}' for unit in lib.logsource.find_units(UNIT_CANDIDATES)
+            ]
         if not server_logs and logfile is None:
             lib.base.cu(
                 'No log file set and no database unit on this host (set '
@@ -854,6 +886,7 @@ def main():
     last_errs, last_warns, last_shutdowns, last_starts = [], [], [], []
     last_denied = []
     last_aborted = []
+    last_stalls = []
     aborted_state = STATE_OK
     rate_since = datetime.datetime.now() - datetime.timedelta(seconds=args.LOOKBACK)
     considered_cnt = 0
@@ -895,13 +928,13 @@ def main():
     # analyze data
     for log_line in logfile.splitlines():
         haystack = log_line.lower()
-        if any(pattern.lower() in haystack for pattern in args.IGNORE_PATTERN) or any(
-            item.search(haystack) for item in compiled_ignore
-        ):
+        if any(
+            pattern.lower() in haystack for pattern in args.IGNORE_PATTERN
+        ) or not lib.txt.is_wanted(haystack, ignore=compiled_ignore):
             continue
         # `--match` (include) is applied first, then `--ignore` (exclude), so a
         # line hit by `--ignore` is dropped even if it also matches `--match`.
-        if compiled_match and not any(item.search(haystack) for item in compiled_match):
+        if not lib.txt.is_wanted(haystack, compiled_match):
             continue
         considered_cnt += 1
         # Drop a line an operator has already taken on. The whole log line is
@@ -922,6 +955,12 @@ def main():
         # hundreds of them a day without anything being wrong.
         if ABORTED_CONNECTION_REGEX.search(log_line):
             last_aborted.append(log_line)
+            continue
+        # A buffer pool that had no free page for a moment is a fact about the
+        # load, not something to act on from this line, so it is kept out of the
+        # level counts as well.
+        if BUFFER_POOL_STALL_REGEX.search(log_line):
+            last_stalls.append(log_line)
             continue
         # MySQL/MariaDB tag the severity in brackets like `[ERROR]` / `[Warning]`.
         # Match the bracketed form so words like "errors" inside table names or
@@ -945,6 +984,7 @@ def main():
     last_aborted = lib.logsource.sort_by_time(last_aborted)
     last_starts = lib.logsource.sort_by_time(last_starts)
     last_shutdowns = lib.logsource.sort_by_time(last_shutdowns)
+    last_stalls = lib.logsource.sort_by_time(last_stalls)
 
     log_lines = logfile.splitlines()
 
@@ -1006,13 +1046,15 @@ def main():
     # paragraph of paths, and the summary line is what a monitoring server shows
     # in a list. The paths are not abbreviated there: a bullet has the room, and
     # that is where an administrator copies them from.
-    described = [
-        lib.logsource.describe(
-            item, sizes.get(item['label']), size_threshold=LOGFILE_BIG_THRESHOLD
+    # A directory holding more than a handful of them is folded into one entry;
+    # a line behind a count names the file it comes from itself.
+    described = lib.base.coe(
+        lib.logsource.describe_sources(
+            read_sources, sizes, size_threshold=LOGFILE_BIG_THRESHOLD
         )
-        for item in read_sources
-    ]
-    sources = f'{len(described)} {lib.txt.pluralize("source", len(described))}'
+    )
+    source_cnt = len(read_sources)
+    sources = f'{source_cnt} {lib.txt.pluralize("source", source_cnt)}'
 
     if read_duplicates:
         # Named rather than silently dropped: an administrator who sees two
@@ -1048,7 +1090,6 @@ def main():
         facts.append(
             f'{n_err} error {lib.txt.pluralize("line", n_err)} found'
             f'{lib.base.state2str(STATE_CRIT, prefix=" ")}'
-            f' (last: {last_errs[-1]})'
         )
 
     n_warn = len(last_warns)
@@ -1057,10 +1098,14 @@ def main():
         facts.append(
             f'{n_warn} warning {lib.txt.pluralize("line", n_warn)} found'
             f'{lib.base.state2str(STATE_WARN, prefix=" ")}'
-            f' (last: {last_warns[-1]})'
         )
 
-    if not n_err and not n_warn and not last_denied and not last_aborted:
+    if (
+        not n_err
+        and not n_warn
+        and not lib.logsource.count_within(last_denied, rate_since)['total']
+        and not lib.logsource.count_within(last_aborted, rate_since)['total']
+    ):
         # Naming both levels one by one would bury the one sentence a healthy
         # host is supposed to be. Denied logins and aborted connections are
         # `[Warning]` lines on MariaDB, too, so with them reported below the
@@ -1077,7 +1122,10 @@ def main():
         rate_since,
         key=get_source if args.PER_SOURCE else None,
     )
-    if last_denied:
+    denied_state = STATE_OK
+    # Only what arrived within the rate window is worth a sentence: what the rest
+    # of the window read holds is history, and the performance data trends it.
+    if denied_window['total']:
         denied_state = lib.base.get_state(
             denied_window['count'],
             args.ACCESS_DENIED_WARNING or None,
@@ -1094,16 +1142,6 @@ def main():
             f' in the last {lib.human.seconds2human(args.LOOKBACK)}'
             f'{lib.base.state2str(denied_state, prefix=" ")}'
         )
-        extras = []
-        if denied_window['total'] != denied_window['count']:
-            extras.append(
-                f'{denied_window["total"]} in total from {denied_window["sources"]}'
-                f' {lib.txt.pluralize("address", denied_window["sources"], "es")}'
-            )
-        if len(last_denied) != denied_window['total']:
-            extras.append(f'{len(last_denied)} in the window read')
-        if extras:
-            fact += ' (' + ', '.join(extras) + ')'
         facts.append(fact)
         if denied_state != STATE_OK:
             recommendations.append(
@@ -1121,7 +1159,8 @@ def main():
         rate_since,
         key=get_source if args.PER_SOURCE else None,
     )
-    if last_aborted:
+    aborted_state = STATE_OK
+    if aborted_window['total']:
         aborted_state = lib.base.get_state(
             aborted_window['count'],
             args.ABORTED_CONNECTIONS_WARNING or None,
@@ -1138,17 +1177,6 @@ def main():
             f' in the last {lib.human.seconds2human(args.LOOKBACK)}'
             f'{lib.base.state2str(aborted_state, prefix=" ")}'
         )
-        extras = []
-        if aborted_window['total'] != aborted_window['count']:
-            extras.append(
-                f'{aborted_window["total"]} in total from '
-                f'{aborted_window["sources"]}'
-                f' {lib.txt.pluralize("host", aborted_window["sources"])}'
-            )
-        if len(last_aborted) != aborted_window['total']:
-            extras.append(f'{len(last_aborted)} in the window read')
-        if extras:
-            fact += ' (' + ', '.join(extras) + ')'
         facts.append(fact)
         if aborted_state != STATE_OK:
             recommendations.append(
@@ -1161,18 +1189,21 @@ def main():
     # A counter at zero says nothing the performance data does not, and a
     # sentence about it would only push the verdict further right.
     n_start = len(last_starts)
-    if n_start:
-        facts.append(
-            f'{n_start} {lib.txt.pluralize("startup", n_start)} detected'
-            f' (last: {last_starts[-1]})'
-        )
-
     n_shut = len(last_shutdowns)
-    if n_shut:
-        facts.append(
-            f'{n_shut} {lib.txt.pluralize("shutdown", n_shut)} detected'
-            f' (last: {last_shutdowns[-1]})'
-        )
+    # The moment of the last one rather than its line: the line is in the log,
+    # the summary only has to say when to look.
+    for label, lines in (
+        ('startup', last_starts),
+        ('shutdown', last_shutdowns),
+        ('buffer pool stall', last_stalls),
+    ):
+        if not lines:
+            continue
+        fact = f'{len(lines)} {lib.txt.pluralize(label, len(lines))} detected'
+        last = lib.logsource.timestamp(lines[-1])
+        if last is not None:
+            fact += f' (last: {last:%Y-%m-%d %H:%M:%S})'
+        facts.append(fact)
 
     # A server told to keep quiet writes no denied login at all, so a report
     # without any says nothing about the host. It goes first, ahead of the
@@ -1208,6 +1239,30 @@ def main():
     if read_notice:
         facts.append(read_notice.rstrip('.'))
 
+    # The rates are counted over `--lookback`, and the window this check reads ends
+    # at its cap. Where a log grows faster than the cap reaches back, the oldest
+    # line read is younger than the start of `--lookback`, every rate counts low,
+    # and a burst fast enough to matter can stay under its threshold. Said, so the
+    # counts do not pass for complete ones, but without a state of its own: the
+    # log being busy is nothing to act on at night, and the rates that did cross
+    # their thresholds still alert.
+    covered_from = lib.logsource.covered_since(read_sources, rate_since)
+    if covered_from is not None:
+        covered_span = max(
+            int((datetime.datetime.now() - covered_from).total_seconds()), 1
+        )
+        facts.append(
+            f'The rates count low: they cover only the last'
+            f' {lib.human.seconds2human(covered_span)} of `--lookback`'
+            f' ({lib.human.seconds2human(args.LOOKBACK)}), as far as the most recent'
+            f' {lib.human.number2human(MAXLINES)} lines read per source reach back'
+        )
+        recommendations.append(
+            f'Lower `--lookback` to {covered_span} seconds or less, and the rate'
+            f' thresholds in proportion, so the rates are counted over the'
+            f' stretch of time the check actually reads'
+        )
+
     # A source that could not be read at all leaves a hole in the window: with a
     # second source still delivering, the run goes on, but reporting the state of
     # what happened to work would hide that nothing is watching the rest.
@@ -1227,38 +1282,58 @@ def main():
     # against a week.
     sections.append(covered + '. '.join(facts) + '.')
 
-    # The lines behind the counts, under the headings the rest of the family
-    # uses. A startup and a shutdown get none: the fact above names the last of
-    # each, and listing them again is a list of things that went right.
-    if last_errs:
-        sections.append(
-            'Error lines:\n'
-            + '\n'.join(f'* {line}' for line in lib.txt.shorten_list(last_errs))
-        )
-    if last_warns:
-        sections.append(
-            'Warning lines:\n'
-            + '\n'.join(f'* {line}' for line in lib.txt.shorten_list(last_warns))
-        )
-    if last_denied:
-        sections.append(
-            'Denied logins:\n'
-            + '\n'.join(f'* {line}' for line in lib.txt.shorten_list(last_denied))
-        )
-    if last_aborted and aborted_state != STATE_OK:
-        # Only once the rate says something: a handful of them is what every
-        # application that lets a connection fall out of scope produces, and
-        # listing ten of those under a green check is noise.
-        sections.append(
-            'Aborted connections:\n'
-            + '\n'.join(f'* {line}' for line in lib.txt.shorten_list(last_aborted))
-        )
+    # What the check alerts on, grouped by what the lines say, so a burst of a
+    # few hundred reads as the two or three things that happened, each with its
+    # count and the moment of the last one. A startup and a shutdown get none:
+    # the fact above names the last of each, and listing them again is a list of
+    # things that went right.
+    for heading, lines in (('Error lines', last_errs), ('Warning lines', last_warns)):
+        if lines:
+            groups = lib.logsource.group_lines(lines, group=get_message)
+            sections.append(
+                f'{heading}:\n'
+                + '\n'.join(
+                    f'* {text}'
+                    for text in lib.logsource.describe_groups(groups, last=True)
+                )
+            )
 
-    # What was read, last of the sections: the verdict and the lines behind it
-    # come first, the provenance after them.
-    sections.append(
-        source_heading + '\n' + '\n'.join(f'* {item}' for item in described)
-    )
+    # The lines behind a counted event that raised a state, from within the rate
+    # window, and only then: a handful of them is what every application that
+    # lets a connection fall out of scope produces, and listing them under a
+    # green check is noise. Grouped per host where the state was judged per
+    # host, with the accounts or databases each one used, which is what tells a
+    # guessing run from an application still using an old password.
+    for heading, lines, rate_state, detail, detail_label in (
+        ('Denied logins', last_denied, denied_state, get_account, 'account'),
+        (
+            'Aborted connections',
+            last_aborted,
+            aborted_state,
+            get_database,
+            'database',
+        ),
+    ):
+        if rate_state == STATE_OK:
+            continue
+        groups = lib.logsource.group_lines(
+            lines,
+            since=rate_since,
+            group=get_source if args.PER_SOURCE else get_message,
+            detail=detail if args.PER_SOURCE else None,
+        )
+        if groups:
+            sections.append(
+                f'{heading} in the last {lib.human.seconds2human(args.LOOKBACK)}:\n'
+                + '\n'.join(
+                    f'* {text}'
+                    for text in lib.logsource.describe_groups(
+                        groups,
+                        detail_label=detail_label if args.PER_SOURCE else None,
+                        unnamed='no host',
+                    )
+                )
+            )
 
     if recommendations:
         sections.append(
@@ -1343,6 +1418,11 @@ def main():
         )
     if ack_conn is not None:
         lib.db_sqlite.close(ack_conn)
+
+    # What was read comes last, after everything else, the notes about the
+    # acknowledgement included: the verdict, the lines behind it and what to do
+    # about them come first, the provenance after them.
+    msg += f'\n\n{source_heading}\n' + '\n'.join(f'* {item}' for item in described)
 
     # over and out
     lib.base.oao(

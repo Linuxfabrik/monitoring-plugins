@@ -23,6 +23,11 @@ from lib.globals import STATE_OK, STATE_WARN
 # into `.ok`/`.nok` captures. Mode 4 (LACP) additionally carries
 # `-lacp` / `-wo-lacp` variants to exercise the Partner Mac Address
 # detection.
+#
+# The fixtures named after a scenario are captures from throwaway virtual
+# machines, read as root: bonds over veth pairs, the LACP ones against a second
+# bond as LACP partner. Rocky Linux 10 (kernel 6.12), and Rocky Linux 8 for
+# `-kernel-4-18`.
 TESTS = [
     {
         'id': 'ok-b0-active-backup',
@@ -126,6 +131,53 @@ TESTS = [
         'test': 'stdout/b6.nok',
         'assert-retc': STATE_WARN,
         'assert-regex': r'enp3s0f0 is down with 2 link failure',
+    },
+    {
+        # a bond that is up, but nobody ever added a slave to it
+        'id': 'warn-bond-without-slave',
+        'test': 'stdout/active-backup-no-slave',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            '* [WARNING] bond0 (fault-tolerance (active-backup))',
+            'The bond is down, it has no slave interface.',
+        ],
+    },
+    {
+        # the only slave lost its link, so the bond is down as well
+        'id': 'warn-bond-and-its-only-slave-down',
+        'test': 'stdout/active-backup-slave-without-link',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            'The bond is down.',
+            'lfdeads is down with 0 link failures.',
+        ],
+    },
+    {
+        # the slave and the LACP partner are fine, but `min_links` asks for two links
+        'id': 'warn-lacp-below-min-links',
+        'test': 'stdout/lacp-below-min-links',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            'The bond is down, 1 of the 2 links it requires (min_links) is active.',
+        ],
+        'assert-not-in': ['lfminls is', 'MAC Address of the switch'],
+    },
+    {
+        'id': 'warn-lacp-below-min-links-kernel-4-18',
+        'test': 'stdout/lacp-below-min-links-kernel-4-18',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            'The bond is down, 1 of the 2 links it requires (min_links) is active.',
+        ],
+        'assert-not-in': ['lfminls is', 'MAC Address of the switch'],
+    },
+    {
+        # the same bond without `min_links`: one link is enough
+        'id': 'ok-lacp-one-link',
+        'test': 'stdout/lacp-one-link',
+        'assert-retc': STATE_OK,
+        'assert-in': ['Everything is ok.'],
+        'assert-not-in': ['The bond is'],
     },
 ]
 

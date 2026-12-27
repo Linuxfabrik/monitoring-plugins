@@ -131,6 +131,35 @@ def aged(name, minutes_ago=180):
     return path
 
 
+def head_of(path, count):
+    """Copy the first `count` lines of a file, for a log that ends earlier."""
+    with open(path, encoding='utf-8') as handle:
+        lines = handle.readlines()[:count]
+    stem, extension = os.path.splitext(path)
+    target = f'{stem}-head{count}{extension}'
+    with open(target, 'w', encoding='utf-8') as handle:
+        handle.writelines(lines)
+    return target
+
+
+def with_delivery(path, relay):
+    """Copy a file and append a delivery the relay accepted ten minutes later
+    than the file was aged to start, which is after everything it holds."""
+    with open(path, encoding='utf-8') as handle:
+        lines = handle.readlines()
+    moment = NOW - datetime.timedelta(minutes=170)
+    lines.append(
+        f'{_stamp(moment)} mail postfix/smtp[1402]: 8C1D24804501:'
+        f' to=<someone@example.org>, relay={relay}, delay=0.05,'
+        f' delays=0.02/0.01/0.01/0.01, dsn=2.0.0, status=sent (250 2.0.0 Ok)\n'
+    )
+    stem, extension = os.path.splitext(path)
+    target = f'{stem}-sent-{relay.split("[")[0]}{extension}'
+    with open(target, 'w', encoding='utf-8') as handle:
+        handle.writelines(lines)
+    return target
+
+
 def fixture(name):
     return os.path.join(HERE, 'fixtures', name)
 
@@ -146,23 +175,67 @@ CASES = [
     {
         # The Rocky 9 run: a relay that refused the connection, one that spoke no
         # TLS, one that refused the credentials, and a queue directory that does
-        # not exist.
-        'id': 'crit-rocky9-busy-server',
+        # not exist, which was fixed and followed by a start that worked.
+        'id': 'warn-rocky9-busy-server',
         'params': [f'--server-log={aged("rocky9-busy-server.txt")}'],
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            '1 refused credential [WARNING]',
+            '3 startups detected',
+            '2 shutdowns detected',
+            "'postfix_startup_failures'=0;;0;0",
+        ],
+        # A connection to the next hop that did not come off is counted, not
+        # reported: a host without an IPv6 route logs one for the AAAA record of
+        # its relay and delivers over IPv4 in the same second. These are hours
+        # old, so they are history the summary leaves out. The failed starts are
+        # history as well, because Postfix started again afterwards.
+        'assert-not-in': [
+            'unreachable next hop',
+            'TLS failure',
+            'startup failure',
+            'postfix-nonexistent',
+        ],
+    },
+    {
+        # The same run, ending right after the two starts Postfix refused.
+        'id': 'crit-a-start-postfix-refused',
+        'params': [f'--server-log={head_of(aged("rocky9-busy-server.txt"), 33)}'],
         'assert-retc': STATE_CRIT,
         'assert-in': [
             '2 startup failures [CRITICAL]',
-            '1 refused credential [WARNING]',
-            # A connection to the next hop that did not come off is counted, not
-            # reported: a host without an IPv6 route logs one for the AAAA
-            # record of its relay and delivers over IPv4 in the same second.
-            '0 unreachable next hops in the last 10m (3 in the window read)',
-            '0 TLS failures in the last 10m (3 in the window read)',
             'chdir(/var/spool/postfix-nonexistent)',
-            '3 startups detected',
-            '2 shutdowns detected',
             "'postfix_startup_failures'=2;;0;0",
+            # grouped by what they say, with the moment of the last one
+            'Startup failures:\n* 2x fatal: chdir(/var/spool/postfix-nonexistent):'
+            ' No such file or directory (last: ',
         ],
+    },
+    {
+        # The relay that refused the credentials accepted a message afterwards,
+        # so the credentials are right again.
+        'id': 'ok-a-delivery-through-the-relay-resolves-the-refused-credential',
+        'params': [
+            '--server-log='
+            + with_delivery(
+                aged('rocky9-busy-server.txt'), '198.51.100.7[198.51.100.7]:2525'
+            )
+        ],
+        'assert-retc': STATE_OK,
+        'assert-not-in': ['refused credential', '[WARNING]'],
+    },
+    {
+        # A message another relay accepted says nothing about the credentials
+        # the first one refused.
+        'id': 'warn-a-delivery-through-another-relay-resolves-nothing',
+        'params': [
+            '--server-log='
+            + with_delivery(
+                aged('rocky9-busy-server.txt'), 'mail.example.org[203.0.113.25]:25'
+            )
+        ],
+        'assert-retc': STATE_WARN,
+        'assert-in': ['1 refused credential [WARNING]'],
     },
     {
         # The same situations on the Debian family, where the syslog daemon
@@ -171,10 +244,11 @@ CASES = [
         'params': [f'--server-log={aged("debian13-busy-server.txt")}'],
         'assert-retc': STATE_OK,
         'assert-in': [
-            '0 unreachable next hops in the last 10m (3 in the window read)',
-            '0 bounced deliveries in the last 10m (1 in the window read)',
             '2 startups detected',
+            "'postfix_relay_failures'=0;",
+            "'postfix_bounced'=0;",
         ],
+        'assert-not-in': ['unreachable next hop', 'bounced deliver'],
     },
     {
         # A rate that stays under its threshold says nothing but how much the
@@ -183,11 +257,17 @@ CASES = [
         'params': [f'--server-log={aged("rocky9-inbound-attack.txt")}'],
         'assert-retc': STATE_OK,
         'assert-in': [
-            '0 failed logins in the last 10m (6 in the window read)',
-            '0 rejected messages in the last 10m (2 in the window read)',
-            '0 aborted connections in the last 10m (5 in the window read)',
+            "'postfix_auth_failures'=0;",
+            "'postfix_rejects'=0;",
+            "'postfix_aborted_connections'=0;",
         ],
-        'assert-not-in': ['[WARNING]', '[CRITICAL]'],
+        'assert-not-in': [
+            '[WARNING]',
+            '[CRITICAL]',
+            'failed login',
+            'rejected message',
+            'aborted connection',
+        ],
     },
     {
         # The same fixture judged over a window that holds all of it: six failed
@@ -201,7 +281,12 @@ CASES = [
         'assert-in': [
             '6 failed logins from 198.51.100.7 in the last 1Y [WARNING]',
             'Logins are failing in bulk',
+            # who, how often, and what each peer ran into
+            'Failed logins in the last 1Y:\n* 198.51.100.7: 6x, 3 messages'
+            ' (`SASL LOGIN authentication failed: Password:`,',
         ],
+        # the counters that stayed under their threshold list nothing
+        'assert-not-in': ['Rejected messages in the last', 'Aborted connections in'],
     },
     {
         # Counting them host-wide instead: the same six, plus what the other two
@@ -226,10 +311,16 @@ CASES = [
         # copytruncate leaves an empty log right after logrotate ran. The window
         # still spans the rotation, or an empty file would hide what the
         # predecessor holds until the first line lands in the live file.
-        'id': 'crit-empty-log-does-not-hide-the-rotated-one',
+        'id': 'warn-empty-log-does-not-hide-the-rotated-one',
         'params': [f'--server-log={fixture("rotated-empty/maillog")}'],
-        'assert-retc': STATE_CRIT,
-        'assert-in': ['maillog.1`', '2 startup failures [CRITICAL]'],
+        'assert-retc': STATE_WARN,
+        'assert-in': ['maillog.1`', '1 refused credential [WARNING]'],
+    },
+    {
+        'id': 'unknown-negative-lookback',
+        'params': ['--lookback=-5'],
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['--lookback must be at least 1 second.'],
     },
     {
         'id': 'unknown-source-is-not-a-mail-log',
@@ -244,12 +335,12 @@ CASES = [
         # A named event and the rate it produces are two counts of two different
         # lines: the `connect to ...` that says what is wrong, and the
         # `status=deferred` that says how much mail it holds up.
-        'id': 'crit-a-line-is-counted-once',
+        'id': 'warn-a-line-is-counted-once',
         'params': [
             f'--server-log={aged("rocky9-busy-server.txt")}',
             '--lookback=31536000',
         ],
-        'assert-retc': STATE_CRIT,
+        'assert-retc': STATE_WARN,
         'assert-in': [
             # The `connect to ...` line says what is wrong, the `status=deferred`
             # lines behind it say how much mail it holds up, and neither doubles
@@ -258,6 +349,31 @@ CASES = [
             '3 deferred deliveries in the last 1Y',
             "'postfix_relay_failures'=3;20;200;0",
             "'postfix_deferred'=3;20;200;0",
+        ],
+    },
+    {
+        # A reboot: a queue check asked for the queue in the second Postfix
+        # stopped, and Postfix came back half a minute later.
+        'id': 'ok-queue-asked-for-during-a-reboot',
+        'params': [f'--server-log={aged("rocky10-reboot.txt")}'],
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            '1 startup detected',
+            '1 shutdown detected',
+            "'postfix_fatal_lines'=0;;0;0",
+        ],
+        'assert-not-in': ['fatal line', 'Queue report unavailable'],
+    },
+    {
+        # The same log, ending before Postfix came back: it is down, and the
+        # line that says so keeps counting.
+        'id': 'crit-queue-asked-for-and-postfix-stayed-down',
+        'params': [f'--server-log={head_of(aged("rocky10-reboot.txt"), 8)}'],
+        'assert-retc': STATE_CRIT,
+        'assert-in': [
+            '1 fatal line found [CRITICAL]',
+            'Queue report unavailable - mail system is down',
+            "'postfix_fatal_lines'=1;;0;0",
         ],
     },
     {
@@ -294,7 +410,7 @@ CASES = [
     {
         'id': 'ok-always-ok-masks-the-failed-start',
         'params': [
-            f'--server-log={aged("rocky9-busy-server.txt")}',
+            f'--server-log={head_of(aged("rocky9-busy-server.txt"), 33)}',
             '--always-ok',
         ],
         'assert-retc': STATE_OK,
@@ -302,12 +418,12 @@ CASES = [
     },
     {
         # Two logs read as one window, and what both hold counted once.
-        'id': 'crit-two-logs-are-read-as-one-window',
+        'id': 'warn-two-logs-are-read-as-one-window',
         'params': [
             f'--server-log={aged("rocky9-busy-server.txt")}',
             f'--server-log={aged("rocky9-inbound-attack.txt")}',
         ],
-        'assert-retc': STATE_CRIT,
+        'assert-retc': STATE_WARN,
         'assert-in': [
             'from 2 sources',
             'rocky9-busy-server',
@@ -351,6 +467,25 @@ def _run(params):
     return result.returncode, result.stdout + result.stderr
 
 
+def _assert_sources_last(test, combined):
+    """What was read is the last section, after the recommendations."""
+    # `oao()` turns every `|` of the message into `!`, so the first one starts the
+    # performance data.
+    output = combined.split('|', 1)[0].rstrip('\n')
+    sources_at = output.rfind('\n\nRead ')
+    if sources_at == -1:
+        return
+    test.assertNotIn(
+        '\n\n', output[sources_at + 2 :], f'a section follows the sources:\n{combined}'
+    )
+    if 'Recommendations:' in output:
+        test.assertLess(
+            output.index('Recommendations:'),
+            sources_at,
+            f'the sources come before the recommendations:\n{combined}',
+        )
+
+
 def _check_case(test, case):
     returncode, combined = _run(case['params'])
     test.assertEqual(
@@ -364,6 +499,7 @@ def _check_case(test, case):
         test.assertNotIn(
             needle, combined, f'{needle!r} unexpectedly in output:\n{combined}'
         )
+    _assert_sources_last(test, combined)
 
 
 lib.lftest.attach_each(TestCheck, CASES, _check_case, id_func=lambda it: it['id'])
@@ -395,9 +531,8 @@ class TestArrivalRate(unittest.TestCase):
         moments = [now - datetime.timedelta(seconds=30 * i) for i in range(6)]
         returncode, combined = _run([f'--server-log={self._write("old.log", moments)}'])
         self.assertEqual(returncode, STATE_OK, combined)
-        self.assertIn(
-            '0 failed logins in the last 10m (6 in the window read)', combined
-        )
+        self.assertNotIn('failed login', combined)
+        self.assertIn("'postfix_auth_failures'=0;", combined)
 
     def test_the_same_burst_spread_over_six_addresses_does_not(self):
         # Six failures from six addresses is the open network going past, and
@@ -415,7 +550,8 @@ class TestArrivalRate(unittest.TestCase):
                 )
         returncode, combined = _run([f'--server-log={path}'])
         self.assertEqual(returncode, STATE_OK, combined)
-        self.assertIn('6 in total from 6 addresses', combined)
+        self.assertIn('1 failed login from 198.51.100.', combined)
+        self.assertNotIn('Failed logins in the last', combined)
 
 
 class TestSourceExtraction(unittest.TestCase):
@@ -462,6 +598,57 @@ class TestSourceExtraction(unittest.TestCase):
         )
 
 
+class TestOutsideStops(unittest.TestCase):
+    """What Postfix logs between a stop it announced and the start after it."""
+
+    STOP = 'Dec 22 05:44:28 mail postfix/postfix-script[10]: stopping the Postfix'
+    START = 'Dec 22 05:44:58 mail postfix/postfix-script[20]: starting the Postfix'
+    BEFORE = 'Dec 22 05:44:27 mail postfix/smtpd[1]: fatal: before the stop'
+    WITH_STOP = 'Dec 22 05:44:28 mail postfix/postqueue[2]: fatal: with the stop'
+    BETWEEN = 'Dec 22 05:44:40 mail postfix/postqueue[3]: fatal: between the two'
+    WITH_START = 'Dec 22 05:44:58 mail postfix/smtpd[4]: fatal: with the start'
+    AFTER = 'Dec 22 05:45:10 mail postfix/smtpd[5]: fatal: after the start'
+    UNDATED = 'postfix/smtpd[6]: fatal: nobody can date this'
+    LINES = (BEFORE, WITH_STOP, BETWEEN, WITH_START, AFTER, UNDATED)
+
+    def test_the_stretch_between_a_stop_and_its_start_is_dropped(self):
+        self.assertEqual(
+            postfix_logfile.outside_stops(self.LINES, [self.STOP], [self.START]),
+            [self.BEFORE, self.WITH_START, self.AFTER, self.UNDATED],
+        )
+
+    def test_a_stop_without_a_start_after_it_drops_nothing(self):
+        self.assertEqual(
+            postfix_logfile.outside_stops(self.LINES, [self.STOP], []),
+            list(self.LINES),
+        )
+        earlier = 'Dec 22 05:00:00 mail postfix/postfix-script[9]: starting the'
+        self.assertEqual(
+            postfix_logfile.outside_stops(self.LINES, [self.STOP], [earlier]),
+            list(self.LINES),
+        )
+
+    def test_a_start_without_a_stop_before_it_drops_nothing(self):
+        # A crash announces no stop, so what it left behind keeps counting.
+        self.assertEqual(
+            postfix_logfile.outside_stops(self.LINES, [], [self.START]),
+            list(self.LINES),
+        )
+
+    def test_every_way_postfix_announces_a_stop(self):
+        regex = next(
+            item['regex']
+            for item in postfix_logfile.LIFECYCLE
+            if item['key'] == 'shutdowns'
+        )
+        for message in (
+            'postfix/postfix-script[1]: stopping the Postfix mail system',
+            'postfix/postfix-script[1]: aborting the Postfix mail system',
+            'postfix/master[1]: terminating on signal 15',
+        ):
+            self.assertTrue(regex.search(message), message)
+
+
 class TestLevelStates(unittest.TestCase):
     """What `--critical-level` and `--warning-level` do to the level counts."""
 
@@ -477,6 +664,13 @@ class TestLevelStates(unittest.TestCase):
         self.assertEqual(set(states.values()), {STATE_OK})
 
 
+def units(root):
+    """The units the check reads where no log is named."""
+    return postfix_logfile.lib.logsource.find_units(
+        postfix_logfile.UNIT_CANDIDATES, root
+    )
+
+
 class TestUnits(unittest.TestCase):
     """Which journal the check reads where no log is named (the unit files are real
     ones: Debian 12 postfix 3.7.11, Rocky 9 postfix 3.5.25)."""
@@ -485,19 +679,17 @@ class TestUnits(unittest.TestCase):
         # postfix.service only starts postfix@-.service, which has no file of its
         # own and holds every line Postfix writes
         self.assertEqual(
-            postfix_logfile.get_units(config_root('unit-debian')),
+            units(config_root('unit-debian')),
             ['postfix.service', 'postfix@-.service'],
         )
 
     def test_rhel_runs_postfix_as_one_unit(self):
-        self.assertEqual(
-            postfix_logfile.get_units(config_root('unit-rhel')), ['postfix.service']
-        )
+        self.assertEqual(units(config_root('unit-rhel')), ['postfix.service'])
 
     def test_a_unit_file_on_a_host_without_systemd_is_not_read(self):
         # Devuan with OpenRC ships the unit files of the package, but runs no
         # systemd and has no journal (#1544)
-        self.assertEqual(postfix_logfile.get_units(config_root('unit-devuan')), [])
+        self.assertEqual(units(config_root('unit-devuan')), [])
 
 
 class TestPathConfinement(unittest.TestCase):

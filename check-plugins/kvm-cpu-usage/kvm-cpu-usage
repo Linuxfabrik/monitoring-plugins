@@ -24,7 +24,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026082506'
+__version__ = '2026122201'
 
 DESCRIPTION = """Reports how much CPU each virtual machine of a libvirt host consumes, and how
 much CPU its guests ask for but do not get because the host is busy elsewhere. Alerts if a
@@ -47,10 +47,10 @@ DEFAULT_WARN_COMMITMENT = None
 DEFAULT_WARN_STEAL = '10'
 
 # Where the previous measurements are kept, so cumulative nanosecond counters can be
-# reported as the rates a dashboard can aggregate (see CONTRIBUTING.md, #320). One
-# file per connection: two hypervisors may well run a machine of the same name, and
-# mixing their counters into one history would produce a rate out of two unrelated
-# measurements.
+# reported as the rates a dashboard can aggregate (see docs/developer-guide/output.md,
+# #320). One file per connection: two hypervisors may well run a machine of the same
+# name, and mixing their counters into one history would produce a rate out of two
+# unrelated measurements.
 DB = 'linuxfabrik-monitoring-plugins-kvm-cpu-usage-{}.db'
 
 # Where the per-virtual-CPU history is kept, next to the per-machine one in the
@@ -513,9 +513,7 @@ def main():
 
     # analyze data
     for name in sorted(domstats):
-        if compiled_match and not any(item.search(name) for item in compiled_match):
-            continue
-        if any(item.search(name) for item in compiled_ignore):
+        if not lib.txt.is_wanted(name, compiled_match, compiled_ignore):
             continue
 
         # Not measured often enough yet: the first runs after an install, after the
@@ -661,8 +659,12 @@ def main():
     # through the same answer up in "fetch data", before a state file was touched.
     if not table_data and not waiting:
         lib.base.oao(
-            f'Nothing checked. {len(domstats)} running virtual machines are '
-            f'filtered out by `--match` or `--ignore`.',
+            'Nothing checked. '
+            + lib.txt.filtered_out(
+                f'{len(domstats)} running virtual machines',
+                list(domstats),
+                [('--match', args.MATCH), ('--ignore', args.IGNORE)],
+            ),
             lib.base.str2state(args.NO_MATCH_SEVERITY),
             always_ok=args.ALWAYS_OK,
         )

@@ -34,7 +34,7 @@ if lib.base.WINDOWS:
 
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102401'
+__version__ = '2026122201'
 
 DESCRIPTION = """Monitors network interface errors per interface and alerts on receive and transmit
 errors. On Linux it additionally shows the receive and transmit error breakdown (the
@@ -257,9 +257,7 @@ def main():
     for name, counters in interfaces.items():
         if not name:
             continue
-        if ignore_patterns and any(p.search(name) for p in ignore_patterns):
-            continue
-        if match_patterns and not any(p.search(name) for p in match_patterns):
+        if not lib.txt.is_wanted(name, match_patterns, ignore_patterns):
             continue
         filtered[name] = counters
     interfaces = filtered

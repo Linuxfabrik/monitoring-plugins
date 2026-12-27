@@ -3,7 +3,7 @@
 
 ## Overview
 
-Checks Infomaniak Swiss Backup product details via the Infomaniak API. Alerts when products are locked, maintenance window is active, or storage quota is exceeded. Products can be filtered by customer or tag.
+Checks Infomaniak Swiss Backup product details via the Infomaniak API. Alerts when products are locked, maintenance window is active, or storage quota is exceeded. Products can be filtered by customer or tag. API answers are kept in a local cache for `--cache-expire` minutes, so several checks against the same account, for example one per customer, share one set of API requests and stay below the API rate limit.
 
 **Important Notes:**
 
@@ -18,6 +18,8 @@ Checks Infomaniak Swiss Backup product details via the Infomaniak API. Alerts wh
 **Data Collection:**
 
 * Queries the Infomaniak API for all Swiss Backup product details
+* Caches every successful API answer in a local SQLite database for `--cache-expire` minutes (default: 10). The cache is shared by `infomaniak-swiss-backup-devices` and `infomaniak-swiss-backup-products` and by all checks that use the same token
+* To monitor one customer per service, run the check once per customer and ignore every other tag with a negative lookahead, for example `--ignore-tag='^(?!tag03$)'`. In an Icinga custom variable, write the `$` as `$$`
 * Requires a Bearer Token from Infomaniak
 * Output table is sorted by the "Tags" column
 * In the table output, the column header "Dev" means the number of devices created, "Maint." stands for "Maintenance", and "Busy" corresponds to the API field `has_operation_in_progress`
@@ -39,7 +41,9 @@ Checks Infomaniak Swiss Backup product details via the Infomaniak API. Alerts wh
 
 ```text
 usage: infomaniak-swiss-backup-products [-h] [-V] --account-id ACCOUNT_ID
-                                        [--always-ok] [-c CRIT]
+                                        [--always-ok]
+                                        [--cache-expire CACHE_EXPIRE]
+                                        [-c CRIT]
                                         [--ignore-customer IGNORE_CUSTOMER]
                                         [--ignore-tag IGNORE_TAG] [--insecure]
                                         [--no-perfdata] [--no-proxy]
@@ -50,7 +54,10 @@ usage: infomaniak-swiss-backup-products [-h] [-V] --account-id ACCOUNT_ID
 
 Checks Infomaniak Swiss Backup product details via the Infomaniak API. Alerts
 when products are locked, maintenance window is active, or storage quota is
-exceeded. Products can be filtered by customer or tag.
+exceeded. Products can be filtered by customer or tag. API answers are kept in
+a local cache for `--cache-expire` minutes, so several checks against the same
+account, for example one per customer, share one set of API requests and stay
+below the API rate limit.
 
 options:
   -h, --help            show this help message and exit
@@ -58,6 +65,10 @@ options:
   --account-id ACCOUNT_ID
                         Infomaniak Account-ID.
   --always-ok           Always returns OK.
+  --cache-expire CACHE_EXPIRE
+                        The amount of time after which the credential/data
+                        cache expires, in minutes. `0` disables the cache.
+                        Default: 10
   -c, --critical CRIT   CRIT threshold for the expiration date, in days.
                         Default: 3
   --ignore-customer IGNORE_CUSTOMER

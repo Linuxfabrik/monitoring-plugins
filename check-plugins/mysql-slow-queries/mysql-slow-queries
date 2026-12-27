@@ -21,7 +21,7 @@ import lib.human
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026071201'
+__version__ = '2026122701'
 
 DESCRIPTION = """Checks the rate of slow queries in MySQL/MariaDB (`Slow_queries` /
 `Questions`). A high ratio means many queries are exceeding `long_query_time` and
@@ -253,8 +253,8 @@ def main():
         _max=100,
     )
 
-    # Per-CONTRIBUTING: emit `Slow_queries` as a per-second delta (computed
-    # in-plugin against a local SQLite cache) instead of a cumulative `c`
+    # Per docs/developer-guide/output.md: emit `Slow_queries` as a per-second delta
+    # (computed in-plugin against a local SQLite cache) instead of a cumulative `c`
     # counter that forces Grafana to do non_negative_difference() per panel.
     # `Questions` per second is intentionally not emitted here; admins who
     # want that metric have it in mysql-traffic already.
@@ -263,7 +263,9 @@ def main():
     # the cache table if an upgrade from a previous schema is detected.
     rates = lib.db_sqlite.per_second_deltas(
         SQLITE_DB,
-        'mysql-slow-queries',
+        # one baseline per server, so two servers checked from the same host do
+        # not compute a rate from each other's counters
+        f'{args.DEFAULTS_FILE}:{args.DEFAULTS_GROUP}',
         {'slow_queries': slow_queries},
     )
     slow_queries_per_s = round(rates['slow_queries'], 2) if rates is not None else None
