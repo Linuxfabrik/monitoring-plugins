@@ -89,7 +89,11 @@ Each `tox` environment installs `lockfiles/pyXX/requirements.txt` (pure wheels a
 
 ## Continuous integration
 
-`Linuxfabrik: Unit Tests` runs every night on `main` (not per push or pull request), against `main` of the lib. Start it by hand with `gh workflow run lf-unit-tests.yml`, plus `--field container-tests=true` for the container tests. It runs the fast tests per Python via `tox`, the fast tests of `.windows` plugins on Windows, a parse with Rocky Linux 8's Python 3.6 (warning only, plugins require 3.9), and weekly the container tests. The lib runs the same workflow.
+`Linuxfabrik: Unit Tests` runs nightly at 02:23 UTC on `main` against `main` of the lib, not on pushes or pull requests. GitHub emails failures to the last editor of the schedule. Start it by hand with `gh workflow run lf-unit-tests.yml`, adding `--field container-tests=true` for both container suites. Only manual runs include the Windows source tests; compiled Windows plugins belong to the signed build.
+
+* **Fast:** `tox` runs all plugin fixtures, including `example` and the fixture part of mixed suites, on Python 3.9 through 3.14. Rocky Linux 8's Python 3.6 syntax check only warns.
+* **Linux distributions:** each Podman job runs `python3 tools/run-unit-tests --no-container` inside the distribution, with the two checkouts mounted side by side. Images contain the interpreter and its matching locked dependencies, not the sources. Changes to the bootstrap, base image name or lockfiles invalidate the cache; a weekly refresh picks up upstream image updates. The matrix includes public SLES-derived BCI images for SLE 15 and 16, which need no subscription. Leap and Tumbleweed test openSUSE itself, not a substitute for SLE.
+* **Live services:** `tools/run-container-tests` runs the plugin-specific integration suites separately, using the runner's Docker socket for testcontainers because rootless Podman 4.9 fails to stop some MySQL containers. Tests that invoke Podman directly still use it.
 
 
 ## Container-based tests

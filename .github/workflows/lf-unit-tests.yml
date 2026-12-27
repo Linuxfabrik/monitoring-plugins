@@ -1,8 +1,5 @@
 name: 'Linuxfabrik: Unit Tests'
 
-# Runs the unit tests of every plugin. The lib repository runs the same workflow
-# for its modules; keep the two alike.
-#
 # Nightly rather than on every push: the fast suite takes about six minutes per
 # Python version, the container suite hours. A red night reaches whoever last
 # edited the schedule below, by mail from GitHub.
@@ -14,14 +11,11 @@ name: 'Linuxfabrik: Unit Tests'
 
 on:
   schedule:
-    # the fast tests, every night
     - cron: '23 2 * * *'
-    # the container tests, once a week
-    - cron: '23 4 * * 6'
   workflow_dispatch:
     inputs:
       container-tests:
-        description: 'Also run the container tests (takes hours)'
+        description: 'Also run the distro and service tests (takes hours)'
         type: 'boolean'
         default: false
 
@@ -31,7 +25,6 @@ permissions:
 jobs:
   fast:
     name: 'Fast tests (Python ${{ matrix.python-version }})'
-    if: "github.event.schedule != '23 4 * * 6'"
     # Pinned rather than ubuntu-latest: setup-python has no Python 3.9 for
     # Ubuntu 26.04, which ubuntu-latest points to since 2026-11-17.
     runs-on: 'ubuntu-24.04'
@@ -60,11 +53,13 @@ jobs:
         uses: 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' # v7.0.1
         with:
           path: 'monitoring-plugins'
+          persist-credentials: false
 
       - name: 'Checkout the lib'
         uses: 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' # v7.0.1
         with:
           path: 'lib'
+          persist-credentials: false
           ref: 'main'
           repository: 'Linuxfabrik/lib'
 
@@ -94,7 +89,6 @@ jobs:
 
   el8-python36:
     name: 'Python 3.6 syntax (RHEL 8)'
-    if: "github.event.schedule != '23 4 * * 6'"
     runs-on: 'ubuntu-latest'
     steps:
       - name: 'Harden the runner (Audit all outbound calls)'
@@ -106,6 +100,7 @@ jobs:
         uses: 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' # v7.0.1
         with:
           path: 'monitoring-plugins'
+          persist-credentials: false
 
       # The plugins require Python 3.9, but the default python3 of RHEL 8 is 3.6,
       # and a plugin should still run there where that costs little. A plugin
@@ -137,7 +132,7 @@ jobs:
 
   windows:
     name: 'Fast tests (Windows, Python 3.13)'
-    if: "github.event.schedule != '23 4 * * 6'"
+    if: "github.event_name == 'workflow_dispatch'"
     runs-on: 'windows-latest'
     steps:
       - name: 'Harden the runner (Audit all outbound calls)'
@@ -156,11 +151,13 @@ jobs:
         uses: 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' # v7.0.1
         with:
           path: 'monitoring-plugins'
+          persist-credentials: false
 
       - name: 'Checkout the lib'
         uses: 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' # v7.0.1
         with:
           path: 'lib'
+          persist-credentials: false
           ref: 'main'
           repository: 'Linuxfabrik/lib'
 
@@ -196,11 +193,88 @@ jobs:
           python tools/run-unit-tests --no-container "${plugins[@]}"
         working-directory: 'monitoring-plugins'
 
+  distro:
+    name: 'Plugin fixtures (${{ matrix.base }})'
+    if: "github.event_name == 'schedule' || inputs.container-tests"
+    runs-on: 'ubuntu-24.04'
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        base:
+          - 'docker.io/library/archlinux:latest'
+          - 'docker.io/library/debian:11'
+          - 'docker.io/library/debian:12'
+          - 'docker.io/library/debian:13'
+          - 'docker.io/library/fedora:latest'
+          - 'docker.io/library/photon:5.0'
+          - 'docker.io/library/ubuntu:20.04'
+          - 'docker.io/library/ubuntu:22.04'
+          - 'docker.io/library/ubuntu:24.04'
+          - 'docker.io/library/ubuntu:26.04'
+          - 'registry.access.redhat.com/ubi8/ubi:latest'
+          - 'registry.access.redhat.com/ubi9/ubi:latest'
+          - 'registry.access.redhat.com/ubi10/ubi:latest'
+          - 'registry.opensuse.org/opensuse/leap:16.0'
+          - 'registry.opensuse.org/opensuse/tumbleweed:latest'
+          - 'registry.suse.com/bci/bci-base:15.7'
+          - 'registry.suse.com/bci/bci-base:16.0'
+    steps:
+      - name: 'Harden the runner (Audit all outbound calls)'
+        uses: 'step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c' # v2.24.1
+        with:
+          egress-policy: 'audit'
+
+      - name: 'Checkout repository'
+        uses: 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' # v7.0.1
+        with:
+          path: 'monitoring-plugins'
+          persist-credentials: false
+
+      - name: 'Checkout the lib'
+        uses: 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' # v7.0.1
+        with:
+          path: 'lib'
+          persist-credentials: false
+          ref: 'main'
+          repository: 'Linuxfabrik/lib'
+
+      - name: 'Refresh rolling images weekly'
+        id: week
+        run: 'echo "week=$(date --utc +%G-%V)" >> "${GITHUB_OUTPUT}"'
+
+      - name: 'Cache the Podman image without the plugin and lib sources'
+        id: image
+        uses: 'actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9' # v6.1.0
+        with:
+          path: 'fixtures.tar'
+          key: fixtures-${{ matrix.base }}-${{ steps.week.outputs.week }}-${{ hashFiles('monitoring-plugins/.github/unit-tests/Containerfile', 'monitoring-plugins/.github/unit-tests/bootstrap.sh', 'monitoring-plugins/.github/pip-tools/requirements.txt', 'monitoring-plugins/lockfiles/py*/requirements.txt') }}
+
+      - name: 'Build the fixture image'
+        if: "steps.image.outputs.cache-hit != 'true'"
+        env:
+          BASE: '${{ matrix.base }}'
+        run: |
+          podman build --build-arg "BASE=${BASE}" --tag localhost/lfmp-fixtures \
+            --file monitoring-plugins/.github/unit-tests/Containerfile monitoring-plugins
+          podman save --output fixtures.tar localhost/lfmp-fixtures
+
+      - name: 'Load the fixture image'
+        if: "steps.image.outputs.cache-hit == 'true'"
+        run: 'podman load --input fixtures.tar'
+
+      # Some tests create and remove shifted fixtures beside their inputs.
+      - name: 'Run the fast tests inside the distro'
+        run: |
+          podman run --rm --userns=keep-id --env GITHUB_ACTIONS \
+            --volume "${PWD}/lib:/src/lib:ro" \
+            --volume "${PWD}/monitoring-plugins:/src/monitoring-plugins:rw" \
+            --workdir /src/monitoring-plugins localhost/lfmp-fixtures \
+            python3 tools/run-unit-tests --no-container
+
   container:
     name: 'Container tests'
-    if: >-
-      github.event.schedule == '23 4 * * 6'
-      || (github.event_name == 'workflow_dispatch' && inputs.container-tests)
+    if: "github.event_name == 'schedule' || inputs.container-tests"
     runs-on: 'ubuntu-latest'
     timeout-minutes: 330
     steps:
@@ -213,11 +287,13 @@ jobs:
         uses: 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' # v7.0.1
         with:
           path: 'monitoring-plugins'
+          persist-credentials: false
 
       - name: 'Checkout the lib'
         uses: 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' # v7.0.1
         with:
           path: 'lib'
+          persist-credentials: false
           ref: 'main'
           repository: 'Linuxfabrik/lib'
 

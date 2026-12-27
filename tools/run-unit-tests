@@ -173,11 +173,8 @@ def discover_plugins(args):
     requested = set(args.plugins) if args.plugins else None
 
     plugins = []
-    # When a plugin is explicitly requested on the command line we run
-    # it even if it would normally be in the skip set (the `example`
-    # skeleton); otherwise we honour the default skip set.
-    skip = frozenset() if requested else _common.SKIP_PLUGINS
-    for plugin_dir in _common.iter_check_plugins(skip=skip):
+    # The example is a skeleton for packaging, but its fixtures are real tests.
+    for plugin_dir in _common.iter_check_plugins(skip=frozenset()):
         if requested is not None and plugin_dir.name not in requested:
             continue
         if not (plugin_dir / 'unit-test' / 'run').is_file():
