@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""Exercise disk-io across check runs with a private SQLite history."""
+
+import sys
+
+sys.path.insert(0, '..')
+
+import io
+import runpy
+import unittest
+from contextlib import redirect_stdout
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import psutil
+
+import lib.base
+import lib.disk
+import lib.time
+from lib.globals import STATE_CRIT, STATE_OK, STATE_WARN
+
+main = runpy.run_path('../disk-io')['main']
+
+
+class TestCheck(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory(dir='.')
+        self.addCleanup(directory.cleanup)
+        location = patch.object(lib.disk, 'get_tmpdir', return_value=directory.name)
+        location.start()
+        self.addCleanup(location.stop)
+
+    def sample(self, n, expected=STATE_OK, seconds=False, windows=True, critical=10):
+        # Three reads at 4 ms and one write at 12 ms: 6 ms per operation.
+        scale = 1000 if seconds else 1
+        counters = SimpleNamespace(
+            read_bytes=3000 * n,
+            read_count=300 * n,
+            read_time=(100000 + 1200 * n) // scale,
+            write_bytes=1000 * n,
+            write_count=100 * n,
+            write_time=(50000 + 1200 * n) // scale,
+        )
+        argv = [
+            'disk-io',
+            '--top=0',
+            '--count=2',
+            '--await-warning=5',
+            f'--await-critical={critical}',
+        ]
+        output = io.StringIO()
+        disk = {'bd': '/dev/sda', 'dmd': '', 'mount_points': []}
+        with (
+            patch.object(sys, 'argv', argv),
+            patch.object(lib.base, 'WINDOWS', windows),
+            patch.object(lib.base, 'LINUX', not windows),
+            patch.object(lib.disk, 'get_real_disks', return_value=[disk]),
+            patch.object(lib.time, 'now', return_value=1000000 + n * 10),
+            patch.object(psutil, 'disk_io_counters', return_value={'sda': counters}),
+            redirect_stdout(output),
+            self.assertRaises(SystemExit) as result,
+        ):
+            main()
+        self.assertEqual(result.exception.code, expected, output.getvalue())
+        return output.getvalue()
+
+    def test_unconfirmed_windows(self):
+        self.sample(1, seconds=True)
+        output = self.sample(2)
+        self.assertNotIn('Await', output)
+        self.assertNotIn('_await', output)
+        self.assertIn('sda_iops1', output)
+        self.assertIn('sda_throughput15', output)
+
+    def test_windows_unit_transition(self):
+        # Simulate a confirmed release without guessing its version.
+        with patch.dict(main.__globals__, WINDOWS_AWAIT_MIN_PSUTIL=psutil.version_info):
+            with patch.object(psutil, 'version_info', (5, 7, 0)):
+                self.sample(1, seconds=True)
+                output = self.sample(2, seconds=True)
+                self.assertNotIn('_await', output)
+                self.assertNotIn('Await', output)
+            self.assertIn('Waiting for more data.', self.sample(3))
+            output = self.sample(4, STATE_WARN)
+            self.assertIn('Await', output)
+            self.assertIn('6.0ms latency', output)
+            self.assertIn("'sda_await'=6.0ms;5;10", output)
+            self.assertIn("'sda_read_await'=4.0ms", output)
+            self.assertIn("'sda_write_await'=12.0ms", output)
+            self.assertNotIn('busy_percent', output)
+            with patch.object(psutil, 'version_info', (5, 7, 0)):
+                output = self.sample(5, seconds=True)
+                self.assertIn('sda_iops1', output)
+                self.assertNotIn('_await', output)
+            output = self.sample(6, STATE_CRIT, critical=5)
+            self.assertIn('6.0ms latency [CRITICAL]', output)
+
+    def test_linux_latency(self):
+        self.sample(1, windows=False)
+        output = self.sample(2, STATE_WARN, windows=False)
+        self.assertIn("'sda_await'=6.0ms", output)
+        self.assertIn('sda_busy_percent', output)
+
+
+if __name__ == '__main__':
+    unittest.main()

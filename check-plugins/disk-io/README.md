@@ -5,7 +5,7 @@
 
 Checks disk I/O bandwidth over time and alerts on sustained saturation, not short spikes. The check records per-disk read/write counters and then derives current (R1/W1) and period averages over `--count` runs (R15/W15, as in load15). It compares the period's total bandwidth against the maximum ever observed for that disk (RWmax). It raises a WARNING when the period average exceeds `--warning` percent of RWmax, once RWmax has been learned for a week. This bandwidth part only ever warns, never criticals: sustained I/O is a signal to investigate, not an emergency you have to react to at night.
 
-The check also reports per-disk I/O latency (`await`, not on Windows): the average time a read or write took to complete over the period, in milliseconds. Unlike disk busy percentage, latency is robust against device parallelism, so it is a meaningful "is my storage slow" signal on NVMe, SSD and RAID as well. The optional `--await-warning` and `--await-critical` thresholds alert on sustained latency; both are disabled by default. A critical latency threshold is the place to catch a disk that is effectively hung.
+The check also reports per-disk I/O latency (`await`): the average time a read or write took to complete over the period, in milliseconds. Windows disk counters may use whole seconds, so the check omits latency and ignores both latency thresholds on Windows. Unlike disk busy percentage, latency is robust against device parallelism, so it is a meaningful "is my storage slow" signal on NVMe, SSD and RAID as well. The optional `--await-warning` and `--await-critical` thresholds alert on sustained latency; both are disabled by default. A critical latency threshold is the place to catch a disk that is effectively hung.
 
 Perfdata is emitted for each disk (read/write throughput per second and IOPS, plus I/O latency except on Windows and disk busy percentage on Linux), so you can graph trends. On Linux the check focuses on block devices with a mounted filesystem by default; use `--include-unmounted` to also include raw, unmounted devices such as multipath SAN volumes. On Windows it uses psutil's disk counters. Optionally, `--top` lists the processes that generated the most I/O traffic (read/write totals) to help identify offenders.
 
@@ -16,7 +16,7 @@ This check is cross-platform and works on Linux, Windows, and all psutil-support
 * `--count=5` (the default) while checking every minute means that the check will alert if any of your disks have been above a threshold in the last 5 minutes
 * The bandwidth warning waits until a disk's maximum bandwidth (RWmax) has been learned for a week. RWmax is the busiest period seen so far, and on a new host that is whatever sustained load comes first, a backup or an installation, which would otherwise sit at 100% of its own maximum. Until then the first line says how long the check is still learning. The await thresholds apply from the start
 * Plugin execution may take a moment due to process enumeration when `--top` is enabled
-* On Windows, the check reports no I/O latency (await) and ignores `--await-warning` and `--await-critical`: psutil delivers the underlying disk times with the wrong unit there ([psutil#3002](https://github.com/giampaolo/psutil/issues/3002))
+* On Windows, bandwidth and IOPS remain available. Installing a development build of psutil does not enable latency reporting: the check requires a confirmed release with millisecond counters ([psutil#3002](https://github.com/giampaolo/psutil/issues/3002)) and a fresh period of samples in that unit
 
 **Data Collection:**
 
@@ -63,24 +63,26 @@ that disk (RWmax). It raises a WARNING when the period average exceeds
 --warning percent of RWmax, once RWmax has been learned for a week. This
 bandwidth part only ever warns, never criticals: sustained I/O is a signal to
 investigate, not an emergency you have to react to at night. The check also
-reports per-disk I/O latency (await, not on Windows): the average time a read
-or write took to complete over the period, in milliseconds. Unlike disk busy
-percentage, latency is robust against device parallelism, so it is a
-meaningful "is my storage slow" signal on NVMe, SSD and RAID as well. Optional
---await-warning and --await-critical thresholds alert on sustained latency;
-both are disabled by default. A critical latency threshold is the place to
-catch a disk that is effectively hung. Perfdata is emitted for each disk
-(read/write throughput per second and IOPS, plus I/O latency except on Windows
-and disk busy percentage on Linux), so you can graph trends. On Linux the
-check focuses on block devices with a mounted filesystem by default; use
-`--include-unmounted` to also include raw, unmounted devices such as multipath
-SAN volumes. On Windows it uses psutil's disk counters. Optionally, `--top`
-lists the processes that generated the most I/O traffic (read/write totals) to
-help identify offenders. This check is cross-platform and works on Linux,
-Windows, and all psutil-supported systems. The check stores its short trend
-state locally in an SQLite DB to evaluate sustained load across runs.
+reports per-disk I/O latency (await): the average time a read or write took to
+complete over the period, in milliseconds. Windows disk counters may use whole
+seconds, so the check omits latency and ignores both latency thresholds on
+Windows. Unlike disk busy percentage, latency is robust against device
+parallelism, so it is a meaningful "is my storage slow" signal on NVMe, SSD
+and RAID as well. Optional --await-warning and --await-critical thresholds
+alert on sustained latency; both are disabled by default. A critical latency
+threshold is the place to catch a disk that is effectively hung. Perfdata is
+emitted for each disk (read/write throughput per second and IOPS, plus I/O
+latency except on Windows and disk busy percentage on Linux), so you can graph
+trends. On Linux the check focuses on block devices with a mounted filesystem
+by default; use `--include-unmounted` to also include raw, unmounted devices
+such as multipath SAN volumes. On Windows it uses psutil's disk counters.
+Optionally, `--top` lists the processes that generated the most I/O traffic
+(read/write totals) to help identify offenders. This check is cross-platform
+and works on Linux, Windows, and all psutil-supported systems. The check
+stores its short trend state locally in an SQLite DB to evaluate sustained
+load across runs.
 
-options:
+optional arguments:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
@@ -217,6 +219,7 @@ Per matched disk, where `<disk>` is the block device name. The `1` suffix is the
 | `<disk>`\_read_iops15 | Number | Completed read operations per second, averaged over the last `--count` runs. |
 | `<disk>`\_throughput1 | Bytes | Read plus write bytes per second over the latest interval. |
 | `<disk>`\_throughput15 | Bytes | Read plus write bytes per second, averaged over the last `--count` runs. |
+| `<disk>`\_write_await | Seconds | Average write latency over the last `--count` runs, in milliseconds (iostat's w_await). |
 | `<disk>`\_write_bytes_per_second1 | Bytes | Bytes written per second over the latest interval. |
 | `<disk>`\_write_bytes_per_second15 | Bytes | Bytes written per second, averaged over the last `--count` runs. |
 | `<disk>`\_write_iops1 | Number | Completed write operations per second over the latest interval. |

@@ -34,7 +34,7 @@ except ImportError:
 
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102402'
+__version__ = '2026122701'
 
 DESCRIPTION = """Checks disk I/O bandwidth over time and alerts on sustained saturation, not short spikes.
 The check records per-disk read/write counters and then derives current (R1/W1) and period
@@ -44,8 +44,10 @@ average exceeds --warning percent of RWmax, once RWmax has been learned for a we
 bandwidth part only ever warns, never criticals: sustained I/O is a signal to investigate,
 not an emergency you have to react to at night.
 
-The check also reports per-disk I/O latency (await, not on Windows): the average time a
-read or write took to complete over the period, in milliseconds. Unlike disk busy percentage, latency is
+The check also reports per-disk I/O latency (await): the average time a read or write
+took to complete over the period, in milliseconds. Windows disk counters may use whole
+seconds, so the check omits latency and ignores both latency thresholds on Windows.
+Unlike disk busy percentage, latency is
 robust against device parallelism, so it is a meaningful "is my storage slow" signal on
 NVMe, SSD and RAID as well. Optional --await-warning and --await-critical thresholds alert
 on sustained latency; both are disabled by default. A critical latency threshold is the
@@ -82,6 +84,10 @@ DEFAULT_MATCH = ''
 DEFAULT_NO_MATCH_SEVERITY = 'ok'
 DEFAULT_TOP = 5
 DEFAULT_WARN = 80  # %
+
+# Set this to the first confirmed psutil release containing 29127e9 (#3002).
+# A development build's version alone does not identify the Windows timing units.
+WINDOWS_AWAIT_MIN_PSUTIL = None
 
 # How long a disk's maximum bandwidth is learned before the saturation warning may fire.
 # RWmax is the busiest period observed so far, and on a young host (or after the key
@@ -428,10 +434,17 @@ def main():
     # fetch data
     # bd: block device; dmd: device mapper device, mp: mountpoint
 
-    # create the perfdata table
-    conn = lib.base.coe(
-        lib.db_sqlite.connect(filename='linuxfabrik-monitoring-plugins-disk-io.db')
+    measure_await = not lib.base.WINDOWS or (
+        WINDOWS_AWAIT_MIN_PSUTIL is not None
+        and psutil.version_info >= WINDOWS_AWAIT_MIN_PSUTIL
     )
+    # Legacy Windows snapshots have no unit marker. Never subtract seconds from
+    # milliseconds, even after a downgrade. Keep the learned bandwidth peak in
+    # the original cache: only the short counter history needs a fresh start.
+    history = 'linuxfabrik-monitoring-plugins-disk-io.db'
+    if lib.base.WINDOWS and measure_await:
+        history = 'linuxfabrik-monitoring-plugins-disk-io-ms.db'
+    conn = lib.base.coe(lib.db_sqlite.connect(filename=history))
 
     # Best-effort: reduce IO stalls and file locking on Windows without changing outputs
     try:
@@ -482,11 +495,6 @@ def main():
     alert_state = STATE_OK  # most severe per-disk finding, for the first line
     alert_msg = ''
     disks = []
-    # psutil delivers read_time/write_time in whole seconds instead of ms on
-    # Windows, so await there is 1000 times too small and nearly always 0.
-    # Leave it out until that is fixed upstream:
-    # https://github.com/giampaolo/psutil/issues/3002
-    measure_await = not lib.base.WINDOWS
 
     # analyze data: enrich it and store it to the database
     if lib.base.WINDOWS:
