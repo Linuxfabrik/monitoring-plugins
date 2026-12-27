@@ -3,12 +3,14 @@
 
 ## Overview
 
-Checks the health and status of Kubernetes pods by running `kubectl get pods` and parsing the JSON output. Lists namespace, pod name, readiness, status, restart count, age, and IP address for each pod. Alerts on pods in Pending or Failed state with configurable severity. Results can be filtered with a custom SQL query.
+Checks the health and status of Kubernetes pods by running `kubectl get pods` and parsing the JSON output. Lists namespace, pod name, readiness, status, restart count, age, and IP address for each pod, with the same readiness, status and restart count that `kubectl get pods` prints. Alerts with configurable severity when a pod is pending or failed, or when its containers do not run, for example in status `CrashLoopBackOff`, `Error` or `ImagePullBackOff`. Results can be filtered with a custom SQL query. Supports all namespaces or a single one.
 
 **Important Notes:**
 
 * OIDC-based login to Kubernetes is not yet supported.
-* For the `--query` parameter, the following columns can be used: `namespace` (TEXT), `name` (TEXT), `ready` (TEXT), `status` (TEXT), `restarts` (INT), `age` (INT), `ip` (TEXT).
+* For the `--query` parameter, the following columns can be used: `namespace` (TEXT), `name` (TEXT), `ready` (TEXT, as in `1/2`), `status` (TEXT, what `kubectl get pods` shows, such as `Running` or `CrashLoopBackOff`), `phase` (TEXT, one of `Pending`, `Running`, `Succeeded`, `Failed`, `Unknown`), `restarts` (INT, all containers of the pod), `age` (INT, seconds since the pod was created), `ip` (TEXT).
+* A pod whose readiness probe fails is in status `Running`, here as in `kubectl get pods`, and does not alert. Find it with a query on `ready`.
+* A pod in status `Terminating` does not alert, because pods terminate on every rollout.
 
 **Data Collection:**
 
@@ -39,9 +41,11 @@ usage: kubectl-get-pods [-h] [-V] [--all-namespaces] [--always-ok]
 
 Checks the health and status of Kubernetes pods by running "kubectl get pods"
 and parsing the results. Lists namespace, pod name, readiness, status, restart
-count, age, and IP address. Alerts on pending and failed pods with
-configurable severity. Results can be filtered with a custom SQL query.
-Supports all namespaces or a single one.
+count, age, and IP address, with the same readiness, status and restart count
+that "kubectl get pods" prints. Alerts with configurable severity when a pod
+is pending or failed, or when its containers do not run, for example in status
+CrashLoopBackOff, Error or ImagePullBackOff. Results can be filtered with a
+custom SQL query. Supports all namespaces or a single one.
 
 options:
   -h, --help            show this help message and exit
@@ -89,11 +93,30 @@ mynamespace ! mycontainer-mariadb-555df66f6c-5z8h ! 1/1 ! 0     ! 1D 2h  ! 192.0
 mynamespace ! mycontainer-postgres-775cb466bb-qkw ! 1/1 ! 0     ! 1M 11h ! 192.0.2.12 ! Running
 ```
 
+Pods that restarted more than three times and are older than one hour:
+
+```bash
+./kubectl-get-pods \
+    --all-namespaces \
+    --query='restarts > 3 and age > 3600'
+```
+
+Output:
+
+```text
+2 of 2 pods are not healthy.
+
+NAMESPACE   ! NAME                    ! RDY ! RSTRT ! AGE   ! IP         ! STATUS
+------------+-------------------------+-----+-------+-------+------------+----------------------------
+mynamespace ! mycontainer-app-7d9f8b6 ! 1/2 ! 17    ! 2h 5m ! 192.0.2.13 ! CrashLoopBackOff [CRITICAL]
+mynamespace ! mycontainer-job-x2k4q   ! 0/1 ! 6     ! 1h 9m ! 192.0.2.14 ! Init:Error [CRITICAL]
+```
+
 
 ## States
 
-* OK if all pods are in Running or Succeeded state.
-* WARN or CRIT (default: CRIT, configurable via `--severity`) if any pod is in Pending or Failed state.
+* OK if every pod is in status `Running`, `Completed`, `Succeeded` or `Terminating`.
+* WARN or CRIT (default: CRIT, configurable via `--severity`) if any pod is in phase Pending or Failed, or in any other status, such as `CrashLoopBackOff`, `Error`, `ImagePullBackOff`, `ContainerCreating`, `Init:Error` or `NotReady`.
 * UNKNOWN if any pod is in Unknown state (usually due to communication errors with the host where the pod should be running).
 * `--always-ok` suppresses all alerts and always returns OK.
 
@@ -102,11 +125,11 @@ mynamespace ! mycontainer-postgres-775cb466bb-qkw ! 1/1 ! 0     ! 1M 11h ! 192.0
 
 | Name | Type | Description |
 |----|----|----|
-| failed | Number | Number of pods in Failed state. |
-| pending | Number | Number of pods in Pending state. |
-| running | Number | Number of pods in Running state. |
-| succeeded | Number | Number of pods in Succeeded state. |
-| unknown | Number | Number of pods in Unknown state. |
+| failed | Number | Number of pods in phase Failed. |
+| pending | Number | Number of pods in phase Pending. |
+| running | Number | Number of pods in phase Running, whatever their status. |
+| succeeded | Number | Number of pods in phase Succeeded. |
+| unknown | Number | Number of pods in phase Unknown. |
 
 
 ## Credits, License

@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 Monitoring Plugins:
 
+* file-age: returns UNKNOWN instead of OK if no file matches; set `--critical-count=0:0` where an empty directory is fine
 * kvm-storage-pool, kvm-volume: `--warning` and `--critical` take the disk-usage form (`80`, `100GFREE`), replace Nagios ranges such as `@0:1`
 
 
@@ -25,12 +26,24 @@ Monitoring Plugins:
 * blocky-stats: Reports what blocky blocks and fails to resolve, and warns when blocking is off or its lists are stale.
 * certmonger-status: Warns when a certificate tracked by certmonger is about to expire or its renewal fails, for example on FreeIPA clients.
 * collabora-stats: Warns when Collabora Online document processes crash, documents fail to load or memory runs short.
+* duplicity-collection-status: Warns when the last complete duplicity backup in a Swift account or a local directory is too old, without access to the backed up hosts.
 * fail2ban-logfile: Warns when fail2ban bans without effect: failed ban actions, lost firewall rules, banned clients that get through, and jails that stopped reading their log.
 * freeipa-logfile: Warns when the daily ipa-healthcheck run finds a problem on a FreeIPA server, or no longer runs.
 * icinga-director-basket-drift: Warns when Linuxfabrik objects in the Icinga Director differ from the basket of the installed plugins.
 * icinga-director-overrides: Lists the service variables overridden per host in the Icinga Director, and overrides without effect.
 * icinga-director-template-overrides: Lists where your own templates in the Icinga Director override the Linuxfabrik templates.
+* laravel-failed-jobs: Warns when queued jobs of a Laravel application failed for good and wait to be retried or removed.
+* laravel-logfile: Warns when a Laravel application logs uncaught exceptions or other errors.
+* mongodb-feature-compatibility: Warns when the featureCompatibilityVersion of MongoDB shows an unfinished upgrade or downgrade.
+* mongodb-version: Warns when MongoDB is end-of-life or a newer release is available.
+* regula-health: Warns when a Regula Document Reader or Face SDK service does not answer or has no valid license.
+* regula-version: Warns when a Regula Document Reader or Face SDK service lags behind the vendor's releases for too long.
 * rpm-database: Warns when the RPM database is broken, which stops dnf, yum and zypper.
+* supervisor-status: Warns when a program run by Supervisor could not be started, keeps crashing or has stopped.
+
+Notification Plugins:
+
+* notify-host-ntfy, notify-service-ntfy: Send host and service notifications as push messages through ntfy.sh or a self-hosted ntfy server.
 
 Icinga Director:
 
@@ -48,13 +61,18 @@ Monitoring Plugins:
 
 * Log checks list what they alert on, repeated lines grouped and counted, and keep the first line short (logfile and the `*-logfile` checks for Apache, MySQL, PHP-FPM, Postfix and sshd).
 * `--insecure` only applies to the monitored product, the certificates of endoflife.date and GitHub are always verified (all \*-version checks, icingaweb2-module-updates, [#1777](https://github.com/Linuxfabrik/monitoring-plugins/issues/1777)).
-* about-me: `--tags` proposes the new `data-partition` tag on hosts with a partition mounted at `/data`, and the new `bitwarden-server`, `blocky`, `certmonger` and `icinga-director` tags.
+* about-me: `--tags` proposes the new `data-partition` tag on hosts with a partition mounted at `/data`, and the new `bitwarden-server`, `blocky`, `certmonger`, `icinga-director`, `laravel`, `regula-document-reader`, `regula-face-sdk` and `supervisor` tags.
 * apache-httpd-logfile: Denied requests and path scans Apache rejects by itself no longer alert by default, other failed requests only from 10 on.
 * apache-httpd-disclosure: Warns when the server echoes a TRACE request, which a stock installation does until `TraceEnable off` is set.
 * apache-httpd-security: Also checks whether TRACE is answered and how long the server waits for a slow client, which a stock installation fails until `Timeout 10` and `TraceEnable off` are set.
 * deb-updates, rpm-updates: Wait up to three minutes per package manager call by default, so a slow package cache refresh no longer ends in a timeout.
 * fail2ban: Warns when the firewall does not hold a ban fail2ban lists, for example after a firewall reload, for nftables, iptables, ipset and firewalld.
 * huawei-dorado-quota, huawei-pacific-quota: Also alert when a quota nears its limit on the number of files.
+* icinga-topflap-services: Warns from more than 20 and is critical from more than 50 state changes by default, instead of 7 and 19.
+* infomaniak-swiss-backup-\*: API answers are cached for 10 minutes, so one check per customer stays below the API rate limit.
+* librenms-alerts, librenms-health: The output no longer starts with `Everything is ok.`.
+* librenms-health: Also checks wireless sensors such as clients and utilization, and always lists all sensors instead of only those with an alert.
+* librenms-health: Sensors of a device that LibreNMS marks as down are UNKNOWN instead of OK with their last reading; disabled devices are skipped.
 * lvm-volumes: Warns while a RAID or mirror volume is not fully in sync.
 * lynis-logfile: Reports how many tests the lynis profile skips.
 * md-raid: Warns about an array from `mdadm.conf` that is not running, such as one whose disks were missing at boot.
@@ -67,6 +85,7 @@ Monitoring Plugins:
 * mysql-temp-tables: No longer alerts by default, and no longer advises raising `tmp_table_size`.
 * mysql-tls: A server on loopback only no longer alerts about `require_secure_transport` and the certificate.
 * mysql-user-security: A legacy authentication plugin no longer alerts on MariaDB.
+* network-port-tcp: Reports how long the connection took and why a port is unreachable.
 * nextcloud-stats: The output says "enabled apps", since disabled apps are not part of the count.
 * nfs-exports: Warns when an export sits on a filesystem that is not mounted.
 * nfs-mounts: Warns when a server left requests unanswered within the last 10 minutes, also when it answers again by the time the check runs.
@@ -86,22 +105,30 @@ Monitoring Plugins:
 * scanrootkit: Reports indicators instead of rootkits, generic paths and files any user can create only warn, detects 3 more implants.
 * systemd-unit: Says why a failed unit failed, and shows its last log lines. `--unit` takes a pattern such as `tomcat@*.service` and checks every loaded unit it matches.
 * systemd-units-failed: Says why each unit failed, and shows its last log lines when the check may read the journal.
+* users: On Windows, a disconnected session warns after 24 hours of idle time instead of at once.
 
 Icinga Director:
 
+* All dump Service Sets (Bitwarden Server, GitLab, InfluxDB Dump, ...) also alert when the last successful dump is too old, which needs the current dump services of LFOps.
 * Apache Tomcat Service Set: Checks every Tomcat unit (`tomcat*.service`), so instances such as `tomcat@author` and Debian's `tomcat9` no longer alert as a missing `tomcat.service`.
+* by-ssh, by-winrm: Run on the Icinga master instead of on the agent of the host.
 * Collabora Online Service Set: Also runs collabora-stats, which needs the admin console password in `/var/spool/icinga2/.collabora`.
 * deb-updates, rpm-updates: Check for updates every 8 hours instead of once a day, and alert on a pending security update only after 30 hours.
+* Duplicity Service Set: Also alerts when the last successful backup of a source is too old, which needs the current `duba` of LFOps.
 * FreeIPA Server Service Set: Also checks the result of ipa-healthcheck and its timer.
+* LibreNMS Service Set: One `LibreNMS Alerts` and one `LibreNMS Health` service cover all devices and replace the 24 services per device type, so their history starts over once.
 * libvirtd, virtqemud Service Sets: Also check the virtlogd socket; virtqemud also checks the network, secret and storage daemons.
 * MariaDB and MySQL Metrics Service Sets: Also check long-running queries, which moved there from the Schemas Service Sets.
 * Mastodon, Rocket.Chat Service Sets: The container services are now called `Mastodon Container` and `Rocket.Chat Container`, so their history starts over once.
+* MongoDB Service Set: Also checks the MongoDB version and the featureCompatibilityVersion.
 * needs-restarting: Alerts on a pending reboot or service restart only after 24 hours instead of 4 hours.
+* NFS Client Service Set: `NFS Mounts` runs with sudo, so it also reaches mounts below a directory closed to the monitoring user.
 * openstack-swift-stat: Sends notifications around the clock like the other OpenStack checks, instead of never.
 * OS - \* Basic Service Sets, Proxmox Service Set: `Swap Usage` runs with sudo, for exact top processes.
 * OS - \* Basic Service Sets: `Memory Paging` runs with sudo for exact swap per process; its rates start over once.
 * OS - \* Basic Service Sets: `Rpm Updates` runs with sudo, so it also counts updates from repositories whose repo file only root may read; pending updates start their grace period over once.
 * OS - \* Basic Service Sets: `Systemd Units Failed` no longer alerts on a failed `ipa-healthcheck.service`.
+* OS - RHEL 9 Basic Service Set: `Crypto Policy` expects the `PQ` subpolicy, as the current `crypto_policy` role of LFOps sets it.
 * PostgreSQL Service Set: Also checks the unit of the PGDG packages (`postgresql-18.service`) instead of alerting on a missing `postgresql.service`.
 * Samba Service Set: Checks `smb` only. `nmb` and `winbind` moved to the Samba NetBIOS and Samba Domain Member Service Sets; tag a host `samba-netbios` or `samba-domain-member` to keep checking them.
 * `-sudo` and `-no-agent` service templates of 23 checks (acmesh-status, dmesg, ipmi-\*, kdump, lvm-\*, redfish-\*, ...) send notifications like the template they derive from instead of never.
@@ -121,12 +148,14 @@ Build, CI/CD:
 
 Monitoring Plugins:
 
+* metabase-stats: Removed. It relied on an API endpoint that current Metabase no longer offers.
 * mysql-memory: No longer counts the Galera GCache, including its perfdata.
 * mysql-system: No longer checks `sunrpc.tcp_slot_table_entries`, including its perfdata and Grafana panel.
 * redis-status: No longer supports Redis older than 5.0.3, whose `redis-cli` cannot log in with `--password` anymore.
 
 Icinga Director:
 
+* MongoDB Service Set: No longer checks the age of `/backup/mongodb-dump/mongodb-dump.tar.gz`, which the monitoring user cannot read; the MongoDB Dump Service Set checks the dump age instead.
 * system-update Service Set: No longer checks `notify-and-schedule`, which LFOps disables by default.
 
 
@@ -136,27 +165,47 @@ Monitoring Plugins:
 
 * No traceback on `null` lists, no `None` or padding in tables (all redfish-\* checks).
 * A `--lookback` below one second ends in UNKNOWN instead of a window that counts nothing (icinga-topflap-services and the `*-logfile` checks for Apache, MySQL, PHP-FPM, Postfix and sshd).
-* about-me: Rocket.Chat running as a rootless Podman container under `/opt/rocketchat` gets its tag again, hosts with the LFOps system update are detected without `notify-and-schedule`, a `wiki` directory without MediaWiki no longer gets the `mediawiki` tag, services that run as instances of a template unit (such as `tomcat@author` or `openvpn-server@server`) are found, a host with only the MariaDB or MySQL client is no longer tagged as a database server, and PostgreSQL from the PGDG repository (`postgresql-18.service`) gets its tag.
+* Rates per second are no longer computed from the counters of another database server checked from the same host (all mysql-\* checks with rates) ([#1671](https://github.com/Linuxfabrik/monitoring-plugins/issues/1671)).
+* about-me: `--tags` no longer proposes tags for software that is installed but not in use, and finds PostgreSQL from PGDG, template unit instances and a rootless Rocket.Chat.
 * aide-logfile: The difference graphs no longer break off for hours after an accepted AIDE database update.
 * apache-httpd-logfile, mysql-logfile, php-fpm-logfile, postfix-logfile, sshd-logfile: An empty log right after a rotation no longer hides what the rotated log holds.
 * apache-httpd-security: A lock file in `/tmp` or a core dump directory in the document root gets the advice to move it, instead of a `chmod` that would break `/tmp`.
+* atlassian-statuspage: A maintenance that just started is reported as ongoing, whatever time zone the monitoring host is in.
+* dhcp-relayed: `Server ID` is the DHCP server instead of the PXE boot server, and a missing broadcast address shows as `n/a` instead of random bytes ([#1713](https://github.com/Linuxfabrik/monitoring-plugins/issues/1713), [#1714](https://github.com/Linuxfabrik/monitoring-plugins/issues/1714)).
 * dmesg: Ignores `SMBus base address uninitialized` on Intel hosts too.
+* grassfish-players, grassfish-screens: The age of the last access or update is no longer off by the UTC offset of the host.
 * graylog-version: No longer times out right after a reboot on RHEL 8.
+* icingaweb2-module-updates: `--token-file` works, until now GitHub rejected every request and no module was compared ([#1687](https://github.com/Linuxfabrik/monitoring-plugins/issues/1687)).
+* kubectl-get-pods: Alerts on crashing pods (`CrashLoopBackOff`, `Error`), counts the restarts of all containers, and `age` in `--query` is in seconds.
+* librenms-alerts, librenms-health: `--device-type` accepts every device type, including those of current LibreNMS releases such as `security`.
+* librenms-alerts: A device in several device groups is counted once, and so are its alerts.
+* librenms-health: Sensors of one device that share a name are all reported, and the age of a reading no longer depends on time zones.
+* librenms-validate: `--group` accepts `smokeping` and `snmp`.
+* lynis-logfile: No longer reports a pending reboot (`KRNL-5830`) once the host has rebooted after the audit.
 * memory-paging: Workers coming and going no longer show as swap gained, and swap they share counts once with sudo.
 * mysql-health: The fix hints name the buffer pool hit rate that gives full points, and point to `mysql-tls` for TLS findings.
 * mysql-index-health: Never suggests dropping a primary key as a redundant index.
-* mysql-logfile: A MariaDB restart counts as one shutdown, and denied logins no longer come with "No errors or warnings found".
+* mysql-logfile: A MariaDB restart counts as one shutdown, denied logins no longer come with "No errors or warnings found", and "Could not free any blocks in the buffer pool" no longer warns.
 * mysql-memory: No more false alarms from a large `max_allowed_packet` or `join_buffer_size` on MariaDB 11, and the Performance Schema memory is counted.
 * mysql-perf-metrics: No longer takes a VMware virtual disk for an HDD, and says when it cannot tell the disk type.
+* mysql-storage-engines: No longer warns about an unused InnoDB on a server without any table.
 * mysql-table-definition-cache: No longer counts the `information_schema` tables, which never take a slot in the cache.
 * needs-restarting: The first run after a reboot no longer breaks the RPM database on RHEL 8, and a broken RPM database returns UNKNOWN instead of a pending reboot.
+* network-bonding: Warns when a bond itself is down, for example without any slave interface or below `min_links`, instead of reporting OK.
+* network-port-tcp: A slow name lookup ends after `--timeout` instead of running into the timeout of the monitoring server.
 * nextcloud-status: An HTTP 404 names the wrong path in `--url`, and a web server error page is no longer quoted with its CSS.
+* nfs-mounts: A server that denies access to the monitoring user no longer makes its mounts "not usable".
+* openstack-cinder-list, openstack-nova-list: Ages ("14m ago") and grace periods are no longer off by the UTC offset of the host.
+* openstack-swift-stat: Containers left unread because the time ran out are no longer reported as unreadable.
+* postfix-logfile: No longer alerts after a reboot because the queue was asked for while Postfix was stopped.
 * redfish-logservices: Multi-line entries stay on one line.
 * redfish-memory: Slot column filled on HPE iLO ([#1723](https://github.com/Linuxfabrik/monitoring-plugins/issues/1723)).
 * redfish-sensors: No false alarms from GPU energy counters and -1 thresholds, no leading underscore in iLO 5 fan perfdata ([#1722](https://github.com/Linuxfabrik/monitoring-plugins/issues/1722)).
+* restic-snapshots: The age of a snapshot is right when the backup host and the monitoring host are in different time zones.
 * rpm-updates: Lists packages with a dot in their name, such as `python3.13`, under their own name and version.
 * scanrootkit: No longer reports WP-CLI (`/usr/bin/wp`) as RH-Sharpe's rootkit.
 * sshd-logfile: Reads the sshd journal on Debian and Ubuntu, so a host without recent logins no longer ends in UNKNOWN ([#1742](https://github.com/Linuxfabrik/monitoring-plugins/issues/1742)).
+* statuspal: Times are in the time zone of the status page instead of UTC, and a maintenance that just started is reported as ongoing.
 * swap-usage: Top processes no longer count swap shared by forked workers repeatedly with sudo; without, a note says so.
 * wildfly-version: The graph no longer has gaps while the installation is up to date ([#1779](https://github.com/Linuxfabrik/monitoring-plugins/issues/1779)).
 

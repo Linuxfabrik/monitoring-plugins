@@ -8,6 +8,9 @@
                 "--always-ok": {
                     "set_if": "$infomaniak_swiss_backup_products_always_ok$"
                 },
+                "--cache-expire": {
+                    "value": "$infomaniak_swiss_backup_products_cache_expire$"
+                },
                 "--critical": {
                     "value": "$infomaniak_swiss_backup_products_critical$"
                 },
@@ -104,11 +107,16 @@
                 },
                 {
                     "datafield_id": 12,
-                    "is_required": "y",
+                    "is_required": "n",
                     "var_filter": null
                 },
                 {
                     "datafield_id": 13,
+                    "is_required": "y",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 14,
                     "is_required": "n",
                     "var_filter": null
                 }
@@ -154,7 +162,7 @@
                 "tpl-service-generic"
             ],
             "max_check_attempts": 5,
-            "notes": "Checks Infomaniak Swiss Backup product details via the Infomaniak API. Alerts when products are locked, maintenance window is active, or storage quota is exceeded. Products can be filtered by customer or tag.",
+            "notes": "Checks Infomaniak Swiss Backup product details via the Infomaniak API. Alerts when products are locked, maintenance window is active, or storage quota is exceeded. Products can be filtered by customer or tag. API answers are kept in a local cache for `--cache-expire` minutes, so several checks against the same account, for example one per customer, share one set of API requests and stay below the API rate limit.",
             "notes_url": "https://linuxfabrik.github.io/monitoring-plugins/check-plugins/infomaniak-swiss-backup-products/",
             "object_name": "tpl-service-infomaniak-swiss-backup-products",
             "object_type": "template",
@@ -166,6 +174,7 @@
             "vars": {
                 "criticality": "B",
                 "infomaniak_swiss_backup_products_always_ok": false,
+                "infomaniak_swiss_backup_products_cache_expire": 10,
                 "infomaniak_swiss_backup_products_critical": 3,
                 "infomaniak_swiss_backup_products_ignore_customer": [],
                 "infomaniak_swiss_backup_products_ignore_tag": [],
@@ -224,6 +233,17 @@
             "uuid": "2eb557cd-98bc-4020-9122-149fed4c8335"
         },
         "3": {
+            "varname": "infomaniak_swiss_backup_products_cache_expire",
+            "caption": "Infomaniak Swiss Backup Products: Cache Expire",
+            "description": "The amount of time after which the credential/data cache expires, in minutes. `0` disables the cache.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "81e2de1f-c31d-4277-b6fd-30c5257c87c7"
+        },
+        "4": {
             "varname": "infomaniak_swiss_backup_products_critical",
             "caption": "Infomaniak Swiss Backup Products: Critical",
             "description": "CRIT threshold for the expiration date, in days.",
@@ -234,7 +254,7 @@
             },
             "uuid": "76a05455-b038-42f7-bce5-e5481d2bf5de"
         },
-        "4": {
+        "5": {
             "varname": "infomaniak_swiss_backup_products_ignore_customer",
             "caption": "Infomaniak Swiss Backup Products: Ignore Customer",
             "description": "Any product whose customer name matches this Python regex will be ignored. Can be specified multiple times. Example: `--ignore-customer='(?i)test'`.",
@@ -245,7 +265,7 @@
             },
             "uuid": "743a94ab-9bba-4879-8c3e-cec64eae5900"
         },
-        "5": {
+        "6": {
             "varname": "infomaniak_swiss_backup_products_ignore_tag",
             "caption": "Infomaniak Swiss Backup Products: Ignore Tag",
             "description": "Any product whose tag matches this Python regex will be ignored. Can be specified multiple times. Example: `--ignore-tag='(?i)deprecated'`.",
@@ -256,7 +276,7 @@
             },
             "uuid": "1e326a1d-8fce-435b-bcb2-d4620ba9da60"
         },
-        "6": {
+        "7": {
             "varname": "infomaniak_swiss_backup_products_insecure",
             "caption": "Infomaniak Swiss Backup Products: Insecure?",
             "description": "This option explicitly allows insecure SSL connections.",
@@ -265,7 +285,7 @@
             "settings": {},
             "uuid": "48300e2a-b48e-4bd0-8798-bff2644d501d"
         },
-        "7": {
+        "8": {
             "varname": "infomaniak_swiss_backup_products_no_perfdata",
             "caption": "Infomaniak Swiss Backup Products: No Perfdata?",
             "description": "Suppress the performance data section from the output. The status message and the exit code are unaffected, so alerting keeps working while trending data is dropped.",
@@ -274,7 +294,7 @@
             "settings": {},
             "uuid": "9f85a51a-996f-4abb-9168-60f496680bfd"
         },
-        "8": {
+        "9": {
             "varname": "infomaniak_swiss_backup_products_no_proxy",
             "caption": "Infomaniak Swiss Backup Products: No Proxy?",
             "description": "Do not use a proxy, not even one the environment names. Overrides `--proxy`.",
@@ -283,7 +303,7 @@
             "settings": {},
             "uuid": "c71a3e44-fa1d-4cce-a766-50860ed9d5a1"
         },
-        "9": {
+        "10": {
             "varname": "infomaniak_swiss_backup_products_proxy",
             "caption": "Infomaniak Swiss Backup Products: Proxy",
             "description": "Proxy to reach the target through. The scheme defaults to `http` when omitted. Overrides the proxy the environment names (`http_proxy`, `https_proxy`, `all_proxy`) together with the exceptions it lists in `no_proxy`, and is itself overridden by `--no-proxy`. Without either parameter the environment applies. Credentials belong into the environment variable rather than here, because a command-line argument is visible to every user on the host. Example: `--proxy=http://proxy.example.com:3128`.",
@@ -294,7 +314,7 @@
             },
             "uuid": "72909a2a-a3fc-430f-8190-7ddd129337d7"
         },
-        "10": {
+        "11": {
             "varname": "infomaniak_swiss_backup_products_severity",
             "caption": "Infomaniak Swiss Backup Products: Severity",
             "description": "Severity for alerting on locked, maintenance, or busy products.",
@@ -307,7 +327,7 @@
             },
             "uuid": "3b29820b-fb09-4755-9f87-6b15484c1337"
         },
-        "11": {
+        "12": {
             "varname": "infomaniak_swiss_backup_products_timeout",
             "caption": "Infomaniak Swiss Backup Products: Timeout",
             "description": "Network timeout in seconds.",
@@ -318,7 +338,7 @@
             },
             "uuid": "68ca2a79-ca12-4b2c-a326-ba22479a4a50"
         },
-        "12": {
+        "13": {
             "varname": "infomaniak_swiss_backup_products_token",
             "caption": "Infomaniak Swiss Backup Products: Token",
             "description": "Infomaniak API token.",
@@ -329,7 +349,7 @@
             },
             "uuid": "012e5339-a577-468a-9182-423b1005cee1"
         },
-        "13": {
+        "14": {
             "varname": "infomaniak_swiss_backup_products_warning",
             "caption": "Infomaniak Swiss Backup Products: Warning",
             "description": "WARN threshold for the expiration date, in days.",

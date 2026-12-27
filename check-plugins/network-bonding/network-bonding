@@ -22,13 +22,14 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026083001'
+__version__ = '2026122701'
 
 DESCRIPTION = """Reports the state of network bonding (channel bonding) interfaces. Checks that all
 slave interfaces are active and that the bonding mode and link status are healthy.
 Channel bonding allows two or more network interfaces to act as one, increasing
 bandwidth and providing redundancy.
-Alerts when any slave interface is down or the bond is degraded.
+Alerts when a bond itself or any of its slave interfaces is down, or when the LACP
+partner cannot be detected.
 Requires root or sudo."""
 
 
@@ -113,11 +114,15 @@ def main():
         submsg = ''
         substate = STATE_OK
         # now, check the media-independent interface status (MII)
+        bond_mii_status = 'up'
         bonding_mode = ''
         in_interface_section = False
         link_failure_count = '0'
         mii_status = 'up'
+        min_links = 0
+        ports_active = None
         slave_interface = ''
+        slaves_up = 0
         for row in rows:
             row = row.strip()
             if not row:
@@ -129,7 +134,9 @@ def main():
                         warn=1,
                         _min=0,
                     )
-                    if mii_status != 'up':
+                    if mii_status == 'up':
+                        slaves_up += 1
+                    else:
                         submsg += (
                             f'    * {slave_interface}'
                             f' is {mii_status}'
@@ -150,6 +157,13 @@ def main():
                 link_failure_count = value
             if key == 'MII Status':
                 mii_status = value
+                if not slave_interface:
+                    # the lines above the first slave describe the bond itself
+                    bond_mii_status = value
+            if key == 'Min links':
+                min_links = int(value)
+            if key == 'Number of ports':
+                ports_active = int(value)
             if key == 'Slave Interface':
                 slave_interface = value
                 in_interface_section = True
@@ -172,7 +186,9 @@ def main():
                 warn=1,
                 _min=0,
             )
-            if mii_status != 'up':
+            if mii_status == 'up':
+                slaves_up += 1
+            else:
                 submsg += (
                     f'    * {slave_interface}'
                     f' is {mii_status}'
@@ -182,6 +198,30 @@ def main():
                     f'.\n'
                 )
                 substate = state = STATE_WARN
+
+        # A bond can be down while none of its slaves reports a problem. The kernel
+        # prints the carrier of the bond as "MII Status" above the first slave
+        # (`bond_info_show_master()`), and takes the carrier away from a bond without
+        # slaves, without a slave that has link and, in 802.3ad mode, with fewer
+        # active ports in the aggregator than `min_links` (`bond_set_carrier()`,
+        # `bond_3ad_set_carrier()`). "Number of ports" is that port count, but only
+        # root gets to see it. Read in Linux 7.3 (drivers/net/bonding), verified with
+        # kernel 4.18 on Rocky 8 up to kernel 7.0 on Ubuntu 26.04.
+        if bond_mii_status != 'up':
+            if ports_active is None:
+                ports_active = slaves_up
+            if not slave_interface:
+                reason = ', it has no slave interface'
+            elif ports_active < min_links:
+                reason = (
+                    f', {ports_active} of the {min_links} links it requires'
+                    f' (min_links) {lib.txt.pluralize("", ports_active, "is,are")}'
+                    f' active'
+                )
+            else:
+                reason = ''
+            submsg = f'    * The bond is {bond_mii_status}{reason}.\n' + submsg
+            substate = state = STATE_WARN
 
         # build the message
         msg += (

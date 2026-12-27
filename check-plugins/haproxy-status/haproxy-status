@@ -25,7 +25,7 @@ import lib.url
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026120101'
+__version__ = '2026122201'
 
 DESCRIPTION = """Monitors HAProxy performance and health via the stats endpoint. Reports
 frontend and backend session usage, request rates, response times, error rates, and server
@@ -401,7 +401,7 @@ def main():
         # proxy (`^certbot/`), every backend aggregate (`/BACKEND$`) or
         # a specific server in a specific proxy (`^web/server-02$`).
         ignore_key = f'{ha_pxname}/{ha_svname}'
-        if any(pattern.search(ignore_key) for pattern in ignore_patterns):
+        if not lib.txt.is_wanted(ignore_key, ignore=ignore_patterns):
             continue
 
         # Status check

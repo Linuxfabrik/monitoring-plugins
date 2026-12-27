@@ -22,7 +22,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026120301'
+__version__ = '2026122201'
 
 DESCRIPTION = """Reports the firmware inventory of a Redfish-compatible server via the Redfish API.
 Lists every firmware component with its installed version and identification, and alerts whenever a
@@ -323,9 +323,7 @@ def main():
             inventory.append(dict(firmware_data))
         # --match/--ignore: filter by item name
         item_name = firmware_data['Name'] or firmware_data.get('Id', '')
-        if ignore_patterns and any(p.search(item_name) for p in ignore_patterns):
-            continue
-        if match_patterns and not any(p.search(item_name) for p in match_patterns):
+        if not lib.txt.is_wanted(item_name, match_patterns, ignore_patterns):
             continue
         component_count += 1
         # is the firmware component healthy at all?

@@ -352,6 +352,31 @@ CASES = [
         ],
     },
     {
+        # A reboot: a queue check asked for the queue in the second Postfix
+        # stopped, and Postfix came back half a minute later.
+        'id': 'ok-queue-asked-for-during-a-reboot',
+        'params': [f'--server-log={aged("rocky10-reboot.txt")}'],
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            '1 startup detected',
+            '1 shutdown detected',
+            "'postfix_fatal_lines'=0;;0;0",
+        ],
+        'assert-not-in': ['fatal line', 'Queue report unavailable'],
+    },
+    {
+        # The same log, ending before Postfix came back: it is down, and the
+        # line that says so keeps counting.
+        'id': 'crit-queue-asked-for-and-postfix-stayed-down',
+        'params': [f'--server-log={head_of(aged("rocky10-reboot.txt"), 8)}'],
+        'assert-retc': STATE_CRIT,
+        'assert-in': [
+            '1 fatal line found [CRITICAL]',
+            'Queue report unavailable - mail system is down',
+            "'postfix_fatal_lines'=1;;0;0",
+        ],
+    },
+    {
         'id': 'ok-ignore-drops-the-startup-failure',
         'params': [
             f'--server-log={aged("rocky9-busy-server.txt")}',
@@ -571,6 +596,57 @@ class TestSourceExtraction(unittest.TestCase):
             ),
             '198.51.100.11',
         )
+
+
+class TestOutsideStops(unittest.TestCase):
+    """What Postfix logs between a stop it announced and the start after it."""
+
+    STOP = 'Dec 22 05:44:28 mail postfix/postfix-script[10]: stopping the Postfix'
+    START = 'Dec 22 05:44:58 mail postfix/postfix-script[20]: starting the Postfix'
+    BEFORE = 'Dec 22 05:44:27 mail postfix/smtpd[1]: fatal: before the stop'
+    WITH_STOP = 'Dec 22 05:44:28 mail postfix/postqueue[2]: fatal: with the stop'
+    BETWEEN = 'Dec 22 05:44:40 mail postfix/postqueue[3]: fatal: between the two'
+    WITH_START = 'Dec 22 05:44:58 mail postfix/smtpd[4]: fatal: with the start'
+    AFTER = 'Dec 22 05:45:10 mail postfix/smtpd[5]: fatal: after the start'
+    UNDATED = 'postfix/smtpd[6]: fatal: nobody can date this'
+    LINES = (BEFORE, WITH_STOP, BETWEEN, WITH_START, AFTER, UNDATED)
+
+    def test_the_stretch_between_a_stop_and_its_start_is_dropped(self):
+        self.assertEqual(
+            postfix_logfile.outside_stops(self.LINES, [self.STOP], [self.START]),
+            [self.BEFORE, self.WITH_START, self.AFTER, self.UNDATED],
+        )
+
+    def test_a_stop_without_a_start_after_it_drops_nothing(self):
+        self.assertEqual(
+            postfix_logfile.outside_stops(self.LINES, [self.STOP], []),
+            list(self.LINES),
+        )
+        earlier = 'Dec 22 05:00:00 mail postfix/postfix-script[9]: starting the'
+        self.assertEqual(
+            postfix_logfile.outside_stops(self.LINES, [self.STOP], [earlier]),
+            list(self.LINES),
+        )
+
+    def test_a_start_without_a_stop_before_it_drops_nothing(self):
+        # A crash announces no stop, so what it left behind keeps counting.
+        self.assertEqual(
+            postfix_logfile.outside_stops(self.LINES, [], [self.START]),
+            list(self.LINES),
+        )
+
+    def test_every_way_postfix_announces_a_stop(self):
+        regex = next(
+            item['regex']
+            for item in postfix_logfile.LIFECYCLE
+            if item['key'] == 'shutdowns'
+        )
+        for message in (
+            'postfix/postfix-script[1]: stopping the Postfix mail system',
+            'postfix/postfix-script[1]: aborting the Postfix mail system',
+            'postfix/master[1]: terminating on signal 15',
+        ):
+            self.assertTrue(regex.search(message), message)
 
 
 class TestLevelStates(unittest.TestCase):

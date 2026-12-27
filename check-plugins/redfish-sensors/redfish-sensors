@@ -23,7 +23,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026120301'
+__version__ = '2026122201'
 
 DESCRIPTION = """Checks hardware sensor readings (temperature, voltage, fan speed, power) from the
 Redfish Chassis collection via the Redfish API. Reads the modern Sensors collection where
@@ -496,13 +496,7 @@ def main():
                     inventory.append(dict(sensor_data, chassi_ids=chassis['Id']))
                 # --match/--ignore: filter by item name
                 item_name = sensor_data['Name'] or sensor_data.get('Id', '')
-                if ignore_patterns and any(
-                    p.search(item_name) for p in ignore_patterns
-                ):
-                    continue
-                if match_patterns and not any(
-                    p.search(item_name) for p in match_patterns
-                ):
+                if not lib.txt.is_wanted(item_name, match_patterns, ignore_patterns):
                     continue
                 perfdata_items.append((chassis['Id'], sensor_data, 'Reading'))
                 # is the sensor reading within its thresholds?
@@ -608,9 +602,7 @@ def main():
                 inventory.append(dict(item, chassi_ids=chassis['Id']))
             # --match/--ignore: filter by item name
             item_name = item['Name'] or item.get('Id', '')
-            if ignore_patterns and any(p.search(item_name) for p in ignore_patterns):
-                continue
-            if match_patterns and not any(p.search(item_name) for p in match_patterns):
+            if not lib.txt.is_wanted(item_name, match_patterns, ignore_patterns):
                 continue
             # adapt the legacy Upper/LowerThreshold* field names to the
             # modern sensor schema so get_sensor_state()/get_perfdata()
@@ -657,9 +649,7 @@ def main():
                 inventory.append(dict(psu, chassi_ids=chassis['Id']))
             # --match/--ignore: filter by item name
             item_name = psu['Name'] or psu.get('Id', '')
-            if ignore_patterns and any(p.search(item_name) for p in ignore_patterns):
-                continue
-            if match_patterns and not any(p.search(item_name) for p in match_patterns):
+            if not lib.txt.is_wanted(item_name, match_patterns, ignore_patterns):
                 continue
             psu['PhysicalContext'] = 'PowerSupply'
             psu['Reading'] = psu.get('LastPowerOutputWatts', '')
@@ -680,9 +670,7 @@ def main():
                 inventory.append(dict(pc, chassi_ids=chassis['Id']))
             # --match/--ignore: filter by item name
             item_name = pc['Name'] or pc.get('MemberId', '')
-            if ignore_patterns and any(p.search(item_name) for p in ignore_patterns):
-                continue
-            if match_patterns and not any(p.search(item_name) for p in match_patterns):
+            if not lib.txt.is_wanted(item_name, match_patterns, ignore_patterns):
                 continue
             pc['PhysicalContext'] = 'PowerControl'
             pc['Reading'] = pc.get('PowerConsumedWatts', '')
@@ -722,9 +710,7 @@ def main():
                 continue
             # --match/--ignore: filter by item name
             item_name = redundancy['Name']
-            if ignore_patterns and any(p.search(item_name) for p in ignore_patterns):
-                continue
-            if match_patterns and not any(p.search(item_name) for p in match_patterns):
+            if not lib.txt.is_wanted(item_name, match_patterns, ignore_patterns):
                 continue
             perfdata_items.append((chassis['Id'], redundancy, 'Reading'))
             # is the redundancy state healthy at all?

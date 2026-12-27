@@ -19,6 +19,7 @@ Scans the Postfix mail log for the events an administrator has to act on, on bot
 * **A start is one event even though Postfix logs two lines.** `postfix-script: starting the Postfix mail system` and `master: daemon started -- version 3.5.25` are one start, and the second of the pair is collapsed rather than counted.
 * **The window spans the last rotation.** logrotate moves the old file aside (`maillog-20260828` on the RHEL family, `mail.log.1` on the Debian family, then `.gz`) and the syslog daemon opens a fresh one. The most recent rotated file is therefore read along with the live one, gzip, xz and bzip2 included, and the last section names every file it read.
 * **Postfix can write its own log file.** From Postfix 3.4 on, `maillog_file` takes the lines away from syslog and puts them where it names. The check reads that setting and follows it.
+* **What is logged while Postfix is stopped on purpose does not count once it runs again.** Between a stop Postfix announced and the start that follows it, a command may ask the stopped mail system for something: `postqueue` asked for the queue during a reboot logs `fatal: Queue report unavailable - mail system is down`. Such a line counts by its level only until the start is in the log. A crash announces no stop, so what it leaves behind keeps counting, and so does everything logged before the stop.
 * **A refused start counts until the next start, and refused credentials until the next delivery.** A start Postfix refused is reported again by every start that still has the problem, so a line older than the last start or reload and not logged again since has been fixed and is no longer reported. Credentials a relay refused hold the mail in the queue, which tries again on its own; the first message the same relay accepts afterwards says the credentials are right again, and what was logged before it no longer counts. The relay is taken from the delivery line the SMTP client wrote along with the refusal. Without a later start or delivery in the window, both count for as long as they are in the window.
 * The check reads a window of the log on every run and reports what that window holds, rather than only what is new. It also means an event keeps being reported until it leaves the window or the service is acknowledged (see `--icinga-callback`). The counted events are the exception: their state follows `--lookback` and falls back on its own as the burst ages out.
 * Reading the mail log needs root or sudo. The RHEL family installs `/var/log/maillog` mode `0600`, owned by root.
@@ -108,8 +109,9 @@ falls back to the mail log of the distribution, and reads the journal of the
 Postfix unit along with it; what both hold is counted once. The most recent
 rotated file is read along with the live one, so the window does not end where
 logrotate last ran. A start Postfix refused counts until the next start or
-reload that no longer reports it, and credentials a relay refused count until
-that relay accepts a message again. Requires root or sudo.
+reload that no longer reports it, what was logged while Postfix was stopped on
+purpose no longer counts once it has started again, and credentials a relay
+refused count until that relay accepts a message again. Requires root or sudo.
 
 options:
   -h, --help            show this help message and exit
@@ -389,7 +391,7 @@ Read 74 lines from 1 source:
 
 ## States
 
-* CRIT if a line carries a level of `--critical-level` or above (`panic` and `fatal` by default).
+* CRIT if a line carries a level of `--critical-level` or above (`panic` and `fatal` by default), except for a line logged between a stop Postfix announced and the start that followed it.
 * CRIT if the mail system did not start, until a later start or reload no longer reports it, or if the queue could not be written.
 * WARN if a line carries a level of `--warning-level` or above (`error` and `warning` by default), up to the level `--critical-level` names.
 * WARN if the relay refused the credentials this host offered, until the same relay accepts a message again. Unlike a connection that did not come off, this one never fixes itself on the next attempt.

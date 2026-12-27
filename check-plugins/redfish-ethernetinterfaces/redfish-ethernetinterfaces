@@ -22,7 +22,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026120301'
+__version__ = '2026122201'
 
 DESCRIPTION = """Checks the state of all Ethernet interfaces in a Redfish-compatible server via the
 Redfish API. Alerts when any Ethernet interface reports a degraded or failed health state.
@@ -387,9 +387,7 @@ def main():
                 inventory.append(dict(nic_data, system_ids=systems['Id']))
             # --match/--ignore: filter by item name
             item_name = nic_data['Name'] or nic_data.get('Id', '')
-            if ignore_patterns and any(p.search(item_name) for p in ignore_patterns):
-                continue
-            if match_patterns and not any(p.search(item_name) for p in match_patterns):
+            if not lib.txt.is_wanted(item_name, match_patterns, ignore_patterns):
                 continue
             # is the interface healthy at all? Link status is informational
             # only and intentionally not aggregated into the state.

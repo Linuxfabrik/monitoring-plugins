@@ -24,7 +24,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026100201'
+__version__ = '2026122201'
 
 DESCRIPTION = """Lists the container images on a host and checks how old they are. Reports each
 image's repository tag, age and size, and alerts when an image is older than the
@@ -202,18 +202,6 @@ def assert_docker_engine(args, started):
         )
 
 
-def keep_image(name, match_patterns, ignore_patterns):
-    """Return True if `name` should be kept by the --match / --ignore filter pair,
-    False if it should be dropped. Include first, then exclude: a name passes if it
-    matches any `match_patterns` entry (or if `match_patterns` is empty) AND does not
-    match any `ignore_patterns` entry. Same semantics as the lib.args canonical
-    --match / --ignore convention.
-    """
-    if match_patterns and not any(p.search(name) for p in match_patterns):
-        return False
-    return not any(p.search(name) for p in ignore_patterns)
-
-
 def is_dangling(image):
     """Return True if the image has lost its repository tag (the engine reports no tags,
     or the placeholder `<none>:<none>`). Such an image is only reachable by its ID.
@@ -364,7 +352,7 @@ def main():
     # analyze data
     for image in sorted(inspected, key=get_image_name):
         name = get_image_name(image)
-        if not keep_image(name, match_patterns, ignore_patterns):
+        if not lib.txt.is_wanted(name, match_patterns, ignore_patterns):
             continue
 
         if is_dangling(image):

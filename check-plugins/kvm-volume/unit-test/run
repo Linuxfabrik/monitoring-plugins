@@ -194,14 +194,22 @@ TESTS = [
         'test': 'stdout/three-pools,,0',
         'params': '--match=nvram --ignore=nvram',
         'assert-retc': STATE_OK,
-        'assert-not-in': ['nvram'],
+        # the name is in the summary of what the filters dropped, not in the table
+        'assert-in': [
+            'Nothing checked. 3 running storage pools (default, lftest-pool, nvram), '
+            'filtered out by `--match` or `--ignore`.'
+        ],
+        'assert-not-in': ['nvram !'],
     },
     {
         'id': 'ok-everything-filtered-out',
         'test': 'stdout/three-pools,,0',
         'params': '--ignore=.',
         'assert-retc': STATE_OK,
-        'assert-in': ['Nothing checked.', '3 running storage pools are filtered out'],
+        'assert-in': [
+            'Nothing checked. 3 running storage pools (default, lftest-pool, nvram), '
+            'filtered out by `--ignore`.'
+        ],
     },
     {
         'id': 'warn-everything-filtered-out',

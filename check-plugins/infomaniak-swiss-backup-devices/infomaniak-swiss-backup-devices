@@ -25,13 +25,16 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026082501'
+__version__ = '2026121801'
 
 DESCRIPTION = """Checks each backup device (slot) across all Infomaniak Swiss Backup products via the
 Infomaniak API. Alerts when storage usage exceeds the configured thresholds or when
 a device reports an error state. Devices can be filtered by customer, name, tag, or
-user."""
+user. API answers are kept in a local cache for `--cache-expire` minutes, so several
+checks against the same account, for example one per customer, share one set of API
+requests and stay below the API rate limit."""
 
+DEFAULT_CACHE_EXPIRE = 10  # minutes
 DEFAULT_CRIT = 95
 DEFAULT_INSECURE = False
 DEFAULT_NO_PROXY = False
@@ -66,6 +69,15 @@ def parse_args():
         dest='ALWAYS_OK',
         action='store_true',
         default=False,
+    )
+    parser.add_argument(
+        '--cache-expire',
+        help=lib.args.help('--cache-expire')
+        + ' `0` disables the cache. '
+        + 'Default: %(default)s',
+        dest='CACHE_EXPIRE',
+        type=int,
+        default=DEFAULT_CACHE_EXPIRE,
     )
     parser.add_argument(
         '-c',
@@ -207,6 +219,7 @@ def main():
                 no_proxy=args.NO_PROXY,
                 proxy=args.PROXY,
                 timeout=args.TIMEOUT,
+                cache_expire=args.CACHE_EXPIRE,
             )
         )
     else:

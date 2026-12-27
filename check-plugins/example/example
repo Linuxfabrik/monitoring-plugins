@@ -34,7 +34,7 @@ except ImportError:
 
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102401'
+__version__ = '2026122201'
 
 # The skeleton demonstrates the standard patterns and library functions: argparse
 # with append/deprecated/suppress parameters, (success, result) error handling,
@@ -356,9 +356,7 @@ def main():
         # Filter items. --match (include) is applied first, then --ignore
         # (exclude), so an item hit by --ignore is dropped even if it also
         # matches --match. Both use case-sensitive Python regex.
-        if compiled_match and not any(item.search(title) for item in compiled_match):
-            continue
-        if any(item.search(title) for item in compiled_ignore):
+        if not lib.txt.is_wanted(title, compiled_match, compiled_ignore):
             continue
 
         # multiline f-string: use parentheses for implicit concatenation

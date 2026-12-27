@@ -21,10 +21,11 @@ from uuid import getnode
 
 import lib.args
 import lib.base
+import lib.lftest
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102402'
+__version__ = '2026122701'
 
 DESCRIPTION = """Tests if a DHCP server can offer IPv4 addresses by emulating a DHCP client. Sends a
 DHCPDISCOVER packet and verifies that the server responds with a valid DHCPOFFER. Only
@@ -37,6 +38,13 @@ Requires root or sudo."""
 # packets from any client-facing subnet.
 DEFAULT_BIND_ADDRESS = '0.0.0.0'  # nosec B104
 DEFAULT_TIMEOUT = 7  # seconds
+
+# RFC 2131: the options start behind this cookie, which sits at a fixed offset behind
+# the 236 bytes of the BOOTP header.
+MAGIC_COOKIE = b'\x63\x82\x53\x63'
+OFFSET_COOKIE = 236
+OFFSET_FILE = 108
+OFFSET_SNAME = 44
 
 
 def parse_args():
@@ -104,6 +112,13 @@ def parse_args():
         'Default: %(default)s',
         dest='SUBNET_SELECTION',
         default=None,
+    )
+
+    parser.add_argument(
+        '--test',
+        help=lib.args.help('--test'),
+        dest='TEST',
+        type=lib.args.csv,
     )
 
     parser.add_argument(
@@ -292,32 +307,94 @@ def create_dhcp_discover_msg(macb, xid, subnet_mask, subnet_selection):
     return dhcp_discover
 
 
+def walk_dhcp_options(field, options):
+    """Add the options found in one field of a DHCP message to `options`.
+
+    Options are stored as code, length and value (RFC 2132), so they have to be read
+    one after the other: a search for the bytes of a code and its length also matches
+    inside the value of another option, for example in a lease time of 66560 seconds.
+
+    Parameters
+    ----------
+    field : bytes
+        The options field, or the `file` or `sname` field if the server put options
+        there.
+    options : dict
+        Maps the option code to its value, extended in place. An option that occurs
+        more than once is one value split into pieces (RFC 3396).
+    """
+    pos = 0
+    while pos < len(field):
+        code = field[pos]
+        if code == 0:  # pad
+            pos += 1
+            continue
+        if code == 255 or pos + 1 >= len(field):  # end, or cut off
+            break
+        length = field[pos + 1]
+        value = field[pos + 2 : pos + 2 + length]
+        if len(value) < length:  # cut off
+            break
+        options[code] = options.get(code, b'') + value
+        pos += 2 + length
+
+
 def decode_dhcp_options(packet):
-    """Return some info from DHCP options, right after the Magic cookie."""
-    # find magic cookie 99.130.83.99 (or hexadecimal number 63.82.53.63)
-    mc_pos = packet.find(b'\x63\x82\x53\x63') + 4
+    """Return the options of a DHCP message.
 
-    # https://datatracker.ietf.org/doc/html/rfc2132#section-3.3
-    pos = packet.find(b'\x01\x04', mc_pos) + 2  # option 1, len 4
-    subnet_mask = '.'.join(str(byte) for byte in packet[pos : pos + 4])
+    A server that runs out of room in the options field continues in the `file` and
+    `sname` fields and says so in option 52 (RFC 2131, section 4.1). ISC dhcpd does
+    so once the options no longer fit into a message of 576 bytes.
 
-    # https://datatracker.ietf.org/doc/html/rfc2132#section-5.3
-    pos = packet.find(b'\x1c\x04', mc_pos) + 2  # option 28, len 4
-    bc_addr = '.'.join(str(byte) for byte in packet[pos : pos + 4])
+    Verified against dnsmasq 2.79 to 2.91, ISC dhcpd 4.3.6 to 4.4.3 and Kea 1.8.0 to
+    3.0.3 on Rocky 8, 9 and 10 and on Debian 13.
 
-    return subnet_mask, bc_addr
+    Parameters
+    ----------
+    packet : bytes
+        The DHCP message as received.
+
+    Returns
+    -------
+    dict
+        Maps the option code to its value as bytes, for example 54 to the four bytes
+        of the server address. Empty if the message carries no options.
+    """
+    options = {}
+    if packet[OFFSET_COOKIE : OFFSET_COOKIE + 4] != MAGIC_COOKIE:
+        return options
+    walk_dhcp_options(packet[OFFSET_COOKIE + 4 :], options)
+    overload = options.get(52, b'\x00')[:1]
+    if overload in (b'\x01', b'\x03'):
+        walk_dhcp_options(packet[OFFSET_FILE:OFFSET_COOKIE], options)
+    if overload in (b'\x02', b'\x03'):
+        walk_dhcp_options(packet[OFFSET_SNAME:OFFSET_FILE], options)
+    return options
 
 
-def main():
-    """The main function. This is where the magic happens."""
+def bytes2ip(value):
+    """Return the four bytes of an IPv4 address as text, or None if they are not four."""
+    if value is None or len(value) != 4:
+        return None
+    return str(ipaddress.IPv4Address(value))
 
-    # parse the command line
-    try:
-        args = parse_args()
-    except SystemExit:
-        sys.exit(STATE_UNKNOWN)
 
-    # fetch data
+def get_dhcp_offer(args, macb):
+    """Send a DHCPDISCOVER and return the answer of the DHCP server.
+
+    Parameters
+    ----------
+    args : argparse.Namespace
+        The parsed command line.
+    macb : bytes
+        The hardware address to ask for.
+
+    Returns
+    -------
+    bytes
+        The DHCP message that answers the request. Ends the check if port 68 cannot
+        be bound or nobody answers in time.
+    """
     dhcps = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)  # Internet, UDP
     dhcps.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
     try:
@@ -351,18 +428,6 @@ def main():
             )
         lib.base.oao(f'OS error "{e.strerror}"', STATE_UNKNOWN)
 
-    # handle MAC address
-    if args.MAC:
-        if args.MAC.lower().startswith('r'):
-            mac = 'rand'
-            macb = randmac()
-        else:
-            mac = normalize_mac(args.MAC)
-            macb = mac2bytes(mac)
-    else:
-        mac = normalize_mac(hex(getnode()))
-        macb = mac2bytes(mac)
-
     xid = get_transaction_id()
     dhcp_discover = create_dhcp_discover_msg(
         macb, xid, args.SUBNET_MASK, args.SUBNET_SELECTION
@@ -376,18 +441,51 @@ def main():
         while True:
             dhcp_offer = dhcps.recv(1024)
             if dhcp_offer[4:8] == xid:
-                # extract addresses
-                yiaddr = '.'.join(str(byte) for byte in dhcp_offer[16:20])
-                siaddr = '.'.join(str(byte) for byte in dhcp_offer[20:24])
-                # and some options
-                subnet_mask, bc_addr = decode_dhcp_options(dhcp_offer)
-                break  # jump out of the loop, otherwise we'll get a "timed out" message
-        dhcps.close()
+                dhcps.close()
+                return dhcp_offer
     except socket.timeout:
         lib.base.oao(
             'Socket timeout. Possibly DHCP pool is exhausted, does not exist, or similar.',
             STATE_WARN,
         )
+
+
+def main():
+    """The main function. This is where the magic happens."""
+
+    # parse the command line
+    try:
+        args = parse_args()
+    except SystemExit:
+        sys.exit(STATE_UNKNOWN)
+
+    # handle MAC address
+    if args.MAC:
+        if args.MAC.lower().startswith('r'):
+            mac = 'rand'
+            macb = randmac()
+        else:
+            mac = normalize_mac(args.MAC)
+            macb = mac2bytes(mac)
+    else:
+        mac = normalize_mac(hex(getnode()))
+        macb = mac2bytes(mac)
+
+    # fetch data
+    if args.TEST is None:
+        dhcp_offer = get_dhcp_offer(args, macb)
+    else:
+        # do not ask a DHCP server, put in the hex dump of a DHCPOFFER
+        dhcp_offer = bytes.fromhex(lib.lftest.test_text(args.TEST))
+
+    # extract addresses
+    yiaddr = '.'.join(str(byte) for byte in dhcp_offer[16:20])
+    # and some options. The server names itself in option 54; `siaddr` in the header
+    # is the next server to boot from (PXE/TFTP), which may be another host or unset.
+    options = decode_dhcp_options(dhcp_offer)
+    subnet_mask = bytes2ip(options.get(1))
+    server_id = bytes2ip(options.get(54))
+    bc_addr = bytes2ip(options.get(28))
 
     # init some vars
     state = STATE_OK
@@ -399,11 +497,13 @@ def main():
         state = STATE_WARN
 
     # build the message
+    # a server sends the broadcast address only if it is configured to
+    netmask = f'/{subnet_mask}' if subnet_mask else ''
     msg = (
-        f'DHCPOFFER: IP={yiaddr}/{subnet_mask}'
+        f'DHCPOFFER: IP={yiaddr}{netmask}'
         f'{lib.base.state2str(state, prefix=" ")}'
-        f' Server ID={siaddr}'
-        f' Broadcast Addr={bc_addr}\n'
+        f' Server ID={server_id or "n/a"}'
+        f' Broadcast Addr={bc_addr or "n/a"}\n'
     )
     msg += (
         f'DHCPDISCOVER: MAC={mac}'

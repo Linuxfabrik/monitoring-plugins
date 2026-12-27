@@ -30,7 +30,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026110802'
+__version__ = '2026122201'
 
 DESCRIPTION = """Evaluates the result file of ipa-healthcheck, which checks a FreeIPA
 server for certificate, replication, topology, DNS, service and file permission problems
@@ -411,7 +411,7 @@ def main():
 
     for entry in results:
         line = format_result(entry)
-        if any(item.search(line.lower()) for item in compiled_ignore):
+        if not lib.txt.is_wanted(line.lower(), ignore=compiled_ignore):
             ignored += 1
             continue
         # a value of a type JSON allows but upstream never writes still counts

@@ -128,14 +128,20 @@ TESTS = [
         'test': 'stdout/three-mounts-healthy,,0',
         'params': '--match=/does/not/exist',
         'assert-retc': STATE_OK,
-        'assert-in': ['3 NFS mounts, filtered out by --match or --ignore.'],
+        'assert-in': [
+            '3 NFS mounts on this host (/mnt/backup, /mnt/data, /mnt/home), '
+            'filtered out by `--match`.'
+        ],
     },
     {
         'id': 'warn-filters-leave-nothing-to-check',
         'test': 'stdout/three-mounts-healthy,,0',
         'params': '--match=/does/not/exist --no-match-severity=warn',
         'assert-retc': STATE_WARN,
-        'assert-in': ['3 NFS mounts, filtered out by --match or --ignore.'],
+        'assert-in': [
+            '3 NFS mounts on this host (/mnt/backup, /mnt/data, /mnt/home), '
+            'filtered out by `--match`.'
+        ],
     },
     {
         'id': 'crit-a-stale-file-handle',
@@ -196,6 +202,29 @@ TESTS = [
         'params': '',
         'assert-retc': STATE_WARN,
         'assert-in': ['input/output error', "'nfs_mounts_failed'=1;0;;0"],
+    },
+    {
+        # A server that grants access per user refuses the user this check runs as.
+        # It answered, so the mounts work; the table says what was seen.
+        'id': 'ok-a-server-that-denies-the-monitoring-user',
+        'test': 'stdout/server-denies-the-monitoring-user,,0',
+        'params': '',
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            'Everything is ok. 2 NFS mounts respond',
+            'responds, denies access to the user of this check',
+            "'nfs_mounts_failed'=0;0;;0",
+        ],
+        'assert-not-in': ['not usable'],
+    },
+    {
+        # A directory above the mount point that the check may not pass: the server
+        # was never asked, so nothing is known about the mount.
+        'id': 'warn-a-mount-point-the-check-cannot-get-to',
+        'test': 'stdout/mount-point-out-of-reach,,0',
+        'params': '',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['permission denied', "'nfs_mounts_failed'=1;0;;0"],
     },
     {
         'id': 'crit-a-soft-mount-that-gave-up-can-be-graded-up',

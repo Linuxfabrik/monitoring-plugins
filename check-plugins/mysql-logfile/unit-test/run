@@ -86,6 +86,21 @@ CASES = [
         'assert_not_in': ['Recommendations:', '(last: 2026-05-09T'],
     },
     {
+        # The line as MariaDB writes it, followed by the status block of
+        # print_flush_info(). Built from the format strings in the MariaDB sources
+        # and the line seen on production hosts during the nightly dump; a pool
+        # of the minimum size in a MariaDB 11.4 container did not run into it.
+        'id': 'ok-buffer-pool-stall-is-no-warning',
+        'fixture': 'mariadb-buffer-pool-stall.txt',
+        'extra': [],
+        'retc': STATE_OK,
+        'assert_in': [
+            'No errors or warnings found',
+            '1 buffer pool stall detected (last: 2026-08-29 04:01:10)',
+        ],
+        'assert_not_in': ['warning line', '[WARNING]', 'Recommendations:'],
+    },
+    {
         'id': 'crit-one-error-one-warning',
         'fixture': 'sample-error.txt',
         'extra': [],

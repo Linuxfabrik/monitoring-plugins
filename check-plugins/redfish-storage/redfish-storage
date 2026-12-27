@@ -22,7 +22,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026120301'
+__version__ = '2026122201'
 
 DESCRIPTION = """Checks the state of all physical drives, volumes and their storage controllers in a
 Redfish-compatible server via the Redfish API. Alerts when any drive, volume or storage controller
@@ -420,13 +420,7 @@ def main():
                     )
                 # --match/--ignore: filter by item name
                 item_name = drive_data['Name'] or drive_data.get('Id', '')
-                if ignore_patterns and any(
-                    p.search(item_name) for p in ignore_patterns
-                ):
-                    continue
-                if match_patterns and not any(
-                    p.search(item_name) for p in match_patterns
-                ):
+                if not lib.txt.is_wanted(item_name, match_patterns, ignore_patterns):
                     continue
                 # is the storage_data state healthy at all?
                 drive_data_state = lib.redfish.get_state(drive_data)
@@ -509,12 +503,8 @@ def main():
                         )
                     # --match/--ignore: filter by item name
                     item_name = volume_data['Name'] or volume_data.get('Id', '')
-                    if ignore_patterns and any(
-                        p.search(item_name) for p in ignore_patterns
-                    ):
-                        continue
-                    if match_patterns and not any(
-                        p.search(item_name) for p in match_patterns
+                    if not lib.txt.is_wanted(
+                        item_name, match_patterns, ignore_patterns
                     ):
                         continue
                     # is the volume state healthy at all?
@@ -538,9 +528,7 @@ def main():
                 )
             # --match/--ignore: filter by item name
             item_name = storage_data['Name'] or storage_data.get('Id', '')
-            if ignore_patterns and any(p.search(item_name) for p in ignore_patterns):
-                continue
-            if match_patterns and not any(p.search(item_name) for p in match_patterns):
+            if not lib.txt.is_wanted(item_name, match_patterns, ignore_patterns):
                 continue
             # is the storage_data state healthy at all?
             storage_data_state = lib.redfish.get_state(storage_data)

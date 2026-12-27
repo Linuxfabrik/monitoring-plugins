@@ -26,20 +26,26 @@ import lib.url
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026120101'
+__version__ = '2026122101'
 
 DESCRIPTION = """Detects fast-flapping Icinga services by counting state changes per service within a
 configurable lookback interval. Queries the Icinga DB event history and alerts when
 any service exceeds the configured number of state changes. State changes that happened
 during a downtime of the service are not counted."""
 
-DEFAULT_CRIT = '19'
+# Icinga 2 writes a state change event for every hard state change and for every
+# check result in a soft state, even if the state itself stays the same. With
+# `max_check_attempts = 5`, a single incident that reaches the hard state and
+# recovers accounts for 6 events, one that recovers on the first retry for 2. The
+# defaults therefore tolerate three full incidents within the default lookback.
+# Verified against Icinga 2 v2.16 (`lib/icinga/checkable-check.cpp`).
+DEFAULT_CRIT = '50'
 DEFAULT_INSECURE = False
 DEFAULT_LOOKBACK = 4 * 3600
 DEFAULT_NO_PROXY = False
 DEFAULT_PWFILE = '/var/spool/icinga2/.icingaweb'
 DEFAULT_TIMEOUT = 8
-DEFAULT_WARN = '7'
+DEFAULT_WARN = '20'
 
 
 def parse_args():
