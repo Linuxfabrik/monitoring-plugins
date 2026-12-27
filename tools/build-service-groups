@@ -83,16 +83,45 @@ def set_members(basket):
     return members
 
 
-def group_of_member(config, name, template):
-    """The group of a Service Set member, or None."""
-    for override in config['service_name_overrides']:
-        if re.search(override['regex'], name):
-            return override['group']
+def group_of_template(config, template):
+    """The group listing a service template, or None."""
     base = template_base(template)
     for group in config['groups']:
         if any(fnmatch.fnmatchcase(base, t) for t in group['templates']):
             return group['object_name']
     return None
+
+
+def group_of_member(config, name, template):
+    """The group of a Service Set member, or None."""
+    for override in config['service_name_overrides']:
+        if re.search(override['regex'], name):
+            return override['group']
+    return group_of_template(config, template)
+
+
+def set_member_criticality(config, basket):
+    """Make every Service Set member notify as its group says.
+
+    The service template carries the criticality of its own group (tools/build-basket).
+    A member that a name rule puts into another group gets the criticality of that
+    group, every other member inherits, so nothing is set on it.
+    """
+    for service_set in basket.get('ServiceSet', {}).values():
+        for name, service in service_set.get('services', {}).items():
+            template = (service.get('imports') or [''])[0]
+            group = group_of_member(config, name, template)
+            service_vars = service.get('vars') or {}
+            if isinstance(service_vars, list):
+                # the Director exports an empty set of variables as a list
+                service_vars = {}
+            if group != group_of_template(config, template):
+                service_vars['criticality'] = _basket.criticality_of_group(group)
+                # variables are kept sorted in the basket
+                service_vars = dict(sorted(service_vars.items()))
+            else:
+                service_vars.pop('criticality', None)
+            service['vars'] = service_vars
 
 
 def term(name):
@@ -151,6 +180,8 @@ def main():
             'build-service-groups: no group in service-groups.yml for these Service'
             ' Set members, add their template to one:\n  ' + '\n  '.join(missing)
         )
+
+    set_member_criticality(config, basket)
 
     old = basket.get('ServiceGroup', {})
     groups = {}

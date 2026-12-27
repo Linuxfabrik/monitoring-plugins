@@ -27,7 +27,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102501'
+__version__ = '2026122201'
 
 DESCRIPTION = """Reports CPU and memory usage for all running Podman containers. CPU usage is
 normalized by dividing by the number of available host CPU cores, so 100% means all host
@@ -257,18 +257,6 @@ def get_net_counters(container):
     return None
 
 
-def keep_container(name, match_patterns, ignore_patterns):
-    """Return True if `name` should be kept by the --match / --ignore filter pair,
-    False if it should be dropped. Include first, then exclude: a name passes if it
-    matches any `match_patterns` entry (or if `match_patterns` is empty) AND does not
-    match any `ignore_patterns` entry. Same semantics as the lib.args canonical
-    --match / --ignore convention.
-    """
-    if match_patterns and not any(p.search(name) for p in match_patterns):
-        return False
-    return not any(p.search(name) for p in ignore_patterns)
-
-
 def main():
     """The main function. This is where the magic happens."""
 
@@ -433,7 +421,7 @@ def main():
     containers = [
         c
         for c in containers
-        if keep_container(c.get('Name', ''), match_patterns, ignore_patterns)
+        if lib.txt.is_wanted(c.get('Name', ''), match_patterns, ignore_patterns)
     ]
 
     # analyze data

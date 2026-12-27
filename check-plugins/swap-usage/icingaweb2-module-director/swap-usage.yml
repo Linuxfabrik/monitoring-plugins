@@ -1,9 +1,16 @@
 ---
+# The Service Sets use the sudo variant: only root reads /proc/<pid>/smaps_rollup of
+# other users' processes, and without it the list of top processes counts swap that
+# several processes share in full for each of them. Verified against Linux 6.12 on
+# Rocky 10.
 variants:
   - linux
+  - sudo
   - windows
 
 overwrites:
   '["ServiceTemplate"]["tpl-service-swap-usage"]["enable_perfdata"]': true
+
+  '["ServiceTemplate"]["tpl-service-swap-usage-sudo"]["enable_perfdata"]': true
 
   '["ServiceTemplate"]["tpl-service-swap-usage-windows"]["enable_perfdata"]': true

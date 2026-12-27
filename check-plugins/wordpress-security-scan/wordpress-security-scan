@@ -31,7 +31,7 @@ import lib.wordpress
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026100101'
+__version__ = '2026122201'
 
 DESCRIPTION = """Runs a WordPress security scan against a site and reports what an
 attacker can see from the outside. Combines the black box scan with the inventory read
@@ -1295,22 +1295,6 @@ def shorten_finding(text, url):
     return text or 'found'
 
 
-def keep(texts, match_patterns, ignore_patterns):
-    """Return True if a finding passes the --match / --ignore filter pair. Include
-    first, then exclude: a finding passes if any of `texts` matches any `match_patterns`
-    entry (or if `match_patterns` is empty) AND none of them matches any
-    `ignore_patterns` entry.
-
-    The component and the title are matched separately rather than as one joined string,
-    so an anchored expression such as `^contact-form-7$` still works on the component.
-    """
-    if ignore_patterns and any(p.search(t) for p in ignore_patterns for t in texts):
-        return False
-    if not match_patterns:
-        return True
-    return any(p.search(t) for p in match_patterns for t in texts)
-
-
 def get_vuln_state(vuln, args):
     """Return the state a single known vulnerability contributes. A CVSS base score at or
     above --critical-cvss means the site can be taken over right now, everything else
@@ -1935,7 +1919,9 @@ def main():
     findings = [
         item
         for item in findings
-        if keep((item['component'], item['finding']), match_patterns, ignore_patterns)
+        if lib.txt.is_wanted(
+            (item['component'], item['finding']), match_patterns, ignore_patterns
+        )
     ]
 
     counts = {'vulnerability': 0, 'exposure': 0, 'hardening': 0}

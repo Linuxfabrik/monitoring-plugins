@@ -16,6 +16,7 @@ Monitors a public Atlassian Statuspage for incidents, degraded services, and sch
 * Maps the Statuspage incident indicator to Nagios states according to the [Atlassian impact calculation](https://support.atlassian.com/statuspage/docs/top-level-status-and-incident-impact-calculations/).
 * Surfaces the per-service status (`degraded_performance`, `partial_outage`, `major_outage`, `under_maintenance`) so the admin sees which specific service is affected.
 * Prepends a single-line notice when a maintenance window is currently in progress.
+* Shows every time in the time zone of the status page, which the first line names (`TZ ...`).
 
 
 ## Fact Sheet

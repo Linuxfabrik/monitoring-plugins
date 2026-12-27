@@ -9,7 +9,7 @@ A Service Set activates one or more services on every host carrying its tag, wit
 
 Ship the Service Template in `build-basket` either way, and add a Service Set to `all-the-rest.json` only for the generic or bundled shape.
 
-Deliberate exception: a per-instance check whose subject is too important for an unconfigured host to stay silent may join a Set anyway. Its service reports UNKNOWN until the parameter is supplied; document that in the README so it is not read as a defect. Reference: [wordpress-security-scan](https://github.com/Linuxfabrik/monitoring-plugins/blob/main/check-plugins/wordpress-security-scan/README.md) in the WordPress Service Set, where `--url` cannot be guessed.
+Deliberate exception: a per-instance check whose subject is too important for an unconfigured host to stay silent may join a Set anyway. Its service reports UNKNOWN until the parameter is supplied; document that in the README so it is not read as a defect. Reference: [wordpress-security-scan](https://github.com/Linuxfabrik/monitoring-plugins/blob/main/check-plugins/wordpress-security-scan/README.md) in the WordPress Security Scan Service Set, where `--url` cannot be guessed.
 
 
 ## Icinga Director: Cluster Zones
@@ -29,7 +29,7 @@ Each plugin provides its Director config as a basket, usually at least one Comma
 
 ### Create a Basket File from Scratch
 
-`./tools/build-basket --plugin-file check-plugins/new-check/new-check` writes `check-plugins/new-check/icingaweb2-module-director/new-check.json`. Inspect especially the Command `timeout` and the ServiceTemplate `check_interval`, `criticality`, `enable_perfdata`, `max_check_attempts` and `retry_interval`.
+`./tools/build-basket --plugin-file check-plugins/new-check/new-check` writes `check-plugins/new-check/icingaweb2-module-director/new-check.json`. Inspect especially the Command `timeout` and the ServiceTemplate `check_interval`, `enable_perfdata`, `max_check_attempts` and `retry_interval`.
 
 
 ### Fine-tune a Basket File
@@ -45,7 +45,6 @@ variants:
 overwrites:
   '["Command"]["cmd-check-new-check"]["timeout"]': 30
   '["ServiceTemplate"]["tpl-service-new-check"]["check_interval"]': 3600
-  '["ServiceTemplate"]["tpl-service-new-check"]["vars"]["criticality"]': 'C'
 ```
 
 Any key of the generated JSON can be overwritten this way, e.g. `command`, `check_command`, `enable_perfdata`, `max_check_attempts`, `retry_interval` or `use_agent`.
@@ -78,9 +77,11 @@ Any key of the generated JSON can be overwritten this way, e.g. `command`, `chec
 
 ### Service Groups
 
-The ServiceGroups in `all-the-rest.json` sort every service into one LF priority level, so operators can split the work: P1 Availability (down now or within hours), P2 Resilience (still running, but the next failure is fatal), P3 Hygiene (patches, security, configuration), P4 Performance (tuning, capacity). They are independent of `criticality`, which only decides when notifications are sent.
+The ServiceGroups in `all-the-rest.json` sort every service into one LF priority level, so operators can split the work: P1 Availability (down now or within hours, or hardware or redundancy lost: act immediately), P2 Resilience (still running, but the next failure is fatal: fix it today), P3 Hygiene (patches, versions, security, configuration), P4 Performance (tuning, capacity). The level also decides when a service notifies: P1 gets `criticality` A (7x24), P2 gets B (5x12), P3, P4 and a template in no level get C (never).
 
 * Never edit the ServiceGroups in `all-the-rest.json`. `tools/build-service-groups` writes them from `assets/icingaweb2-module-director/service-groups.yml`, which lists the service templates per level, exceptions by service name and wildcard rules for services outside the Service Sets. A pre-commit hook runs `tools/build-service-groups --check` and fails on a stale `all-the-rest.json`.
+* Never set `criticality` by hand. `tools/build-basket` writes it into the service template from the level listing the plugin, and `tools/build-service-groups` into a Service Set member that a name rule puts into another level than its template. A wrong value means the plugin or the service is in the wrong level.
+* A plugin that monitors whatever it is pointed at (`by-ssh`, `json-values`, `logfile`) belongs to no level.
 * A Service Set member whose template is in no level aborts the run. Add the template of a new plugin to the level that answers "what breaks, and how soon, if nobody looks at this alert?".
 * The assign filters list Service Set members by name and percent-encode every value: the Director parses them as URL query strings, a literal `(` or `)` breaks the filter.
 * Rules in `hand_made_services` describe plugin and service names only, never a customer, host or domain.

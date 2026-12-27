@@ -61,8 +61,8 @@ options:
                         available.
   --extended-support    Instead of "Maintenance Support" EOL (default), check
                         for "Extended Life Cycle Support" EOL.
-  --insecure            This option explicitly allows insecure SSL
-                        connections.
+  --insecure            Has no effect, accepted for compatibility. The
+                        certificate of endoflife.date is always verified.
   --no-perfdata         Suppress the performance data section from the output.
                         The status message and the exit code are unaffected,
                         so alerting keeps working while trending data is

@@ -23,21 +23,30 @@ import lib.human
 import lib.lftest
 import lib.shell
 import lib.time
+import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026083001'
+__version__ = '2026122701'
 
 DESCRIPTION = """Checks the health and status of Kubernetes pods by running "kubectl get pods" and
 parsing the results. Lists namespace, pod name, readiness, status, restart count, age,
-and IP address. Alerts on pending and failed pods with configurable severity. Results
-can be filtered with a custom SQL query. Supports all namespaces or a single one."""
+and IP address, with the same readiness, status and restart count that "kubectl get
+pods" prints. Alerts with configurable severity when a pod is pending or failed, or
+when its containers do not run, for example in status CrashLoopBackOff, Error or
+ImagePullBackOff. Results can be filtered with a custom SQL query. Supports all
+namespaces or a single one."""
 
 
 DEFAULT_ALL_NAMESPACES = False
 DEFAULT_KUBECONFIG = '/var/spool/icinga2/.kubeconfig'
 DEFAULT_QUERY = '1'
 DEFAULT_SEVERITY = 'crit'
+
+# What `kubectl get pods` shows for a pod that needs no attention. Everything else
+# is a pod that waits, fails or keeps restarting, and so is any pod in phase Pending
+# or Failed.
+HEALTHY_STATUSES = ('Completed', 'Running', 'Succeeded', 'Terminating')
 
 
 def parse_args():
@@ -110,6 +119,131 @@ def parse_args():
     return args
 
 
+def get_pod_columns(pod):
+    """Return what `kubectl get pods` prints as READY, STATUS and RESTARTS for a pod.
+
+    The API only knows the phase of a pod (Pending, Running, Succeeded, Failed,
+    Unknown). A pod whose container keeps crashing is in phase Running, and
+    `kubectl` derives "CrashLoopBackOff" or "Error" from the container states. This
+    is a port of `printPod()` in pkg/printers/internalversion/printers.go, read in
+    Kubernetes at commit 83ac48f (2026-12-25) and verified against `kubectl get
+    pods` of Kubernetes 1.37 (k3s on Rocky 9).
+
+    Parameters
+    ----------
+    pod : dict
+        One item of `kubectl get pods --output=json`.
+
+    Returns
+    -------
+    tuple
+        `(ready, status, restarts)`, for example `('1/2', 'CrashLoopBackOff', 5)`.
+    """
+    spec = pod.get('spec', {})
+    status = pod.get('status', {})
+    phase = status.get('phase', '')
+    reason = status.get('reason') or phase
+    initialized = False
+    pod_ready = False
+    for condition in status.get('conditions', []):
+        if (
+            condition.get('type') == 'PodScheduled'
+            and condition.get('reason') == 'SchedulingGated'
+        ):
+            reason = 'SchedulingGated'
+        if condition.get('type') == 'Initialized':
+            initialized = condition.get('status') == 'True'
+        if condition.get('type') == 'Ready' and condition.get('status') == 'True':
+            pod_ready = True
+
+    # native sidecars: init containers that keep running next to the containers
+    init_containers = spec.get('initContainers', [])
+    sidecars = {
+        container.get('name')
+        for container in init_containers
+        if container.get('restartPolicy') == 'Always'
+    }
+    ready = 0
+    restarts = 0
+    sidecar_restarts = 0
+    total = len(spec.get('containers', [])) + len(sidecars)
+
+    initializing = False
+    for i, container in enumerate(status.get('initContainerStatuses', [])):
+        is_sidecar = container.get('name') in sidecars
+        restarts += container.get('restartCount', 0)
+        if is_sidecar:
+            sidecar_restarts += container.get('restartCount', 0)
+        state = container.get('state', {})
+        terminated = state.get('terminated')
+        waiting = state.get('waiting')
+        if terminated is not None and terminated.get('exitCode', 0) == 0:
+            # this init container is done
+            continue
+        if is_sidecar and container.get('started'):
+            if container.get('ready'):
+                ready += 1
+            continue
+        if terminated is not None:
+            # the initialization failed
+            if terminated.get('reason'):
+                reason = f'Init:{terminated["reason"]}'
+            elif terminated.get('signal', 0) != 0:
+                reason = f'Init:Signal:{terminated["signal"]}'
+            else:
+                reason = f'Init:ExitCode:{terminated.get("exitCode", 0)}'
+        elif (
+            waiting is not None
+            and waiting.get('reason')
+            and waiting['reason'] != 'PodInitializing'
+        ):
+            reason = f'Init:{waiting["reason"]}'
+        else:
+            reason = f'Init:{i}/{len(init_containers)}'
+        initializing = True
+        break
+
+    if not initializing or initialized:
+        restarts = sidecar_restarts
+        error_reason = ''
+        has_running = False
+        for container in reversed(status.get('containerStatuses', [])):
+            restarts += container.get('restartCount', 0)
+            state = container.get('state', {})
+            terminated = state.get('terminated')
+            waiting = state.get('waiting')
+            if waiting is not None and waiting.get('reason'):
+                reason = waiting['reason']
+            elif terminated is not None:
+                if terminated.get('reason'):
+                    reason = terminated['reason']
+                elif terminated.get('signal', 0) != 0:
+                    reason = f'Signal:{terminated["signal"]}'
+                else:
+                    reason = f'ExitCode:{terminated.get("exitCode", 0)}'
+                if terminated.get('exitCode', 0) != 0:
+                    error_reason = reason
+            elif container.get('ready') and state.get('running') is not None:
+                has_running = True
+                ready += 1
+        if reason == 'Completed':
+            # one container is done, the others decide
+            if has_running and pod_ready:
+                reason = 'Running'
+            elif error_reason:
+                reason = error_reason
+            elif has_running:
+                reason = 'NotReady'
+
+    if pod.get('metadata', {}).get('deletionTimestamp') is not None:
+        if status.get('reason') == 'NodeLost':
+            reason = 'Unknown'
+        elif phase not in ('Failed', 'Succeeded'):
+            reason = 'Terminating'
+
+    return f'{ready}/{total}', reason, restarts
+
+
 def main():
     """The main function. This is where the magic happens."""
 
@@ -165,6 +299,7 @@ def main():
         name TEXT DEFAULT NULL,
         ready TEXT DEFAULT NULL,
         status TEXT DEFAULT NULL,
+        phase TEXT DEFAULT NULL,
         restarts INT DEFAULT NULL,
         age INT DEFAULT NULL,
         ip TEXT DEFAULT NULL
@@ -188,35 +323,29 @@ def main():
     except Exception as e:
         lib.base.cu(f'Invalid JSON returned by kubectl: {e}')
     for item in result['items']:
-        age = item['status'].get('startTime', 0)
+        # in seconds since the pod was created, so that `--query` can compare it
+        age = item['metadata'].get('creationTimestamp')
         if age:
-            age = lib.human.seconds2human(
+            age = int(
                 now
                 - lib.time.timestr2epoch(
                     age,
                     pattern='%Y-%m-%dT%H:%M:%SZ',
                     tzinfo=datetime.timezone.utc,
-                ),
+                )
             )
-        ready = 0
-        for i in item['status'].get('containerStatuses', []):
-            if i['ready']:
-                ready += 1
+        ready, status, restarts = get_pod_columns(item)
 
         data = {
             'namespace': item['metadata'].get('namespace', ''),
             'name': item['metadata'].get('name', ''),
-            'ready': '',
-            'status': f'{item["status"].get("phase", "")}',
-            'restarts': 0,
+            'ready': ready,
+            'status': status,
+            'phase': item['status'].get('phase', ''),
+            'restarts': restarts,
             'age': age,
-            'ip': item['status'].get('podIP'),
+            'ip': item['status'].get('podIP', ''),
         }
-        if 'containerStatuses' in item['status']:
-            data['ready'] = f'{ready}/{len(item["status"]["containerStatuses"])}'
-            data['restarts'] = item['status']['containerStatuses'][0].get(
-                'restartCount', 0
-            )
 
         lib.base.coe(lib.db_sqlite.insert(conn, data, table='kubectl_get_pods'))
         table_data.append(data)
@@ -236,7 +365,9 @@ def main():
     lib.db_sqlite.close(conn)
 
     # get state
-    # `kubectl get pods` statuses are: Running, Succeeded, Pending, Failed, Unknown
+    # The phases of a pod are: Pending, Running, Succeeded, Failed, Unknown. The
+    # status is what `kubectl get pods` shows, and says more: a pod in phase Running
+    # can be in status CrashLoopBackOff, Error or ImagePullBackOff.
     pod_states = {
         'Failed': 0,
         'Pending': 0,
@@ -245,14 +376,22 @@ def main():
         'Unknown': 0,
     }
     severity = lib.base.str2state(args.SEVERITY)
+    unhealthy = 0
     for item in result:
-        pod_states[item['status']] += 1
-        if item['status'] in ['Pending', 'Failed']:
-            state = lib.base.get_worst(state, severity)
-            item['status'] += lib.base.state2str(severity, prefix=' ')
-        if item['status'] in ['Unknown']:
+        if item['age'] is not None:
+            item['age'] = lib.human.seconds2human(item['age'])
+        if item['phase'] in pod_states:
+            pod_states[item['phase']] += 1
+        if item['status'] == 'Unknown' or item['phase'] == 'Unknown':
             state = lib.base.get_worst(state, STATE_UNKNOWN)
             item['status'] += lib.base.state2str(STATE_UNKNOWN, prefix=' ')
+        elif (
+            item['phase'] in ('Failed', 'Pending')
+            or item['status'] not in HEALTHY_STATUSES
+        ):
+            unhealthy += 1
+            state = lib.base.get_worst(state, severity)
+            item['status'] += lib.base.state2str(severity, prefix=' ')
 
     # build the message
     if state == STATE_OK:
@@ -263,6 +402,10 @@ def main():
             'with the host where the pod is supposed to be running.\n'
         )
     else:
+        msg += (
+            f'{unhealthy} of {len(result)} {lib.txt.pluralize("pod", len(result))}'
+            f' {lib.txt.pluralize("", unhealthy, "is,are")} not healthy.\n'
+        )
         if pod_states['Failed']:
             msg += (
                 'Failed Pods: At least one container in the pod has terminated in failure. '

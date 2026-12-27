@@ -5,6 +5,7 @@ Cmnd_Alias LF_NAGIOS = /usr/lib64/nagios/plugins/about-me,\
                     /usr/lib64/nagios/plugins/apache-httpd-security,\
                     /usr/lib64/nagios/plugins/blocky-logfile,\
                     /usr/lib64/nagios/plugins/borgbackup,\
+                    /usr/lib64/nagios/plugins/certmonger-status,\
                     /usr/lib64/nagios/plugins/deb-updates,\
                     /usr/lib64/nagios/plugins/dhcp-relayed,\
                     /usr/lib64/nagios/plugins/disk-smart,\
@@ -23,6 +24,7 @@ Cmnd_Alias LF_NAGIOS = /usr/lib64/nagios/plugins/about-me,\
                     /usr/lib64/nagios/plugins/journald-query,\
                     /usr/lib64/nagios/plugins/journald-usage,\
                     /usr/lib64/nagios/plugins/kdump,\
+                    /usr/lib64/nagios/plugins/laravel-logfile,\
                     /usr/lib64/nagios/plugins/logfile,\
                     /usr/lib64/nagios/plugins/lvm-snapshots,\
                     /usr/lib64/nagios/plugins/lvm-thin-pools,\
@@ -30,6 +32,7 @@ Cmnd_Alias LF_NAGIOS = /usr/lib64/nagios/plugins/about-me,\
                     /usr/lib64/nagios/plugins/lvm-volumes,\
                     /usr/lib64/nagios/plugins/lynis-logfile,\
                     /usr/lib64/nagios/plugins/mastodon-version,\
+                    /usr/lib64/nagios/plugins/memory-paging,\
                     /usr/lib64/nagios/plugins/mysql-logfile,\
                     /usr/lib64/nagios/plugins/needs-restarting,\
                     /usr/lib64/nagios/plugins/network-bonding,\
@@ -37,6 +40,7 @@ Cmnd_Alias LF_NAGIOS = /usr/lib64/nagios/plugins/about-me,\
                     /usr/lib64/nagios/plugins/nextcloud-enterprise,\
                     /usr/lib64/nagios/plugins/nextcloud-security-scan,\
                     /usr/lib64/nagios/plugins/nextcloud-version,\
+                    /usr/lib64/nagios/plugins/nfs-mounts,\
                     /usr/lib64/nagios/plugins/nginx-security,\
                     /usr/lib64/nagios/plugins/openvpn-client-list,\
                     /usr/lib64/nagios/plugins/path-rw-test,\
@@ -51,9 +55,12 @@ Cmnd_Alias LF_NAGIOS = /usr/lib64/nagios/plugins/about-me,\
                     /usr/lib64/nagios/plugins/restic-snapshots,\
                     /usr/lib64/nagios/plugins/restic-stats,\
                     /usr/lib64/nagios/plugins/rpm-database,\
+                    /usr/lib64/nagios/plugins/rpm-updates,\
                     /usr/lib64/nagios/plugins/scanrootkit,\
                     /usr/lib64/nagios/plugins/sshd-logfile,\
                     /usr/lib64/nagios/plugins/strongswan-connections,\
+                    /usr/lib64/nagios/plugins/supervisor-status,\
+                    /usr/lib64/nagios/plugins/swap-usage,\
                     /usr/lib64/nagios/plugins/systemd-unit,\
                     /usr/bin/apt-get update --quiet 2
 
@@ -69,5 +76,14 @@ Cmnd_Alias LF_LIBRENMS_VALIDATE = /usr/bin/php /opt/librenms/validate.php -s,\
                     /usr/bin/php /opt/librenms/validate.php -s -g mail,\
                     /usr/bin/php /opt/librenms/validate.php -s -g rrdcheck
 
+# laravel-failed-jobs does not run as root. It asks the application for its failed jobs,
+# which runs the application's code, so that happens as the user the application runs
+# as. The command is listed with the exact arguments the check uses, for the reason
+# given above. Adjust the path here if the application does not live in /var/www/html
+# or PHP is not at /usr/bin/php, add a line per further application, and pass the same
+# values to the check via --path and --php-path. The colon has to stay escaped.
+Cmnd_Alias LF_LARAVEL_FAILED_JOBS = /usr/bin/php /var/www/html/artisan queue\:failed --no-ansi
+
 nagios ALL = NOPASSWD: LF_NAGIOS
+nagios ALL = (www-data) NOPASSWD: LF_LARAVEL_FAILED_JOBS
 nagios ALL = (librenms) NOPASSWD: LF_LIBRENMS_VALIDATE

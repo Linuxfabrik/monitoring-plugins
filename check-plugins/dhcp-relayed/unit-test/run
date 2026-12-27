@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8; py-indent-offset: 4 -*-
+#
+# Author:  Linuxfabrik GmbH, Zurich, Switzerland
+# Contact: info (at) linuxfabrik (dot) ch
+#          https://www.linuxfabrik.ch/
+# License: The Unlicense, see LICENSE file.
+
+# https://github.com/Linuxfabrik/monitoring-plugins/blob/main/CONTRIBUTING.md
+
+import sys
+
+sys.path.insert(0, '..')
+
+import unittest
+
+import lib.lftest
+from lib.globals import STATE_OK
+
+# Each fixture is the hex dump of a DHCPOFFER as the plugin received it for its own
+# DHCPDISCOVER, from dnsmasq 2.85, ISC dhcpd 4.4.2 and Kea 2.6.5 on Rocky 9. The
+# server ran on 192.0.2.2 with the pool 192.0.2.100 to 192.0.2.200, and the fixture
+# name says what else was configured.
+PARAMS = '--hostname=192.0.2.2 --mac=00:00:5e:00:53:01'
+TESTS = [
+    {
+        'id': 'ok-dhcpd-next-server-is-not-the-server-id',
+        'test': 'stdout/dhcpd-next-server-on-another-host,,0',
+        'params': PARAMS,
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            'IP=192.0.2.100/255.255.255.0 Server ID=192.0.2.2'
+            ' Broadcast Addr=192.0.2.255\n',
+        ],
+        'assert-not-in': ['192.0.2.50'],
+    },
+    {
+        # the broadcast address sits in the `file` field of the message
+        'id': 'ok-dhcpd-options-in-file-and-sname',
+        'test': 'stdout/dhcpd-options-continue-in-file-and-sname,,0',
+        'params': PARAMS,
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            'IP=192.0.2.100/255.255.255.0 Server ID=192.0.2.2'
+            ' Broadcast Addr=192.0.2.255\n',
+        ],
+    },
+    {
+        # dhcpd leaves `siaddr` at 0.0.0.0 and sends no broadcast address
+        'id': 'ok-dhcpd-without-broadcast-address',
+        'test': 'stdout/dhcpd-range-only,,0',
+        'params': PARAMS,
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            'IP=192.0.2.100/255.255.255.0 Server ID=192.0.2.2 Broadcast Addr=n/a\n',
+        ],
+    },
+    {
+        'id': 'ok-dnsmasq-broadcast-option-without-value',
+        'test': 'stdout/dnsmasq-broadcast-option-without-value,,0',
+        'params': PARAMS,
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            'IP=192.0.2.178/255.255.255.0 Server ID=192.0.2.2 Broadcast Addr=n/a\n',
+        ],
+    },
+    {
+        # the lease time is 00 01 04 00, which looks like the start of option 1
+        'id': 'ok-dnsmasq-lease-time-looks-like-a-subnet-mask',
+        'test': 'stdout/dnsmasq-lease-time-66560,,0',
+        'params': PARAMS,
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            'IP=192.0.2.179/255.255.255.0 Server ID=192.0.2.2'
+            ' Broadcast Addr=192.0.2.255\n',
+        ],
+    },
+    {
+        'id': 'ok-dnsmasq-next-server-is-not-the-server-id',
+        'test': 'stdout/dnsmasq-next-server-on-another-host,,0',
+        'params': PARAMS,
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            'IP=192.0.2.177/255.255.255.0 Server ID=192.0.2.2'
+            ' Broadcast Addr=192.0.2.255\n',
+        ],
+        'assert-not-in': ['192.0.2.50'],
+    },
+    {
+        'id': 'ok-dnsmasq-offer',
+        'test': 'stdout/dnsmasq-range-only,,0',
+        'params': PARAMS,
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            'DHCPOFFER: IP=192.0.2.176/255.255.255.0 Server ID=192.0.2.2'
+            ' Broadcast Addr=192.0.2.255\n',
+            'DHCPDISCOVER: MAC=00005e005301 Host=192.0.2.2 Network=None/None',
+        ],
+    },
+    {
+        # the lease time is 00 00 1c 04, which looks like the start of option 28
+        'id': 'ok-kea-lease-time-looks-like-a-broadcast-address',
+        'test': 'stdout/kea-lease-time-7172,,0',
+        'params': PARAMS,
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            'IP=192.0.2.102/255.255.255.0 Server ID=192.0.2.2 Broadcast Addr=n/a\n',
+        ],
+    },
+    {
+        'id': 'ok-kea-next-server-is-not-the-server-id',
+        'test': 'stdout/kea-next-server-on-another-host,,0',
+        'params': PARAMS,
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            'IP=192.0.2.102/255.255.255.0 Server ID=192.0.2.2'
+            ' Broadcast Addr=192.0.2.255\n',
+        ],
+        'assert-not-in': ['192.0.2.50'],
+    },
+    {
+        # Kea leaves `siaddr` at 0.0.0.0 and sends no broadcast address
+        'id': 'ok-kea-without-broadcast-address',
+        'test': 'stdout/kea-range-only,,0',
+        'params': PARAMS,
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            'IP=192.0.2.102/255.255.255.0 Server ID=192.0.2.2 Broadcast Addr=n/a\n',
+        ],
+    },
+]
+
+
+class TestCheck(unittest.TestCase):
+    check = '../dhcp-relayed'
+
+
+lib.lftest.attach_tests(TestCheck, TESTS)
+
+
+if __name__ == '__main__':
+    unittest.main()

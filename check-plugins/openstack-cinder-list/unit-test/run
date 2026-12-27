@@ -3,10 +3,37 @@ import sys
 
 sys.path.insert(0, '..')
 
+import datetime
+import os
+import re
 import unittest
 
 import lib.lftest
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
+
+# The API dates everything in UTC. Pin a zone that is never UTC, so an age worked
+# out against local time shows up on a CI runner in UTC as well; the plugin
+# inherits it.
+os.environ['TZ'] = 'Europe/Zurich'
+
+
+# How long ago a timestamp lies is told against today, so the fixture is copied with
+# its timestamps set to 14 minutes ago, in UTC, as the API reports them. The copy
+# lives below unit-test/, the only place `--test` reads from, in a directory of this
+# process, so parallel runs do not delete each other's files.
+def _age(pattern):
+    """Return a change that sets the timestamps `pattern` finds to 14 minutes ago."""
+    stamp = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(
+        minutes=14
+    )
+    return lambda text: re.sub(
+        pattern, lambda m: f'{m.group(1)}{stamp:%Y-%m-%dT%H:%M:%S.%f}"', text
+    )
+
+
+VOLUMES = lib.lftest.shift_fixture(
+    'mixed-statuses', _age(r'("(?:created|updated)_at": ")[^"]+"')
+)
 
 TESTS = [
     {
@@ -299,6 +326,25 @@ TESTS = [
         'test': 'stdout/three-volumes-in-use,,0',
         'params': '--match-type=[unclosed',
         'assert-retc': STATE_UNKNOWN,
+    },
+    {
+        # The age is the distance to now in UTC, whatever zone the host is in. Read
+        # as local time, it would be off by the UTC offset: 1h 14m in winter.
+        'id': 'crit-the-age-does-not-depend-on-the-time-zone',
+        'test': f'{VOLUMES},,0',
+        'params': '',
+        'assert-retc': STATE_CRIT,
+        'assert-regex': r'Last status change [0-9: -]+ UTC \(14m( \d+s)? ago\)\.',
+        'assert-not-in': ['1h 14m', '2h 14m'],
+    },
+    {
+        # ... and so does the grace period: a volume detached 14 minutes ago is
+        # within 30 minutes, which an age off by the UTC offset would not be.
+        'id': 'ok-the-grace-does-not-depend-on-the-time-zone',
+        'test': f'{VOLUMES},,0',
+        'params': '--match=^spare01$ --grace-available=30m',
+        'assert-retc': STATE_OK,
+        'assert-not-in': ['[WARNING]'],
     },
 ]
 

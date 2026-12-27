@@ -50,6 +50,11 @@ time.tzset()
 # In --test mode, a fixture named <report>-profile stands in for the lynis profile:
 #   report-skips          report-rocky10 with report-skips-profile, a profile that
 #                         covers every way lynis accepts a skipped test
+# In --test mode, a fixture named <report>-boot holds the moment the host booted:
+#   report-reboot-pending  Lynis 3.1.7 in a Rocky 9 container with a non-empty
+#                          /var/run/needs_restarting: index 63, two findings, one
+#                          of them KRNL-5830; booted three days before the audit
+#   report-rebooted        the same report, booted three minutes after the audit
 # The age of a report is measured against the real clock, so the fixed fixtures
 # switch the age check off with --max-age 0, and the age cases use reports that
 # are written below with an end relative to now.
@@ -128,6 +133,31 @@ TESTS = [
             '[WARNING]\n\nSuggestions:',
             '`skip-test=PKGS-7392` to `/etc/lynis/custom.prf`',
         ],
+    },
+    {
+        'id': 'warn-reboot-pending',
+        'test': 'stdout/report-reboot-pending,,0',
+        'params': '--max-age 0 --warning 60:',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            'Hardening index 63, 2 findings [WARNING]',
+            '* KRNL-5830: Reboot of system is most likely needed. [WARNING]',
+        ],
+        'assert-not-in': ['Left out'],
+    },
+    {
+        'id': 'warn-reboot-done-since-the-audit',
+        'test': 'stdout/report-rebooted,,0',
+        'params': '--max-age 0 --warning 60:',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            'Hardening index 63, 1 finding [WARNING]',
+            'Left out: KRNL-5830 "Reboot of system is most likely needed", because '
+            'the host has booted since the audit.',
+            '* LOGG-2138',
+            "'findings'=1;0",
+        ],
+        'assert-not-in': ['* KRNL-5830'],
     },
     {
         'id': 'warn-finding-only',

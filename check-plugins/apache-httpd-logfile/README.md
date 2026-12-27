@@ -431,7 +431,7 @@ Read 12 lines from 1 source:
 The error log only holds what a running Apache wrote. A server that never came up wrote its reason to standard error and exited, and a server that is simply not running writes nothing at all.
 
 1. `systemctl status httpd` (or `apache2`) says whether it is running, and [systemd-unit](https://linuxfabrik.github.io/monitoring-plugins/check-plugins/systemd-unit/) is what monitors that.
-2. `--server-log=systemd:httpd.service` points this check at the journal instead of at the file, where a rejected configuration and an address already in use are visible.
+2. `--server-log=systemd:httpd.service` (`systemd:apache2.service` on Debian and Ubuntu) points this check at the journal instead of at the file, where a rejected configuration and an address already in use are visible.
 3. `apachectl configtest` names the directive Apache refused, without touching the running server.
 
 ### The check keeps reporting the same lines
@@ -480,7 +480,7 @@ Not one line in the window carried an Apache log level or an `AHnnnnn` message c
 
 ### `ErrorLog` hands the log to syslog, or pipes it into a program
 
-`ErrorLog syslog:local1` gives the messages to the syslog daemon, and `ErrorLog "|/usr/sbin/rotatelogs ..."` hands them to a program; in neither case is there a file this check can open. Where the virtual hosts write into files of their own, those are read anyway, together with the journal of the unit. Where they do not, point the check at the unit with `--server-log=systemd:httpd.service`, or at the file the syslog daemon or the rotator writes.
+`ErrorLog syslog:local1` gives the messages to the syslog daemon, and `ErrorLog "|/usr/sbin/rotatelogs ..."` hands them to a program; in neither case is there a file this check can open. Where the virtual hosts write into files of their own, those are read anyway, together with the journal of the unit. Where they do not, point the check at the unit with `--server-log=systemd:httpd.service` (`systemd:apache2.service` on Debian and Ubuntu), or at the file the syslog daemon or the rotator writes.
 
 Logging to syslog also costs the lifecycle: Apache writes a `notice` line into a log file whatever `LogLevel` says, but through syslog the level applies, so the default `LogLevel warn` drops every start, restart and shutdown while errors still arrive. Measured on Rocky 9 (httpd 2.4.62, rsyslog 8.2510): with `LogLevel warn` a denied request (`AH01630`, level `error`) reaches the journal, while `AH00489`, `AH00493` and `AH00491` reach neither the journal nor the files rsyslog writes; with `LogLevel notice` all of them are there. The check says so when it finds that combination.
 

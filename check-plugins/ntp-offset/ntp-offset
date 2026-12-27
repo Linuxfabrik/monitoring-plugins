@@ -28,14 +28,14 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026112401'
+__version__ = '2026121101'
 
 DESCRIPTION = """Checks how far the system clock is off from the time of an NTP server,
 in milliseconds, measured by the check itself and not taken from the local time service.
 By default it asks the NTP server the local time service follows. A server name with
 several addresses, such as a pool, is asked at all of them, and the best server among
 them is the reference. Alerts when the offset exceeds the configured thresholds, when no
-NTP server is found, when it does not answer, when it is not synchronized itself, or
+NTP server is found, when it does not answer, when it is itself not synchronized, or
 when the servers behind one name disagree with each other by more than the thresholds."""
 
 DEFAULT_CRIT = '60000'  # ms, 1 minute
@@ -201,7 +201,8 @@ def analyze(answer):
         detail = f' (reference ID {code})' if code else ''
         return (
             False,
-            f'The server is not synchronized itself{detail}. Use another NTP server.',
+            f'The server itself is not synchronized{detail}.'
+            ' Fix its time sources or use another NTP server.',
         )
     # root delay and root dispersion are NTP short format, 16.16 fixed point
     root_distance = root_delay / 2**16 / 2 + root_dispersion / 2**16
@@ -210,7 +211,7 @@ def analyze(answer):
             False,
             f'The server is too far from its reference clock (root distance'
             f' {round(root_distance, 3)}s, more than {MAX_ROOT_DISTANCE}s).'
-            ' Use another NTP server.',
+            ' Fix its time sources or use another NTP server.',
         )
     if transmit == (0, 0):
         return (False, 'Invalid answer (empty transmit timestamp).')

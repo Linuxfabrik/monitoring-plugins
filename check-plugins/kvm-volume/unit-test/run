@@ -110,7 +110,7 @@ TESTS = [
         'params': '--critical=2TUSED',
         'assert-retc': STATE_CRIT,
         'assert-regex': r'/var/lib/libvirt\s+!.*!\s+153\.4% \[CRITICAL\]',
-        'assert-not-in': ['/tmp/lfpool (98.5%)'],
+        'assert-not-in': ['/tmp/lfpool (98.5%)'],  # nosec B108 - expected plugin output, not a file
     },
     {
         # Nagios ranges are not part of this form. A range comes back as no number and
@@ -194,14 +194,22 @@ TESTS = [
         'test': 'stdout/three-pools,,0',
         'params': '--match=nvram --ignore=nvram',
         'assert-retc': STATE_OK,
-        'assert-not-in': ['nvram'],
+        # the name is in the summary of what the filters dropped, not in the table
+        'assert-in': [
+            'Nothing checked. 3 running storage pools (default, lftest-pool, nvram), '
+            'filtered out by `--match` or `--ignore`.'
+        ],
+        'assert-not-in': ['nvram !'],
     },
     {
         'id': 'ok-everything-filtered-out',
         'test': 'stdout/three-pools,,0',
         'params': '--ignore=.',
         'assert-retc': STATE_OK,
-        'assert-in': ['Nothing checked.', '3 running storage pools are filtered out'],
+        'assert-in': [
+            'Nothing checked. 3 running storage pools (default, lftest-pool, nvram), '
+            'filtered out by `--ignore`.'
+        ],
     },
     {
         'id': 'warn-everything-filtered-out',

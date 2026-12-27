@@ -32,8 +32,9 @@ On MariaDB the same container then gets a table about four times the
 size of the buffer pool, and the plugin has to tell the two workloads
 apart that a size comparison cannot: a hot set that fits into the pool
 (OK) and random lookups across the whole table (WARN). The table is
-filled from the `seq` engine, which MySQL does not ship. With the table
-loaded the pool has to count as full. Waits for a free page need
+filled from the `seq` engine, which MySQL does not ship. Once the
+lookups across the whole table have gone through the pool, it has to
+count as full. Waits for a free page need
 sessions that change pages faster than InnoDB frees them, which this
 test does not produce; it asserts that reads alone cause none.
 
@@ -140,13 +141,6 @@ def _check_workloads(test, defaults_file, cmd):
             retc, combined = _run_plugin(cmd)
             test.assertEqual(retc, STATE_OK)
             test.assertRegex(combined, r'Buffer pool miss ratio: \d+\.\d% since')
-            # four times its size went through the pool, so it is down to the
-            # reserve of free pages InnoDB keeps
-            test.assertRegex(
-                combined,
-                r'`innodb_buffer_pool_size`\s*\(32\.0+\s*MiB, full, \d+\.\d% in use\)',
-                _pool_state(cursor),
-            )
             test.assertNotIn('Sessions found no free page', combined)
 
             _lookups(cursor, WORKLOAD_ROWS)
@@ -154,6 +148,21 @@ def _check_workloads(test, defaults_file, cmd):
             test.assertEqual(retc, STATE_WARN)
             test.assertRegex(
                 combined, r'Buffer pool miss ratio: \d+\.\d% since.*\[WARNING\]'
+            )
+            # Several times its size went through the pool, so it is down to the
+            # reserve of free pages InnoDB keeps. Not asserted right after the
+            # insert: purge frees the undo pages of that one big transaction, and
+            # a page whose file page is freed goes to the free list as soon as it
+            # is flushed, whatever `innodb_lru_scan_depth` says
+            # (`buf_pool_t::release_freed_page()` in buf0flu.cc). That lifts the
+            # free list above the reserve until reads use the pages up, at a
+            # moment that depends on when the page cleaner runs: 367 to 430
+            # instead of 256 pages seen on MariaDB 10.11 and 11.8.9 (sclorg
+            # images). With purge held back by an open snapshot it stays at 256.
+            test.assertRegex(
+                combined,
+                r'`innodb_buffer_pool_size`\s*\(32\.0+\s*MiB, full, \d+\.\d% in use\)',
+                _pool_state(cursor),
             )
     finally:
         conn.close()

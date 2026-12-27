@@ -31,18 +31,22 @@ except ImportError:
 
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102501'
+__version__ = '2026120701'
 
 DESCRIPTION = """Monitors swap space usage as a percentage of total swap. Optionally lists the top
-processes consuming the most swap to help identify the source of high usage. Alerts
-when usage exceeds the configured thresholds. A host without any swap is reported as OK;
-raise --severity-no-swap to warn or crit to flag a missing swap partition where one is
-expected."""
+processes consuming the most swap to help identify the source of high usage. With root
+or sudo, swap that several processes share is split among them; without, it counts in
+full for each of them. Alerts when usage exceeds the configured thresholds. A host
+without any swap is reported as OK; raise --severity-no-swap to warn or crit to flag a
+missing swap partition where one is expected."""
 
 DEFAULT_CRIT = '90'  # %
 DEFAULT_NO_SWAP = 'ok'
 DEFAULT_TOP = 5
 DEFAULT_WARN = '70'  # %
+
+PROC_DIR = '/proc'
+PROC_MAX_BYTES = 8192
 
 
 def parse_args():
@@ -66,6 +70,13 @@ def parse_args():
         action='store_true',
         default=False,
     )
+    parser.add_argument(
+        '--config-root',
+        help=argparse.SUPPRESS,
+        dest='CONFIG_ROOT',
+        default='',
+    )
+
     parser.add_argument(
         '-c',
         '--critical',
@@ -139,12 +150,36 @@ def _load_swap_fixture(raw_json):
     return swap
 
 
-def get_swap_and_name(pid):
-    """Scan for usage details in /proc-files."""
-    success, content = lib.disk.read_file(f'/proc/{pid}/status')
+def get_swap_and_name(proc_dir, pid):
+    """Return the name of a process and its swap usage according to `VmSwap`.
+
+    `/proc/<pid>/status` is readable for every user. `VmSwap` counts each swapped-out
+    page the process maps in full, also a page it shares with other processes, for
+    example the copy-on-write pages of forked workers. The file is decoded the way
+    unreliable external bytes are, because a process name is chosen by whoever
+    started the process.
+
+    Parameters
+    ----------
+    proc_dir : str
+        The directory that stands for `/proc`.
+    pid : str
+        The process ID.
+
+    Returns
+    -------
+    tuple
+        - **name** (`str` or None): The name of the process, None if the process has
+          exited in the meantime.
+        - **swap** (`int`): The swap usage in KiB, 0 for a kernel thread.
+    """
+    success, raw = lib.disk.read_file(
+        os.path.join(proc_dir, pid, 'status'), binary=True, max_bytes=PROC_MAX_BYTES
+    )
     if not success:
         # the process may have exited between listing and reading
         return None, 0
+    content = lib.txt.to_text(raw, errors='strict_or_latin1')
     name = lib.txt.extract_str(content, 'Name:', '\n')
     size = lib.txt.extract_str(content, 'VmSwap:', '\n')
     if not size:
@@ -152,20 +187,103 @@ def get_swap_and_name(pid):
     return name.strip(), int(size.replace(' kB', '').strip())
 
 
-def top(count):
-    """Get top X processes causing swap usage."""
-    process_info = {}
-    for pid in os.listdir('/proc'):
-        if pid.isdigit():
-            name, usage = get_swap_and_name(pid)  # usage is in kB
-            try:
-                process_info[name] += usage * 1024
-            except Exception:
-                process_info[name] = usage * 1024
+def get_swap_pss(proc_dir, pid):
+    """Return the proportional swap usage (`SwapPss`) of a process, or None.
+
+    `SwapPss` divides a swapped-out page by the number of references to its swap slot
+    (`swp_swapcount()` in `smaps_pte_entry()`), so a page that forked processes share
+    counts once in total. The values of all processes add up to the swap that
+    processes hold; swapped-out shared memory and tmpfs pages belong to no process and
+    are counted in neither field. The kernel offers `SwapPss` only in
+    `/proc/<pid>/smaps` and `/proc/<pid>/smaps_rollup` (since Linux 4.14), and only to
+    a reader with ptrace read access to the process: for other users' processes that
+    is root with CAP_SYS_PTRACE (`proc_mem_open(inode, PTRACE_MODE_READ)` in
+    `fs/proc/task_mmu.c`). `SwapPss` comes from the swap entries in the page tables of
+    the process, which are exactly what `VmSwap` (`MM_SWAPENTS`) counts, so a process
+    with `VmSwap` 0 has `SwapPss` 0 as well. Reading the file takes the memory map lock
+    of the process for a moment, unlike `status`.
+    Verified against the Linux source and Linux 6.12 on Rocky 10.
+
+    Parameters
+    ----------
+    proc_dir : str
+        The directory that stands for `/proc`.
+    pid : str
+        The process ID.
+
+    Returns
+    -------
+    int or None
+        The proportional swap usage in KiB, or None if `smaps_rollup` cannot be read
+        or holds no `SwapPss` line.
+    """
+    success, raw = lib.disk.read_file(
+        os.path.join(proc_dir, pid, 'smaps_rollup'),
+        binary=True,
+        max_bytes=PROC_MAX_BYTES,
+    )
+    if not success:
+        return None
+    content = lib.txt.to_text(raw, errors='strict_or_latin1')
+    size = lib.txt.extract_str(content, 'SwapPss:', '\n')
+    if not size:
+        return None
+    return int(size.replace(' kB', '').strip())
+
+
+def top(count, root=''):
+    """Return a message listing the processes that use the most swap.
+
+    Ranks by `SwapPss` where it is readable for every process with swapped-out pages.
+    If it is not readable for one of them while it still runs, ranks all of them by
+    `VmSwap` instead and says so, because mixing both would compare values of
+    different meaning. Processes with the same name are added up.
+
+    Parameters
+    ----------
+    count : int
+        The number of processes to list.
+    root : str, optional
+        A fixture directory that stands for `/` in the unit tests. Defaults to `''`,
+        the host itself.
+
+    Returns
+    -------
+    str
+        The message, starting with a newline.
+    """
+    proc_dir = lib.disk.under_root(root, PROC_DIR) if root else PROC_DIR
+    pss_usage = {}
+    pss_readable = True
+    vmswap_usage = {}
+    for pid in os.listdir(proc_dir):
+        if not pid.isdigit():
+            continue
+        name, vmswap = get_swap_and_name(proc_dir, pid)  # in KiB
+        if not vmswap:
+            continue
+        vmswap_usage[name] = vmswap_usage.get(name, 0) + vmswap * 1024
+        if not pss_readable:
+            continue
+        swap_pss = get_swap_pss(proc_dir, pid)  # in KiB
+        if swap_pss is None:
+            # a process that has exited meanwhile is no reason to give up on SwapPss
+            if os.path.isdir(os.path.join(proc_dir, pid)):
+                pss_readable = False
+            continue
+        pss_usage[name] = pss_usage.get(name, 0) + swap_pss * 1024
+
     msg = f'\nTop {count} processes that use the most swap space:\n'
-    process_info = lib.base.sort(process_info)
+    process_info = lib.base.sort(pss_usage if pss_readable else vmswap_usage)
     for i, p in enumerate(process_info[:count]):
         msg += f'{i + 1}. {p[0]}: {lib.human.bytes2human(p[1])}\n'
+    if not pss_readable:
+        msg += (
+            '\nThe values above count swap that processes share, for example forked'
+            ' workers, in full for each of them, so they can add up to more than the'
+            ' used swap. Run the check with sudo to get the proportional share of'
+            ' each process.\n'
+        )
     return msg
 
 
@@ -177,6 +295,12 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    # The hidden --config-root points the unit tests at a fixture tree. This check
+    # runs as root, so only a tree inside its own unit-test/ directory counts: any
+    # other would let a caller learn which files exist on the host.
+    if args.CONFIG_ROOT:
+        args.CONFIG_ROOT = lib.base.coe(lib.lftest.fixture_root(args.CONFIG_ROOT))
 
     # fetch data
     if args.TEST is None:
@@ -257,11 +381,15 @@ def main():
         _max=swap.total,
     )
 
-    # On Linux only, get the top processes causing swap usage
-    # (skip under --test to keep the test deterministic and avoid
-    # walking the real /proc tree)
-    if args.TEST is None and not lib.base.WINDOWS and swap_usage_percent > 0:
-        msg_body += '\n' + top(args.TOP)
+    # On Linux only, get the top processes causing swap usage. Under --test, only
+    # from a fixture tree given by --config-root, to keep the test deterministic
+    # and not walk the real /proc tree.
+    if (
+        (args.TEST is None or args.CONFIG_ROOT)
+        and not lib.base.WINDOWS
+        and swap_usage_percent > 0
+    ):
+        msg_body += '\n' + top(args.TOP, args.CONFIG_ROOT)
 
     # no swap configured at all: OK by default (a swapless host is a valid,
     # fully-checked state), raise via --severity-no-swap to flag a missing

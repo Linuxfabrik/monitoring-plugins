@@ -21,7 +21,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026083001'
+__version__ = '2026120401'
 
 DESCRIPTION = """Checks for in-flight MySQL/MariaDB queries that have been running longer
 than `--warning` / `--critical` seconds. Unlike `mysql-slow-queries` (which trends the
@@ -107,10 +107,12 @@ def parse_args():
 
     parser.add_argument(
         '--ignore',
-        help='Regex applied to the running statement. Matching queries are '
-        'ignored (e.g. `--ignore=^mysqldump` to exclude backup runs). '
-        'Repeat the flag for multiple patterns. '
-        'Example: `--ignore=ANALYZE --ignore=^mysqldump`',
+        help='Ignore a running query whose statement matches this pattern. '
+        'Uses Python regular expressions. '
+        'Case-insensitive. '
+        'Can be specified multiple times. '
+        "Example: `--ignore='^SELECT /\\*!40001 SQL_NO_CACHE \\*/'` skips the "
+        'table reads of mysqldump and mydumper.',
         dest='IGNORE',
         action='append',
         default=None,

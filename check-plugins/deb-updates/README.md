@@ -115,7 +115,7 @@ options:
                         matching updates is printed. Have a look at the README
                         for a list of available columns. Example:
                         `--query='package like "bind9-%"'`. Default: 1
-  --timeout TIMEOUT     Network timeout in seconds. Default: 60 (seconds)
+  --timeout TIMEOUT     Network timeout in seconds. Default: 180 (seconds)
   -w, --warning WARN    Minimum number of pending updates to trigger a
                         WARNING. Default: 1
 

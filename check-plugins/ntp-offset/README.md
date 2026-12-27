@@ -3,7 +3,7 @@
 
 ## Overview
 
-Checks how far the system clock is off from the time of an NTP server, in milliseconds, measured by the check itself and not taken from the local time service. By default it asks the NTP server the local time service follows. A server name with several addresses, such as a pool, is asked at all of them, and the best server among them is the reference. Alerts when the offset exceeds the configured thresholds, when no NTP server is found, when it does not answer, when it is not synchronized itself, or when the servers behind one name disagree with each other by more than the thresholds.
+Checks how far the system clock is off from the time of an NTP server, in milliseconds, measured by the check itself and not taken from the local time service. By default it asks the NTP server the local time service follows. A server name with several addresses, such as a pool, is asked at all of them, and the best server among them is the reference. Alerts when the offset exceeds the configured thresholds, when no NTP server is found, when it does not answer, when it is itself not synchronized, or when the servers behind one name disagree with each other by more than the thresholds.
 
 **Important Notes:**
 
@@ -47,7 +47,7 @@ service. By default it asks the NTP server the local time service follows. A
 server name with several addresses, such as a pool, is asked at all of them,
 and the best server among them is the reference. Alerts when the offset
 exceeds the configured thresholds, when no NTP server is found, when it does
-not answer, when it is not synchronized itself, or when the servers behind one
+not answer, when it is itself not synchronized, or when the servers behind one
 name disagree with each other by more than the thresholds.
 
 options:
@@ -126,7 +126,7 @@ Address    ! Stratum ! Offset      ! Delay    ! Remark
 * WARN if `--hostname=auto` finds no NTP server, or a time service does not answer within `--timeout`.
 * WARN if the server cannot be resolved or does not answer within `--timeout`.
 * WARN if the servers behind one name disagree with each other by more than `--warning`, also beyond `--critical`.
-* WARN if the server, or every address of it, is not synchronized itself, is too far from its reference clock, refuses to answer (Kiss-o'-Death) or sends an invalid answer.
+* WARN if the server, or every address of it, is itself not synchronized, is too far from its reference clock, refuses to answer (Kiss-o'-Death) or sends an invalid answer.
 * CRIT if the offset, fast or slow, exceeds `--critical` (default: 60000ms).
 * UNKNOWN if `--hostname` is not a valid host name, and on other invalid parameters.
 * `--always-ok` suppresses all alerts and always returns OK.
@@ -168,11 +168,11 @@ A firewall drops the request or the answer. Allow outgoing UDP traffic to port 1
 
 The host behind the address does not run an NTP server. Use `--hostname` to point the check to an NTP server.
 
-### The NTP server is not synchronized itself
+### The NTP server itself is not synchronized
 
-`NTP server <hostname> (<details>): The server is not synchronized itself (reference ID INIT). Use another NTP server.`
+`NTP server <hostname> (<details>): The server itself is not synchronized (reference ID INIT). Fix its time sources or use another NTP server.`
 
-The NTP server has no usable time source of its own, for example after a restart or because it cannot reach its upstream servers. Use another server.
+The NTP server has no usable time source of its own, for example after a restart or because it cannot reach its upstream servers. If you run the server, check its time sources (for chronyd: `chronyc sources`), otherwise use another server.
 
 ### The NTP server refuses to answer
 
@@ -182,9 +182,9 @@ The NTP server limits how often a client may ask. Check less often or use anothe
 
 ### The NTP server is too far from its reference clock
 
-`NTP server <hostname> (<details>): The server is too far from its reference clock (root distance <n>s, more than 1.5s). Use another NTP server.`
+`NTP server <hostname> (<details>): The server is too far from its reference clock (root distance <n>s, more than 1.5s). Fix its time sources or use another NTP server.`
 
-The server reports a root distance (root delay / 2 + root dispersion) above 1.5 seconds, so its own time is uncertain by that much. Use another server.
+The server reports a root distance (root delay / 2 + root dispersion) above 1.5 seconds, so its own time is uncertain by that much. If you run the server, check its time sources (for chronyd: `chronyc sources`), otherwise use another server.
 
 
 ## Credits, License
