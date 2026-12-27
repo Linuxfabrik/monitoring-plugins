@@ -104,6 +104,7 @@ Icinga Director:
 
 * All dump Service Sets (Bitwarden Server, GitLab, InfluxDB Dump, ...) also alert when the last successful dump is too old, which needs the current dump services of LFOps.
 * Apache Tomcat Service Set: Checks every Tomcat unit (`tomcat*.service`), so instances such as `tomcat@author` and Debian's `tomcat9` no longer alert as a missing `tomcat.service`.
+* by-ssh, by-winrm: Run on the Icinga master instead of on the agent of the host.
 * Collabora Online Service Set: Also runs collabora-stats, which needs the admin console password in `/var/spool/icinga2/.collabora`.
 * deb-updates, rpm-updates: Check for updates every 8 hours instead of once a day, and alert on a pending security update only after 30 hours.
 * Duplicity Service Set: Also alerts when the last successful backup of a source is too old, which needs the current `duba` of LFOps.
