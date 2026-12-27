@@ -11,6 +11,7 @@ Tests if a DHCP server can offer IPv4 addresses by emulating a DHCP client. Send
 * The machine running this plugin must not have a DHCP client listening on port 68/udp (for example `systemd-networkd`)
 * Uses standard UDP sockets (not raw sockets), so the machine must have a fixed IP address
 * The MAC address can be specified (`--mac`), randomized (`--mac=random`), or auto-detected from the local hardware
+* `Broadcast Addr=n/a` means that the server did not send a broadcast address. ISC dhcpd and Kea only send one if it is configured, dnsmasq always does.
 
 **Data Collection:**
 
@@ -20,7 +21,7 @@ Tests if a DHCP server can offer IPv4 addresses by emulating a DHCP client. Send
 * If `--hostname` is specified, sends to that address; otherwise sends as broadcast
 * Supports DHCP option 1 (Subnet Mask) and option 118 (Subnet Selection, RFC 3011) for targeting specific subnets
 * Waits for a DHCPOFFER response matching the transaction ID
-* Extracts the offered IP address, server ID, subnet mask, and broadcast address from the response
+* Reads the offered IP address from the response, and the subnet mask (option 1), the broadcast address (option 28) and the server ID (option 54) from its options
 
 
 ## Fact Sheet

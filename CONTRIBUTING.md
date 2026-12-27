@@ -205,7 +205,7 @@ A new plugin delivers:
 * Validate user input.
 * Temp files are ok if needed, a local SQLite database is much better.
 * Plugins have a limited runtime (typically 10 seconds max), so execute fast and use minimal resources.
-* Timeout gracefully on errors (for example `df` on a failed network drive) and return WARN.
+* Timeout gracefully on errors (for example `df` on a failed network drive) and return WARN; an HTTP source that does not answer is UNKNOWN (see [Timeout Handling](docs/developer-guide/code.md#timeout-handling)).
 * Return UNKNOWN on missing dependencies or wrong parameters.
 * Mainly return WARN. CRIT means "react immediately", only if the operators want to or have to wake up at night.
 * EAFP: assume valid keys or attributes and catch the exceptions (many `try` / `except`).

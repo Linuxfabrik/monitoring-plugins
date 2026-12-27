@@ -30,7 +30,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026111701'
+__version__ = '2026122201'
 
 DESCRIPTION = """Scans the Apache HTTP Server error log for the events an administrator
 has to act on: children that died on a signal or had to be killed at a stop, a server that
@@ -134,11 +134,6 @@ LEADING_DATE_REGEX = re.compile(r'^\[[^\]]*\d{4}\]\s*')
 IDENTIFIERS = ('httpd', 'apache2')
 
 UNIT_CANDIDATES = ('httpd.service', 'apache2.service')
-UNIT_DIRECTORIES = (
-    '/etc/systemd/system',
-    '/usr/lib/systemd/system',
-    '/lib/systemd/system',
-)
 
 # How long a path may be in the summary before it is abbreviated for display.
 # The paths the distributions use fit within it untouched; a host serving a
@@ -364,10 +359,17 @@ EVENTS = (
         # and `prefork.c` (AH00161).
         'regex': re.compile(r'\bAH(?:00161|00286|00484|00288|03490)\b'),
         'state': STATE_CRIT,
+        # A single client opening several hundred connections at once fills
+        # every worker as well as a traffic peak does, and raising the limit
+        # only feeds it more: measured on Rocky 10 (httpd 2.4.63, event MPM,
+        # MaxRequestWorkers 400), 400 parallel connections from one address
+        # raise AH00484 on their own. Hence the access log comes first.
         'recommendation': (
-            'The server ran out of workers; raise `MaxRequestWorkers` (and'
-            ' `ServerLimit` with it) or shorten the requests, otherwise clients'
-            ' wait in the listen queue'
+            'The server ran out of workers; many requests from one address in'
+            ' the access log at that moment point to a scanner, which a limit'
+            ' on the connections per source in the firewall keeps out,'
+            ' otherwise raise `MaxRequestWorkers` (and `ServerLimit` with it)'
+            ' or shorten the requests, since clients wait in the listen queue'
         ),
         'specific_recommendations': (
             (
@@ -396,6 +398,11 @@ EVENTS = (
         # counterpart is as old as the branch.
         'regex': re.compile(r'\bAH(?:00287|10159)\b'),
         'state': STATE_WARN,
+        # Both messages are logged once per server start, so their order says
+        # nothing: after a saturation the warning is usually the tail of the
+        # same peak, and "before the next peak reaches it" would be wrong
+        # advice. Its count and state stay, only the advice gives way.
+        'superseded_by': 'worker_saturations',
         'recommendation': (
             'The server came within `MinSpareThreads` of `MaxRequestWorkers`;'
             ' raise the limit before the next traffic peak reaches it'
@@ -1612,32 +1619,6 @@ def get_log_file_real_paths(config_root=''):
     return found
 
 
-def get_units(config_root=''):
-    """Return the the Apache HTTP Server units this host has a unit file for.
-
-    A unit file two names point at is one unit: the MariaDB package ships
-    `mysqld.service` and `mysql.service` as symlinks to `mariadb.service`, and
-    reading that journal three times would count every line three times.
-    """
-    # A unit file says only that a package shipped one: hosts with another init
-    # system carry them too, and have no journal to read ([#1544]).
-    if not lib.logsource.systemd_booted(config_root):
-        return []
-    found = []
-    seen = set()
-    for candidate in UNIT_CANDIDATES:
-        for directory in UNIT_DIRECTORIES:
-            for filename in lib.disk.glob(f'{config_root}{directory}/{candidate}'):
-                if not lib.disk.file_exists(filename, allow_empty=True):
-                    continue
-                identity = os.path.realpath(filename)
-                if identity in seen:
-                    continue
-                seen.add(identity)
-                found.append(os.path.basename(filename))
-    return found
-
-
 def dedup_key(line):
     """Identify the event in a line, whichever transport delivered it.
 
@@ -1662,6 +1643,10 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    if args.LOOKBACK < 1:
+        lib.base.cu('--lookback must be at least 1 second.')
+
     # The hidden --config-root points the unit tests at a fixture tree. This check
     # runs as root, so only a tree inside its own unit-test/ directory counts: any
     # other would let a caller learn which files exist on the host.
@@ -1705,7 +1690,7 @@ def main():
             probed = get_log_file_real_paths(args.CONFIG_ROOT)
             main_log = probed[0] if probed else None
             vhost_logs = vhost_logs or probed[1:]
-        units = get_units(args.CONFIG_ROOT)
+        units = lib.logsource.find_units(UNIT_CANDIDATES, args.CONFIG_ROOT)
         # A site's log or the unit's journal is enough to carry the run. A server
         # and sites that all hand their log to syslog leave only the unit, and the
         # syslog target must not stay behind as a "file".
@@ -1744,15 +1729,16 @@ def main():
         lib.base.cu(
             '`ErrorLog` hands the log to syslog, so it is not a file this check '
             'can open. Point `--server-log` at the systemd unit '
-            '(`--server-log=systemd:httpd.service`) or at the file the syslog '
-            'daemon writes.'
+            '(`--server-log=systemd:httpd.service`, on Debian and Ubuntu '
+            '`systemd:apache2.service`) or at the file the syslog daemon writes.'
         )
     if server_logs == [PIPE_TARGET]:
         lib.base.cu(
             '`ErrorLog` pipes the log into a program, so it is not a file this '
             'check can open. Name the file that program writes with '
             '`--server-log`, or point the parameter at the systemd unit '
-            '(`--server-log=systemd:httpd.service`).'
+            '(`--server-log=systemd:httpd.service`, on Debian and Ubuntu '
+            '`systemd:apache2.service`).'
         )
 
     # The plugin runs as root via sudo, so restrict an on-disk log to the system
@@ -1893,11 +1879,9 @@ def main():
     last_repeated = None  # moment of the last repeated-event line counted
     for log_line in result['lines']:
         haystack = log_line.lower()
-        if any(item.search(haystack) for item in compiled_ignore):
-            continue
         # `--match` (include) is applied first, then `--ignore` (exclude), so a
         # line hit by `--ignore` is dropped even if it also matches `--match`.
-        if compiled_match and not any(item.search(haystack) for item in compiled_match):
+        if not lib.txt.is_wanted(haystack, compiled_match, compiled_ignore):
             continue
         considered_cnt += 1
         # Drop a line an operator has already taken on. The whole log line is
@@ -2013,21 +1997,12 @@ def main():
     # A problem Apache reports while loading its configuration is logged again on
     # every start or reload. One older than the last of them, and not logged
     # again since, has been fixed and is no longer reported.
-    starts = [
-        lib.logsource.timestamp(line, parse_timestamp)
-        for line in found['startups'] + found['restarts'] + systemd_starts
-    ]
-    starts = [moment for moment in starts if moment is not None]
-    if starts:
-        cutoff = max(starts) - datetime.timedelta(seconds=START_MARGIN)
-        for event in EVENTS:
-            if not event.get('resolved_by_start'):
-                continue
-            found[event['key']] = [
-                line
-                for line in found[event['key']]
-                if (lib.logsource.timestamp(line, parse_timestamp) or cutoff) >= cutoff
-            ]
+    starts = found['startups'] + found['restarts'] + systemd_starts
+    for event in EVENTS:
+        if event.get('resolved_by_start'):
+            found[event['key']] = lib.logsource.since_last(
+                found[event['key']], starts, parse_timestamp, margin=START_MARGIN
+            )
 
     # `--match` narrowed the run down to nothing, so this run looked at no line at
     # all rather than at a quiet log. Only reachable when the operator set a
@@ -2100,11 +2075,11 @@ def main():
     # paths - and the summary line is what a monitoring server shows in a list.
     # The paths are not abbreviated there: a bullet has the room, and that is
     # where an administrator copies them from.
-    described = [
-        lib.logsource.describe(item, sizes.get(item['label']))
-        for item in result['sources']
-    ]
-    sources = f'{len(described)} {lib.txt.pluralize("source", len(described))}'
+    # A directory holding more than a handful of them is folded into one entry;
+    # a line behind a count names the file it comes from itself.
+    described = lib.base.coe(lib.logsource.describe_sources(result['sources'], sizes))
+    source_cnt = len(result['sources'])
+    sources = f'{source_cnt} {lib.txt.pluralize("source", source_cnt)}'
     file_cnt = 0
     for item in result['sources']:
         success, parsed = lib.logsource.parse(item['label'])
@@ -2281,6 +2256,8 @@ def main():
         )
         # Some lines of an event call for advice of their own, and the generic
         # one would send the administrator to the wrong setting.
+        if found.get(event.get('superseded_by')):
+            continue
         specific = event.get('specific_recommendations', ())
         if not specific or any(
             not any(regex.search(line) for regex, _ in specific) for line in hits
@@ -2329,6 +2306,32 @@ def main():
 
     if result['notice']:
         facts.append(result['notice'].rstrip('.'))
+
+    # The rates are counted over `--lookback`, and the window this check reads ends
+    # at its cap. Where a log grows faster than the cap reaches back, the oldest
+    # line read is younger than the start of `--lookback`, every rate counts low,
+    # and a burst fast enough to matter can stay under its threshold. Said, so the
+    # counts do not pass for complete ones, but without a state of its own: the
+    # log being busy is nothing to act on at night, and the rates that did cross
+    # their thresholds still alert.
+    covered_from = lib.logsource.covered_since(
+        result['sources'], rate_since, parse_timestamp
+    )
+    if covered_from is not None:
+        covered_span = max(
+            int((datetime.datetime.now() - covered_from).total_seconds()), 1
+        )
+        facts.append(
+            f'The rates count low: they cover only the last'
+            f' {lib.human.seconds2human(covered_span)} of `--lookback`'
+            f' ({lib.human.seconds2human(args.LOOKBACK)}), as far as the most recent'
+            f' {lib.human.number2human(MAXLINES)} lines read per source reach back'
+        )
+        recommendations.append(
+            f'Lower `--lookback` to {covered_span} seconds or less, and the rate'
+            f' thresholds in proportion, so the rates are counted over the'
+            f' stretch of time the check actually reads'
+        )
 
     # A source that could not be read at all leaves a hole in the window: with a
     # second source still delivering, the run goes on, but reporting the state of
@@ -2436,12 +2439,6 @@ def main():
                 )
             )
 
-    # What was read, last of the sections: the verdict and the lines behind it
-    # come first, the provenance after them.
-    sections.append(
-        source_heading + '\n' + '\n'.join(f'* {item}' for item in described)
-    )
-
     # Last, because it is about what this check can see rather than about what
     # raised the state.
     if main_log_recommendation:
@@ -2547,6 +2544,11 @@ def main():
         )
     if ack_conn is not None:
         lib.db_sqlite.close(ack_conn)
+
+    # What was read comes last, after everything else, the notes about the
+    # acknowledgement included: the verdict, the lines behind it and what to do
+    # about them come first, the provenance after them.
+    msg += f'\n\n{source_heading}\n' + '\n'.join(f'* {item}' for item in described)
 
     # over and out
     lib.base.oao(

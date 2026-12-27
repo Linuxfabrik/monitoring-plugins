@@ -18,10 +18,11 @@ import lib.args
 import lib.base
 import lib.lftest
 import lib.shell
+import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026071201'
+__version__ = '2026122201'
 
 DESCRIPTION = """Checks the IPMI System Event Log (SEL) for entries and alerts when events are found.
 Entries can be filtered by regex using --ignore. To clear the SEL after resolving
@@ -181,7 +182,7 @@ def main():
     for line in reversed(stdout.splitlines()):
         if not line.strip():
             continue
-        if any(pattern.search(line) for pattern in ignore_patterns):
+        if not lib.txt.is_wanted(line, ignore=ignore_patterns):
             continue
         msg += f'* {line.replace("|", ";")}\n'
 

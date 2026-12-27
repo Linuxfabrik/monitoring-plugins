@@ -55,8 +55,8 @@ options:
   --always-ok           Always returns OK.
   --extended-support    Instead of the end of servicing (default), check for
                         the end of the paid Extended Security Updates (ESU).
-  --insecure            This option explicitly allows insecure SSL
-                        connections.
+  --insecure            Has no effect, accepted for compatibility. The
+                        certificate of endoflife.date is always verified.
   --no-perfdata         Suppress the performance data section from the output.
                         The status message and the exit code are unaffected,
                         so alerting keeps working while trending data is

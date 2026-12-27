@@ -32,6 +32,7 @@ Every plugin handles timeouts gracefully (e.g. `df` on a failed network drive, u
 * Always support `--timeout`, well below the check timeout of the monitoring server (often 10 seconds): 3 seconds for a network connect or an HTTP/API request (it applies per connect and per read, leaving time for the run), 8 seconds for the whole runtime of a local command. Another default needs a measured reason in a comment next to `DEFAULT_TIMEOUT` and a matching command timeout in the basket `.yml`.
 * HTTP: `lib.base.coe(lib.url.fetch(..., timeout=args.TIMEOUT))`. Shell commands: pass a timeout to `lib.shell.shell_exec()`.
 * On timeout, return `STATE_WARN` with a meaningful message (e.g. "Timeout after 8s while connecting to ...").
+* Exception: an HTTP source that times out ends in `STATE_UNKNOWN` through `lib.base.coe()`, like one that refuses the connection: either way the plugin got no data, and whether the service is up is the job of another check. A plugin that monitors the answering service itself MAY return `STATE_WARN` and says so in its README, see `blocky-stats`.
 
 
 ## PEP 8

@@ -356,12 +356,12 @@ Child crashes:
 Worker saturations:
 * 1x [mpm_event:error] AH00484: server reached MaxRequestWorkers setting, consider raising the MaxRequestWorkers setting (last: 2026-08-28 17:11:47)
 
-Read 17 lines from 1 source:
-* `/var/log/httpd/error_log` (size: 2.4KiB)
-
 Recommendations:
 * Children died on a signal Apache did not send them; look for a core dump, a faulty module, or the OOM killer in the kernel log
-* The server ran out of workers; raise `MaxRequestWorkers` (and `ServerLimit` with it) or shorten the requests, otherwise clients wait in the listen queue
+* The server ran out of workers; many requests from one address in the access log at that moment point to a scanner, which a limit on the connections per source in the firewall keeps out, otherwise raise `MaxRequestWorkers` (and `ServerLimit` with it) or shorten the requests, since clients wait in the listen queue
+
+Read 17 lines from 1 source:
+* `/var/log/httpd/error_log` (size: 2.4KiB)
 ```
 
 Output of a host somebody is walking, with `--client-denials-warning=6`:
@@ -372,11 +372,11 @@ Output of a host somebody is walking, with `--client-denials-warning=6`:
 Client denials in the last 10m:
 * 198.51.100.7: 14x, 4 messages (`AH01630: client denied by se...iguration: /var/www/html/.env`, `AH01630: client denied by se...on: /var/www/html/.git/config`, `AH01630: client denied by se...r/www/html/private/index.html`, `AH01797: client denied by se...: /var/www/html/server-status`)
 
-Read 12 lines from 1 source:
-* `/var/log/httpd/error_log` (size: 1.8KiB)
-
 Recommendations:
 * Clients are being denied access in bulk; the paths in the log say whether somebody is walking the site, and an intrusion prevention system or the firewall is where that is answered
+
+Read 12 lines from 1 source:
+* `/var/log/httpd/error_log` (size: 1.8KiB)
 ```
 
 ## States
@@ -391,6 +391,7 @@ Recommendations:
 * UNKNOWN if not a single line in the window carries an Apache log level or message code. The source is then something else, the access log for example.
 * UNKNOWN if no log file could be determined at all, or if `ErrorLog` hands the log to syslog or pipes it into a program and no virtual host names a file either, neither of the two being a file the check can open. Where the virtual hosts do name files, those carry the run and the output says that the server's own log is missing from it.
 * WARN if a log this check was told to read could not be read at all. The run goes on with the other sources rather than reporting the state of the ones that happened to work.
+* If the most recent 30000 lines read per source reach back less far than `--lookback`, the output says so and recommends a shorter `--lookback`, without changing the state. Every rate is then counted over a shorter stretch of time than its thresholds assume and counts low, so a burst that matters could stay below them.
 * OK if the log file is empty, which is what a log looks like right after logrotate ran.
 * OK with `--no-match-severity` at its default when `--match` dropped every line; set it to `warn`, `crit` or `unknown` to have a filter that matches nothing reported instead.
 * The size of the log file is reported and trended but never alerted on. Apache defines no cutoff of its own, and an unrotated log is the business of `logrotate` and of the [disk-usage](https://linuxfabrik.github.io/monitoring-plugins/check-plugins/disk-usage/) check.
@@ -430,7 +431,7 @@ Recommendations:
 The error log only holds what a running Apache wrote. A server that never came up wrote its reason to standard error and exited, and a server that is simply not running writes nothing at all.
 
 1. `systemctl status httpd` (or `apache2`) says whether it is running, and [systemd-unit](https://linuxfabrik.github.io/monitoring-plugins/check-plugins/systemd-unit/) is what monitors that.
-2. `--server-log=systemd:httpd.service` points this check at the journal instead of at the file, where a rejected configuration and an address already in use are visible.
+2. `--server-log=systemd:httpd.service` (`systemd:apache2.service` on Debian and Ubuntu) points this check at the journal instead of at the file, where a rejected configuration and an address already in use are visible.
 3. `apachectl configtest` names the directive Apache refused, without touching the running server.
 
 ### The check keeps reporting the same lines
@@ -479,7 +480,7 @@ Not one line in the window carried an Apache log level or an `AHnnnnn` message c
 
 ### `ErrorLog` hands the log to syslog, or pipes it into a program
 
-`ErrorLog syslog:local1` gives the messages to the syslog daemon, and `ErrorLog "|/usr/sbin/rotatelogs ..."` hands them to a program; in neither case is there a file this check can open. Where the virtual hosts write into files of their own, those are read anyway, together with the journal of the unit. Where they do not, point the check at the unit with `--server-log=systemd:httpd.service`, or at the file the syslog daemon or the rotator writes.
+`ErrorLog syslog:local1` gives the messages to the syslog daemon, and `ErrorLog "|/usr/sbin/rotatelogs ..."` hands them to a program; in neither case is there a file this check can open. Where the virtual hosts write into files of their own, those are read anyway, together with the journal of the unit. Where they do not, point the check at the unit with `--server-log=systemd:httpd.service` (`systemd:apache2.service` on Debian and Ubuntu), or at the file the syslog daemon or the rotator writes.
 
 Logging to syslog also costs the lifecycle: Apache writes a `notice` line into a log file whatever `LogLevel` says, but through syslog the level applies, so the default `LogLevel warn` drops every start, restart and shutdown while errors still arrive. Measured on Rocky 9 (httpd 2.4.62, rsyslog 8.2510): with `LogLevel warn` a denied request (`AH01630`, level `error`) reaches the journal, while `AH00489`, `AH00493` and `AH00491` reach neither the journal nor the files rsyslog writes; with `LogLevel notice` all of them are there. The check says so when it finds that combination.
 
@@ -503,6 +504,12 @@ Every request that arrives while all workers are busy waits in the listen queue,
 
 1. Raise `ServerLimit` above `MaxRequestWorkers / ThreadsPerChild`, for example to twice that value. Apache still starts no more threads than `MaxRequestWorkers` allows; the spare slots only hold the children that are finishing. `ServerLimit` takes effect on a restart, not on a reload.
 2. Look at the access log for the seconds around the first line. A client that opens hundreds of connections at once, such as a scanner, drains the idle threads the same way; a rate limit in front of the server, such as an intrusion prevention system, is the remedy for that.
+
+### The rates cover only part of `--lookback`
+
+`The rates count low: they cover only the last <duration> of --lookback (<duration>), as far as the most recent 30K lines read per source reach back`
+
+The log grows faster than the 30000 lines this check reads per source reach back, so the rates are counted over less time than `--lookback` names. Lower `--lookback` to the duration the message names and the rate thresholds in proportion, for example `--lookback=300` with half the thresholds where the check covers five of the ten minutes. Where one application floods the log, keeping that out of it widens the window again.
 
 
 ## Credits, License

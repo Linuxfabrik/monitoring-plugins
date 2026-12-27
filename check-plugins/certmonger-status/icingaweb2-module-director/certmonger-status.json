@@ -1,0 +1,341 @@
+{
+    "Command": {
+        "cmd-check-certmonger-status": {
+            "arguments": {
+                "--always-ok": {
+                    "set_if": "$certmonger_status_always_ok$"
+                },
+                "--critical": {
+                    "value": "$certmonger_status_critical$"
+                },
+                "--ignore": {
+                    "value": "$certmonger_status_ignore$",
+                    "repeat_key": true
+                },
+                "--lengthy": {
+                    "set_if": "$certmonger_status_lengthy$"
+                },
+                "--match": {
+                    "value": "$certmonger_status_match$",
+                    "repeat_key": true
+                },
+                "--no-match-severity": {
+                    "value": "$certmonger_status_no_match_severity$"
+                },
+                "--no-perfdata": {
+                    "set_if": "$certmonger_status_no_perfdata$"
+                },
+                "--timeout": {
+                    "value": "$certmonger_status_timeout$"
+                },
+                "--warning": {
+                    "value": "$certmonger_status_warning$"
+                }
+            },
+            "command": "/usr/lib64/nagios/plugins/certmonger-status",
+            "disabled": false,
+            "fields": [
+                {
+                    "datafield_id": 1,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 2,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 3,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 4,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 5,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 6,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 7,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 8,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 9,
+                    "is_required": "n",
+                    "var_filter": null
+                }
+            ],
+            "imports": [],
+            "is_string": null,
+            "methods_execute": "PluginCheck",
+            "object_name": "cmd-check-certmonger-status",
+            "object_type": "object",
+            "timeout": 20,
+            "vars": {},
+            "zone": null,
+            "uuid": "b58c6184-9872-4d17-92d6-6f27de6d3d47"
+        },
+        "cmd-check-certmonger-status-sudo": {
+            "arguments": {},
+            "command": "/usr/bin/sudo /usr/lib64/nagios/plugins/certmonger-status",
+            "disabled": false,
+            "fields": [],
+            "imports": [
+                "cmd-check-certmonger-status"
+            ],
+            "is_string": null,
+            "methods_execute": null,
+            "object_name": "cmd-check-certmonger-status-sudo",
+            "object_type": "object",
+            "timeout": null,
+            "vars": {},
+            "zone": null,
+            "uuid": "c1fc2a36-8e96-4f16-8e02-29258f272099"
+        }
+    },
+    "ServiceTemplate": {
+        "tpl-service-certmonger-status": {
+            "action_url": null,
+            "apply_for": null,
+            "assign_filter": null,
+            "check_command": "cmd-check-certmonger-status",
+            "check_interval": 14400,
+            "check_period": null,
+            "check_timeout": null,
+            "command_endpoint": null,
+            "disabled": false,
+            "display_name": null,
+            "enable_active_checks": null,
+            "enable_event_handler": null,
+            "enable_flapping": null,
+            "enable_notifications": true,
+            "enable_passive_checks": null,
+            "enable_perfdata": true,
+            "event_command": null,
+            "fields": [],
+            "flapping_threshold_high": null,
+            "flapping_threshold_low": null,
+            "groups": [],
+            "host": null,
+            "icon_image": "certmonger-status.svg",
+            "icon_image_alt": null,
+            "imports": [
+                "tpl-service-generic"
+            ],
+            "max_check_attempts": 5,
+            "notes": "Checks the certificates that certmonger tracks and renews on this host, for example those issued by a FreeIPA CA. Alerts when a certificate is about to expire, when a request is stuck and needs an administrator, or when certmonger cannot reach its CA, so a renewal that does not go through is noticed while the certificate is still valid. Requests can be filtered by their ID using regular expressions. Supports extended reporting via --lengthy. Requires root or sudo.",
+            "notes_url": "https://linuxfabrik.github.io/monitoring-plugins/check-plugins/certmonger-status/",
+            "object_name": "tpl-service-certmonger-status",
+            "object_type": "template",
+            "retry_interval": 600,
+            "service_set": null,
+            "template_choice": null,
+            "use_agent": null,
+            "use_var_overrides": null,
+            "vars": {
+                "criticality": "B",
+                "certmonger_status_always_ok": false,
+                "certmonger_status_critical": "7:",
+                "certmonger_status_ignore": [],
+                "certmonger_status_lengthy": false,
+                "certmonger_status_match": [],
+                "certmonger_status_no_match_severity": "ok",
+                "certmonger_status_no_perfdata": false,
+                "certmonger_status_timeout": 8,
+                "certmonger_status_warning": "21:"
+            },
+            "volatile": null,
+            "zone": null,
+            "uuid": "2affea07-2906-4747-b4df-f732de1a9f2a"
+        },
+        "tpl-service-certmonger-status-sudo": {
+            "action_url": null,
+            "apply_for": null,
+            "assign_filter": null,
+            "check_command": "cmd-check-certmonger-status-sudo",
+            "check_interval": null,
+            "check_period": null,
+            "check_timeout": null,
+            "command_endpoint": null,
+            "disabled": false,
+            "display_name": null,
+            "enable_active_checks": null,
+            "enable_event_handler": null,
+            "enable_flapping": null,
+            "enable_notifications": true,
+            "enable_passive_checks": null,
+            "enable_perfdata": null,
+            "event_command": null,
+            "fields": [],
+            "flapping_threshold_high": null,
+            "flapping_threshold_low": null,
+            "groups": [],
+            "host": null,
+            "icon_image": null,
+            "icon_image_alt": null,
+            "imports": [
+                "tpl-service-certmonger-status"
+            ],
+            "max_check_attempts": null,
+            "notes": null,
+            "notes_url": null,
+            "object_name": "tpl-service-certmonger-status-sudo",
+            "object_type": "template",
+            "retry_interval": null,
+            "service_set": null,
+            "template_choice": null,
+            "use_agent": null,
+            "use_var_overrides": null,
+            "vars": {},
+            "volatile": null,
+            "zone": null,
+            "uuid": "4955f2d1-942b-41c5-b3c8-dc187690cd87"
+        }
+    },
+    "DataList": {
+        "certmonger_status_no_match_severity_list": {
+            "list_name": "certmonger_status_no_match_severity_list",
+            "owner": "icinga-admin",
+            "entries": [
+                {
+                    "entry_name": "ok",
+                    "entry_value": "OK",
+                    "format": "string",
+                    "allowed_roles": null
+                },
+                {
+                    "entry_name": "warn",
+                    "entry_value": "Warn",
+                    "format": "string",
+                    "allowed_roles": null
+                },
+                {
+                    "entry_name": "crit",
+                    "entry_value": "Crit",
+                    "format": "string",
+                    "allowed_roles": null
+                },
+                {
+                    "entry_name": "unknown",
+                    "entry_value": "Unknown",
+                    "format": "string",
+                    "allowed_roles": null
+                }
+            ],
+            "uuid": "97e7b2c6-f600-4c4a-8b78-47b0b38c24ae"
+        }
+    },
+    "Datafield": {
+        "1": {
+            "varname": "certmonger_status_always_ok",
+            "caption": "Certmonger Status: Always OK?",
+            "description": "Always returns OK.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "00c6a8cd-2403-42bd-a8f0-5446822e1bb3"
+        },
+        "2": {
+            "varname": "certmonger_status_critical",
+            "caption": "Certmonger Status: Critical",
+            "description": "CRIT threshold for the number of days a certificate has left. Supports Nagios ranges.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "bed3f546-f514-4874-bf79-6491859612cb"
+        },
+        "3": {
+            "varname": "certmonger_status_ignore",
+            "caption": "Certmonger Status: Ignore",
+            "description": "Any item matching this Python regex will be ignored. Can be specified multiple times. Example: `(?i)linuxfabrik` for a case-insensitive match.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeArray",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "008e6710-c642-4b9e-bfdd-dec3e0a6ba0a"
+        },
+        "4": {
+            "varname": "certmonger_status_lengthy",
+            "caption": "Certmonger Status: Lengthy?",
+            "description": "Extended reporting.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "2cd4e1e9-0552-46e5-a98c-2c724573fe78"
+        },
+        "5": {
+            "varname": "certmonger_status_match",
+            "caption": "Certmonger Status: Match",
+            "description": "Filter by this Python regular expression. Case-sensitive by default; use `(?i)` for case-insensitive matching. Can be specified multiple times. If both `--match` and `--ignore` are given, an item must match `--match` AND not match `--ignore` to be reported (include first, exclude second). Examples: `(?i)example` to match \"example\" regardless of case. `^(?!.*example).*$` to match any string except \"example\" (negative lookahead).",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeArray",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "4cb77084-609e-46e9-bebd-7e33a3832b03"
+        },
+        "6": {
+            "varname": "certmonger_status_no_match_severity",
+            "caption": "Certmonger Status: No Match Severity",
+            "description": "State to report when no item matches the filters and nothing is checked.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeDatalist",
+            "format": null,
+            "settings": {
+                "behavior": "strict",
+                "data_type": "string",
+                "datalist": "certmonger_status_no_match_severity_list"
+            },
+            "uuid": "3f28638c-caae-47f2-92eb-834be6447e51"
+        },
+        "7": {
+            "varname": "certmonger_status_no_perfdata",
+            "caption": "Certmonger Status: No Perfdata?",
+            "description": "Suppress the performance data section from the output. The status message and the exit code are unaffected, so alerting keeps working while trending data is dropped.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "e7b347b6-be9f-4077-bd87-83a29d5238c1"
+        },
+        "8": {
+            "varname": "certmonger_status_timeout",
+            "caption": "Certmonger Status: Timeout",
+            "description": "Network timeout in seconds.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "2572e363-6622-4ad4-80b5-8fd83b5b696f"
+        },
+        "9": {
+            "varname": "certmonger_status_warning",
+            "caption": "Certmonger Status: Warning",
+            "description": "WARN threshold for the number of days a certificate has left. Supports Nagios ranges.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "7692bebe-7955-4cb1-b808-7477afdbc086"
+        }
+    }
+}

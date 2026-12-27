@@ -24,7 +24,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026091703'
+__version__ = '2026122201'
 
 DESCRIPTION = """Displays system-wide Docker information including container counts (running,
 paused, stopped), image count, storage and logging driver, Docker version, available
@@ -163,7 +163,7 @@ def main():
     # these on stderr prefixed with "ERROR:", so use the wording an admin knows.
     for row in result.get('ServerErrors') or []:
         row = ' '.join(row.split())
-        if any(pattern.search(f'ERROR: {row}') for pattern in ignore_patterns):
+        if not lib.txt.is_wanted(f'ERROR: {row}', ignore=ignore_patterns):
             continue
         crit += f'ERROR: {row}, '
         state = lib.base.get_worst(state, STATE_CRIT)
@@ -194,7 +194,7 @@ def main():
     # config, so the check has to be able to).
     for row in result.get('Warnings') or []:
         row = ' '.join(row.split())
-        if any(pattern.search(row) for pattern in ignore_patterns):
+        if not lib.txt.is_wanted(row, ignore=ignore_patterns):
             continue
         warn += f'{row}, '
         state = lib.base.get_worst(state, STATE_WARN)

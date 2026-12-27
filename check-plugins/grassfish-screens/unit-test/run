@@ -8,14 +8,44 @@
 
 # https://github.com/Linuxfabrik/monitoring-plugins/blob/main/CONTRIBUTING.md
 
+import datetime
+import os
+import re
 import sys
+import unittest
 
 sys.path.insert(0, '..')
 
-import unittest
-
 import lib.lftest
 from lib.globals import STATE_OK, STATE_WARN
+
+# The timestamps are in UTC. Pin a zone that is never UTC, so an age worked out
+# against local time shows up on a CI runner in UTC as well; the plugin inherits it.
+os.environ['TZ'] = 'Europe/Zurich'
+
+
+# How long ago a timestamp lies is told against today, so a fixture is copied with
+# its timestamps set to 7.5 hours ago, in UTC. The copy lives below unit-test/, the
+# only place `--test` reads from, in a directory of this process, so parallel runs do
+# not delete each other's files.
+def _age(pattern):
+    """Return a change that sets the timestamps `pattern` finds to 450 minutes ago."""
+    stamp = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(
+        minutes=450
+    )
+    return lambda text: re.sub(
+        pattern, lambda m: f'{m.group(1)}{stamp:%Y-%m-%dT%H:%M:%SZ}"', text
+    )
+
+
+# the plugin looks for the screens next to the player list, so both are copied
+SCREEN_OFF = lib.lftest.shift_fixture(
+    'one-screen-off', _age(r'("LastAccess": ")[^"]+"')
+)
+lib.lftest.shift_fixture(
+    'one-screen-off-screens', _age(r'("(?:LastStatusChange|LastUpdate)": ")[^"]+"')
+)
+
 
 # The plugin appends `-screens` to the --test path to load the
 # per-player screen data, so each scenario requires two fixture
@@ -25,7 +55,7 @@ TESTS = [
     {
         'id': 'warn-one-screen-off',
         'test': 'stdout/one-screen-off,,0',
-        'params': '--hostname=HOSTNAME --token=TOKEN',
+        'params': '--hostname=example.com --token=linuxfabrik',
         'assert-retc': STATE_WARN,
         'assert-in': [
             '1 screen is off (accessed > 8 hours ago). 1 screen checked. Filter: --box-state',
@@ -37,7 +67,7 @@ TESTS = [
     {
         'id': 'warn-two-screens-off',
         'test': 'stdout/two-screens-off,,0',
-        'params': '--hostname=HOSTNAME --token=TOKEN',
+        'params': '--hostname=example.com --token=linuxfabrik',
         'assert-retc': STATE_WARN,
         'assert-in': [
             '2 screens are off (accessed > 8 hours ago). 2 screens checked. Filter: --box-state',
@@ -51,7 +81,7 @@ TESTS = [
         # name the next player looks for
         'id': 'warn-two-players',
         'test': 'stdout/two-players,,0',
-        'params': '--hostname=HOSTNAME --token=TOKEN',
+        'params': '--hostname=example.com --token=linuxfabrik',
         'assert-retc': STATE_WARN,
         'assert-in': ['GP111-111', 'GP112-112'],
     },
@@ -59,7 +89,7 @@ TESTS = [
         # --box-state replaces the default "activated", so the player is filtered out
         'id': 'ok-box-state-replaces-default',
         'test': 'stdout/one-screen-off,,0',
-        'params': '--hostname=HOSTNAME --token=TOKEN --box-state=new',
+        'params': '--hostname=example.com --token=linuxfabrik --box-state=new',
         'assert-retc': STATE_OK,
         'assert-in': ["0 screens checked. Filter: --box-state=['new']"],
     },
@@ -67,9 +97,18 @@ TESTS = [
         # --extend-box-state adds to the default instead of replacing it
         'id': 'warn-extend-box-state-appends-to-default',
         'test': 'stdout/one-screen-off,,0',
-        'params': '--hostname=HOSTNAME --token=TOKEN --extend-box-state=new',
+        'params': '--hostname=example.com --token=linuxfabrik --extend-box-state=new',
         'assert-retc': STATE_WARN,
         'assert-in': ["1 screen checked. Filter: --box-state=['activated', 'new']"],
+    },
+    {
+        # Updated 7.5 hours ago, which is within the 8 hours allowed. Read as local
+        # time, the UTC timestamp would be an hour or two older and alert.
+        'id': 'ok-the-age-does-not-depend-on-the-time-zone',
+        'test': f'{SCREEN_OFF},,0',
+        'params': '--hostname=example.com --token=linuxfabrik',
+        'assert-retc': STATE_OK,
+        'assert-in': ['Everything is ok.'],
     },
 ]
 

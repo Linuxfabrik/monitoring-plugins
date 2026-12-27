@@ -26,7 +26,7 @@ import lib.version
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102301'
+__version__ = '2026121502'
 
 DESCRIPTION = """Checks the installed GitLab version against the endoflife.date API and alerts if the
 version is end-of-life or if newer major, minor, or patch releases are available. By
@@ -103,7 +103,8 @@ def parse_args():
 
     parser.add_argument(
         '--insecure',
-        help=lib.args.help('--insecure'),
+        help='Has no effect, accepted for compatibility. '
+        'The certificates of endoflife.date and version.gitlab.com are always verified.',
         dest='INSECURE',
         action='store_true',
         default=DEFAULT_INSECURE,
@@ -188,9 +189,7 @@ def get_installed_version(args):
     return result
 
 
-def check_security(
-    installed_version, insecure, no_proxy, proxy, timeout, unreachable_severity
-):
+def check_security(installed_version, no_proxy, proxy, timeout, unreachable_severity):
     """Ask the public GitLab Version Check service whether the installed version
     has a security-relevant update available. Cached for 4 hours.
 
@@ -213,7 +212,6 @@ def check_security(
         endpoint = f'https://version.gitlab.com/check.json?gitlab_info={info}'
         success, data = lib.url.fetch_json(
             endpoint,
-            insecure=insecure,
             no_proxy=no_proxy,
             proxy=proxy,
             timeout=timeout,
@@ -267,18 +265,15 @@ def main():
 
     # init some vars
     perfdata = ''
-    # lib.version reads a suffix as version parts (4.5rc1 -> 4.51), use the core
-    installed_core = re.match(r'\d+(?:\.\d+)*', installed_version).group()
 
     # analyze data
     state, eol = lib.version.check_eol(
         'https://endoflife.date/api/gitlab.json',
-        installed_core,
+        installed_version,
         offset_eol=args.OFFSET_EOL,
         check_major=args.CHECK_MAJOR,
         check_minor=args.CHECK_MINOR,
         check_patch=args.CHECK_PATCH,
-        insecure=args.INSECURE,
         no_proxy=args.NO_PROXY,
         proxy=args.PROXY,
         timeout=args.TIMEOUT,
@@ -289,8 +284,9 @@ def main():
     state_suffix = ''
     if args.CHECK_SECURITY:
         sec_state, sec_msg = check_security(
-            installed_core,
-            insecure=args.INSECURE,
+            # the service is asked for the version number alone, without a suffix
+            # such as `-ee`
+            re.match(r'\d+(?:\.\d+)*', installed_version).group(),
             no_proxy=args.NO_PROXY,
             proxy=args.PROXY,
             timeout=args.TIMEOUT,
@@ -309,7 +305,7 @@ def main():
 
     perfdata += lib.base.get_perfdata(
         'gitlab-version',
-        lib.version.version2float(installed_core),
+        lib.version.version2float(installed_version),
         uom=None,
         _min=0,
     )

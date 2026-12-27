@@ -39,7 +39,7 @@ repos:
         exclude: '/unit-test/(config|endoflifedate|fixtures|gitlab|icingaweb2|matomo|mediawiki|moodle|retc|stderr|stdout|versiongitlabcom|wordpress)/|/device-mibs/'
 
   - repo: 'https://github.com/astral-sh/ruff-pre-commit'
-    rev: 'v0.17.6'
+    rev: 'v0.17.8'
     hooks:
       - id: 'ruff-check'
         args: ['--fix']
@@ -61,6 +61,12 @@ repos:
         entry: 'tools/check-lockfiles'
         language: 'script'
         files: '^lockfiles/'
+        pass_filenames: false
+      - id: 'check-service-groups'
+        name: 'the LF priority ServiceGroups in all-the-rest.json are current'
+        entry: 'tools/build-service-groups --check'
+        language: 'script'
+        files: '^(assets/icingaweb2-module-director/(all-the-rest\.json|service-groups\.yml)|tools/build-service-groups)$'
         pass_filenames: false
       - id: 'check-shipped-basket'
         name: 'the joined Director basket that ships with the plugins is current'

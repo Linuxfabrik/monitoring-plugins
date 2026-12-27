@@ -24,7 +24,7 @@ import lib.wildfly
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102501'
+__version__ = '2026121502'
 
 DESCRIPTION = """Checks if a newer version of WildFly is available by comparing the installed
 version, queried from the HTTP management API, against the latest release on the GitHub
@@ -74,7 +74,9 @@ def parse_args():
 
     parser.add_argument(
         '--insecure',
-        help=lib.args.help('--insecure'),
+        help=lib.args.help('--insecure')
+        + ' Applies to the monitored product only, the certificate of GitHub '
+        'is always verified.',
         dest='INSECURE',
         action='store_true',
         default=DEFAULT_INSECURE,
@@ -204,7 +206,6 @@ def get_latest_version(expire, args):
     success, latest_version = lib.url.get_latest_version_from_github(
         'wildfly',
         'wildfly',
-        insecure=args.INSECURE,
         no_proxy=args.NO_PROXY,
         proxy=args.PROXY,
         timeout=args.TIMEOUT,
@@ -250,21 +251,21 @@ def main():
 
     # init some vars
     perfdata = ''
+    state = STATE_OK
 
     # analyze data
-    up_to_date = lib.version.version(installed_version) >= lib.version.version(
-        latest_version
-    )
+    if lib.version.version(installed_version) < lib.version.version(latest_version):
+        state = STATE_WARN
 
     # build the message
-    if up_to_date:
-        lib.base.oao(
-            f'WildFly v{installed_version} is up to date',
-            STATE_OK,
-            perfdata,
-            no_perfdata=args.NO_PERFDATA,
+    if state == STATE_OK:
+        msg = f'WildFly v{installed_version} is up to date'
+    else:
+        msg = (
+            f'WildFly v{installed_version} installed,'
+            f' WildFly v{latest_version} available'
+            f'{lib.base.state2str(state, prefix=" ")}'
         )
-
     perfdata += lib.base.get_perfdata(
         'wildfly-version',
         lib.version.version2float(installed_version),
@@ -274,12 +275,8 @@ def main():
 
     # over and out
     lib.base.oao(
-        (
-            f'WildFly v{installed_version} installed,'
-            f' WildFly v{latest_version} available'
-            f'{lib.base.state2str(STATE_WARN, prefix=" ")}'
-        ),
-        STATE_WARN,
+        msg,
+        state,
         perfdata,
         always_ok=args.ALWAYS_OK,
         no_perfdata=args.NO_PERFDATA,

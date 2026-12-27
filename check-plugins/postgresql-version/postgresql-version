@@ -11,6 +11,7 @@
 """See the check's README for more details."""
 
 import argparse
+import glob
 import os
 import re
 import sys
@@ -24,7 +25,7 @@ import lib.version
 from lib.globals import STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026102401'
+__version__ = '2026121502'
 
 DESCRIPTION = """Checks the installed PostgreSQL version against the endoflife.date API and alerts if
 the version is end-of-life or if newer major, minor, or patch releases are available.
@@ -36,10 +37,20 @@ DEFAULT_CHECK_PATCH = False
 DEFAULT_INSECURE = False
 DEFAULT_NO_PROXY = False
 DEFAULT_OFFSET_EOL = -30  # days
-DEFAULT_PATH = 'psql'
+DEFAULT_PATH = None
 DEFAULT_TIMEOUT = 8
 DEFAULT_UNREACHABLE_SEVERITY = 'ok'
-DEFAULT_USERNAME = 'postgres'
+DEFAULT_USERNAME = None
+
+# Where the server binary lives when it is not in $PATH: the packages of the PostgreSQL
+# project on Red Hat (/usr/pgsql-18/bin) and the Debian packages
+# (/usr/lib/postgresql/15/bin) install one directory per major version. Verified with
+# PostgreSQL 18 from PGDG on Rocky 10 and PostgreSQL 15 on Debian 12; the PostgreSQL 13
+# of Rocky 9 has /usr/bin/postgres.
+SERVER_BINARY_GLOBS = (
+    '/usr/pgsql-*/bin/postgres',
+    '/usr/lib/postgresql/*/bin/postgres',
+)
 
 
 def parse_args():
@@ -86,7 +97,8 @@ def parse_args():
     )
     parser.add_argument(
         '--insecure',
-        help=lib.args.help('--insecure'),
+        help='Has no effect, accepted for compatibility. '
+        'The certificate of endoflife.date is always verified.',
         dest='INSECURE',
         action='store_true',
         default=DEFAULT_INSECURE,
@@ -114,9 +126,9 @@ def parse_args():
     )
     parser.add_argument(
         '--path',
-        help='Path to the psql binary. '
-        'Resolved via $PATH when given without a directory. '
-        'Default: %(default)s',
+        help='Path to the `postgres` server binary, or to `psql` if `--username` is '
+        'given. Resolved via $PATH when given without a directory. '
+        'Default: the `postgres` in $PATH or of the newest installed major version',
         dest='PATH',
         default=DEFAULT_PATH,
     )
@@ -150,7 +162,9 @@ def parse_args():
     )
     parser.add_argument(
         '--username',
-        help='PostgreSQL username for running `psql`. Default: %(default)s',
+        help='Log in to the running server as this PostgreSQL user with `psql` and '
+        'ask it for its version, instead of asking the installed server binary. '
+        'Example: `--username=postgres`.',
         dest='USERNAME',
         default=DEFAULT_USERNAME,
     )
@@ -159,15 +173,21 @@ def parse_args():
     return args
 
 
-def find_psql(path):
-    """Return the `psql` to run.
+def find_binary(args):
+    """Return the program to ask for the version.
 
-    The check is meant to run as the database account through sudo, so `--path` names a
-    program that runs with that account's rights. Only a binary that nobody but root can
-    change is run, and the resolved path is what runs, so a symlink swapped after the
-    check changes nothing.
+    Without `--username` that is the server binary, `postgres`, otherwise `psql`. Only a
+    binary that nobody but root can change is run, and the resolved path is what runs,
+    so a symlink swapped after the check changes nothing.
     """
+    name = 'psql' if args.USERNAME else 'postgres'
+    path = args.PATH or name
     candidate = path if os.sep in path else lib.shell.which(path)
+    if not candidate and not args.PATH and not args.USERNAME:
+        # several major versions can be installed side by side, the newest one counts
+        found = [item for pattern in SERVER_BINARY_GLOBS for item in glob.glob(pattern)]
+        found.sort(key=lib.version.version, reverse=True)
+        candidate = found[0] if found else None
     if not candidate or not os.path.isfile(candidate):
         return (
             False,
@@ -176,18 +196,27 @@ def find_psql(path):
     return lib.disk.resolve_trusted_path(candidate)
 
 
-def get_installed_version(args, psql):
-    """Ask the running server for its version.
+def get_installed_version(args, binary):
+    """Return the PostgreSQL version.
 
-    Returns `(True, version)`, or `(False, message)` if `psql` cannot reach or log in to
-    the server, or answers without a version.
+    The server binary tells the version it was built as, which needs no login. With
+    `--username` the running server is asked instead. Both print `PostgreSQL 18.7` or
+    `(PostgreSQL) 18.7` somewhere in their answer. Verified with PostgreSQL 13 on
+    Rocky 9, 15 on Debian 12 and 18 on Rocky 10.
+
+    Returns `(True, version)`, or `(False, message)` if the program fails or answers
+    without a version.
     """
+    name = args.PATH or ('psql' if args.USERNAME else 'postgres')
     if args.TEST is None:
-        cmd = [
-            psql,
-            f'--username={args.USERNAME}',
-            '--command=SELECT version();',
-        ]
+        if args.USERNAME:
+            cmd = [
+                binary,
+                f'--username={args.USERNAME}',
+                '--command=SELECT version();',
+            ]
+        else:
+            cmd = [binary, '--version']
         success, result = lib.shell.shell_exec(cmd, timeout=args.TIMEOUT)
         if not success:
             if result.startswith('Timeout after'):
@@ -205,14 +234,14 @@ def get_installed_version(args, psql):
         # authentication for an account other than the database user)
         return (
             False,
-            f'`{args.PATH}` could not ask PostgreSQL for its version: {stderr.strip()}',
+            f'`{name}` could not ask PostgreSQL for its version: {stderr.strip()}',
         )
     # where to find the version number in output?
-    match = re.search(r'L (\d+\.\d+)', stdout)
+    match = re.search(r'PostgreSQL\)? (\d+\.\d+)', stdout)
     if not match:
         return (
             False,
-            f'PostgreSQL not found at `{args.PATH}`. Use --path to point at the binary.',
+            f'PostgreSQL not found at `{name}`. Use --path to point at the binary.',
         )
     return (True, match.group(1).strip())
 
@@ -227,8 +256,8 @@ def main():
         sys.exit(STATE_UNKNOWN)
 
     # fetch data
-    psql = lib.base.coe(find_psql(args.PATH)) if args.TEST is None else None
-    installed_version = lib.base.coe(get_installed_version(args, psql))
+    binary = lib.base.coe(find_binary(args)) if args.TEST is None else None
+    installed_version = lib.base.coe(get_installed_version(args, binary))
 
     # init some vars
     perfdata = ''
@@ -241,13 +270,12 @@ def main():
         check_major=args.CHECK_MAJOR,
         check_minor=args.CHECK_MINOR,
         check_patch=args.CHECK_PATCH,
-        insecure=args.INSECURE,
         no_proxy=args.NO_PROXY,
         proxy=args.PROXY,
         timeout=args.TIMEOUT,
         unreachable_severity=args.UNREACHABLE_SEVERITY,
         # where the distribution maintains the software, its life cycle counts
-        package_path=psql,
+        package_path=binary,
     )
 
     # build the message

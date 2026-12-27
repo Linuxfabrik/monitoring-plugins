@@ -7,11 +7,13 @@ Checks the installed PostgreSQL version against the endoflife.date API and alert
 
 **Important Notes:**
 
-* The check must run locally on the PostgreSQL server because it queries the running server for its version.
+* The check must run locally on the PostgreSQL server. It reports the version of the installed server binary, which needs no database login. After an update, the running server keeps its old version until it is restarted.
+* With `--username`, the running server is asked instead, which needs a login that works without a password.
 
 **Data Collection:**
 
-* Runs `psql --username=<user> --command="SELECT version();"` to read the installed PostgreSQL version (configurable via `--path`)
+* Runs `postgres --version` to read the installed PostgreSQL version. The binary is taken from `$PATH`, otherwise from the newest major version below `/usr/pgsql-*/bin` or `/usr/lib/postgresql/*/bin` (configurable via `--path`)
+* With `--username`, runs `psql --username=<user> --command="SELECT version();"` instead
 * Compares against the [endoflife.date API](https://endoflife.date/api/postgresql.json) to determine EOL status and available updates
 * Where the software comes from a package the distribution maintains itself, the end of life is the one the distribution gives it rather than the upstream one: on Red Hat Enterprise Linux and its rebuilds such as AlmaLinux and Rocky Linux the date Red Hat gives the package or its Application Stream, on Debian the end of the release's security support including LTS, on Ubuntu the end of its standard support for `main` and `restricted`. Software from EPEL, Ubuntu's `universe`, backports or a third-party repository keeps the upstream date
 * Caches endoflife.date responses locally for 24 hours to reduce external requests
@@ -60,8 +62,8 @@ options:
                         available, even if the current version is not yet EOL.
                         Example: running v26.2.7 (not yet EOL) and v26.2.8 is
                         available.
-  --insecure            This option explicitly allows insecure SSL
-                        connections.
+  --insecure            Has no effect, accepted for compatibility. The
+                        certificate of endoflife.date is always verified.
   --no-perfdata         Suppress the performance data section from the output.
                         The status message and the exit code are unaffected,
                         so alerting keeps working while trending data is
@@ -71,8 +73,10 @@ options:
   --offset-eol OFFSET_EOL
                         Alert n days before ("-30") or after an EOL date ("30"
                         or "+30"). Default: -30 days
-  --path PATH           Path to the psql binary. Resolved via $PATH when given
-                        without a directory. Default: psql
+  --path PATH           Path to the `postgres` server binary, or to `psql` if
+                        `--username` is given. Resolved via $PATH when given
+                        without a directory. Default: the `postgres` in $PATH
+                        or of the newest installed major version
   --proxy PROXY         Proxy to reach the target through. The scheme defaults
                         to `http` when omitted. Overrides the proxy the
                         environment names (`http_proxy`, `https_proxy`,
@@ -90,8 +94,10 @@ options:
                         copy, or nothing at all - is named in the output, and
                         a clean result then only covers what that fallback
                         could confirm. Default: ok
-  --username USERNAME   PostgreSQL username for running `psql`. Default:
-                        postgres
+  --username USERNAME   Log in to the running server as this PostgreSQL user
+                        with `psql` and ask it for its version, instead of
+                        asking the installed server binary. Example:
+                        `--username=postgres`.
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/postgresql-version/
@@ -127,9 +133,11 @@ The end-of-life verdict, the `--check-major` / `--check-minor` / `--check-patch`
 
 ### `Peer authentication failed for user "postgres"`
 
-`psql` logs in over the local socket as the database user given by `--username` (`postgres` by default), and the default `peer` authentication of PostgreSQL accepts that only from the operating system account of the same name. Run the check as that account, for example with a sudo rule for the monitoring user such as `icinga ALL=(postgres) NOPASSWD: /usr/lib64/nagios/plugins/postgresql-version` and `sudo -u postgres` in front of the command.
+Only with `--username`: `psql` logs in over the local socket as that database user, and the default `peer` authentication of PostgreSQL accepts that only from the operating system account of the same name. Drop `--username` to read the version from the server binary instead.
 
 ### PostgreSQL server not reachable
+
+Only with `--username`.
 
 `could not connect to server: No such file or directory` (older `psql`) or `connection to server on socket "..." failed` (newer `psql`)
 

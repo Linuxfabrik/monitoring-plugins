@@ -3,7 +3,7 @@
 user root;
 worker_processes  auto;
 
-error_log  /var/log/nginx/error.log notice;
+error_log  /dev/null crit;
 pid        /run/nginx.pid;
 
 
@@ -26,6 +26,8 @@ http {
     #tcp_nopush     on;
 
     keepalive_timeout  65;
+    client_body_timeout 1m30s;
+    send_timeout 0;
 
     client_max_body_size 0;
 
@@ -137,12 +139,15 @@ types {
 
 # configuration file /etc/nginx/conf.d/default.conf:
 server {
+    access_log off;
+    location = /favicon.ico { access_log off; log_not_found off; }
     listen       80;
     server_name  localhost;
 
     #access_log  /var/log/nginx/host.access.log  main;
 
     location / {
+        autoindex on;
         root   /usr/share/nginx/html;
         index  index.html index.htm;
     }

@@ -131,6 +131,16 @@ CASES = [
         ],
     },
     {
+        # The rejected start above, followed by the clean start of another run
+        # moved to a minute later: PHP-FPM is running again, so what the
+        # refused start reported has been fixed and no longer counts.
+        'id': 'ok-a-later-start-resolves-the-rejected-configuration',
+        'params': [f'--server-log={fixture("rocky9-config-rejected-then-fixed.txt")}'],
+        'assert-retc': STATE_OK,
+        'assert-in': ['1 startup detected', "'php_fpm_error_lines'=0;"],
+        'assert-not-in': ['user has not been defined', 'ALERT line', 'ERROR line'],
+    },
+    {
         'id': 'crit-busy-pool-names-every-event',
         'params': [f'--server-log={fixture("rocky9-busy-pool.txt")}'],
         'assert-retc': STATE_CRIT,
@@ -163,7 +173,7 @@ CASES = [
             # stuck workers or a crawler fill a pool the way real traffic does.
             'before raising `pm.max_children` (or `process.max`), check whether'
             ' workers were stuck',
-            # A pool that ran full once is a queue of a few seconds; this one
+            # A pool that ran full once is a peak of a few seconds; this one
             # is hours old and alone.
             '1 pool saturation [WARNING]',
         ],
@@ -296,6 +306,12 @@ CASES = [
         ],
         'assert-retc': STATE_WARN,
         'assert-in': ['there-is-no-such-file.log', '1 startup detected'],
+    },
+    {
+        'id': 'unknown-negative-lookback',
+        'params': ['--lookback=-5'],
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['--lookback must be at least 1 second.'],
     },
     {
         # The pool `slowlog` is the file most often mistaken for the error log.
@@ -571,7 +587,20 @@ CASES = [
         'id': 'unknown-error-log-goes-to-syslog',
         'params': [f'--config-root={config_root("syslog")}'],
         'assert-retc': STATE_UNKNOWN,
-        'assert-in': ['is set to syslog', '--server-log=systemd:php-fpm.service'],
+        'assert-in': [
+            'is set to syslog',
+            '--server-log=systemd:php-fpm.service',
+            'on Debian and Ubuntu for example `systemd:php8.2-fpm.service`',
+        ],
+    },
+    {
+        # Debian names the unit after the PHP version, so the hint names the one
+        # this host has rather than one it does not.
+        'id': 'unknown-error-log-goes-to-syslog-hint-names-the-unit',
+        'params': [f'--config-root={config_root("syslog-debian")}'],
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['is set to syslog', '`--server-log=systemd:php8.2-fpm.service`'],
+        'assert-not-in': ['php-fpm.service`, on Debian'],
     },
     {
         'id': 'unknown-no-log-found-at-all',
@@ -617,6 +646,25 @@ class TestCheck(unittest.TestCase):
     pass
 
 
+def _assert_sources_last(test, combined):
+    """What was read is the last section, after the recommendations."""
+    # `oao()` turns every `|` of the message into `!`, so the first one starts the
+    # performance data.
+    output = combined.split('|', 1)[0].rstrip('\n')
+    sources_at = output.rfind('\n\nRead ')
+    if sources_at == -1:
+        return
+    test.assertNotIn(
+        '\n\n', output[sources_at + 2 :], f'a section follows the sources:\n{combined}'
+    )
+    if 'Recommendations:' in output:
+        test.assertLess(
+            output.index('Recommendations:'),
+            sources_at,
+            f'the sources come before the recommendations:\n{combined}',
+        )
+
+
 def _check_case(test, case):
     result = subprocess.run(  # nosec B603 - argv list, no shell
         [PLUGIN, *case['params']],
@@ -638,6 +686,7 @@ def _check_case(test, case):
         test.assertNotIn(
             needle, combined, f'{needle!r} unexpectedly in output:\n{combined}'
         )
+    _assert_sources_last(test, combined)
 
 
 lib.lftest.attach_each(TestCheck, CASES, _check_case, id_func=lambda it: it['id'])

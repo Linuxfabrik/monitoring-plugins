@@ -31,6 +31,7 @@ Hints:
 * `append` action for repeating parameters (the `default` must be a list): `--input=a --input=b` gives `['a', 'b']`. Combined with `csv`, a two-dimensional list.
 * For `append` defaults, leave `default=None` in `add_argument()` and fill in the default list after `parse_args()` if the value is still `None` (see <https://bugs.python.org/issue16399>).
 * An `append` parameter with a non-empty default list gets an `--extend-<name>` companion that appends instead of replacing (see `example`).
+* Apply `--match` and `--ignore` with `lib.txt.is_wanted(name, compiled_match, compiled_ignore)`, never with a loop of the plugin's own, so every plugin filters alike. An item that goes by several names passes them as a tuple (see `example`).
 * Stay backwards compatible: keep renamed or dropped parameters, silently ignored, with `help=argparse.SUPPRESS`, so hosts can be updated before the monitoring server.
 * Tolerate unknown parameters with `parser.parse_known_args()`, so a new parameter in the service definition does not turn not-yet-updated hosts UNKNOWN.
 
@@ -92,3 +93,5 @@ val   0   1   2 .. 100 101 .. 150 151
 Single-bound ranges (`--warning 190: --critical 200:`) aggregate the same way.
 
 Ranges cover every bound the operator picks (a percentage, count, age, temperature). A parameter naming a fixed classification boundary defined outside the plugin keeps a plain numeric type with a direct comparison, e.g. a CVSS base score, where range syntax would mean nothing. Reference: `--critical-cvss` in [wordpress-security-scan](https://github.com/Linuxfabrik/monitoring-plugins/blob/main/check-plugins/wordpress-security-scan/README.md). Say so in the README, so the missing range support reads as a decision.
+
+Thresholds on the space of a store (`disk-usage`, `kvm-storage-pool`, `kvm-volume`) take the `disk-usage` form `<number>[unit][method]` instead (`90`, `10%FREE`, `100GFREE`): `type=lib.args.number_unit_method`, evaluated with `lib.args.number_unit_method_state()` and drawn with `lib.args.number_unit_method_limits()`. An amount left free is what an operator sets on a store, and a range cannot express it.

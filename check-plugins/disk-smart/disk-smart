@@ -23,7 +23,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026083001'
+__version__ = '2026122201'
 
 DESCRIPTION = """Queries SMART (Self-Monitoring, Analysis, and Reporting Technology) data from hard
 disks and solid-state drives using smartctl. Inspects drive health attributes,
@@ -1197,11 +1197,7 @@ def main():
         # pattern works against either spelling and a single drive behind a RAID controller
         # can be filtered although it shares its device name with all the others.
         names = (device['name'], os.path.basename(device['name']), device['info_name'])
-        if compiled_match and not any(
-            item.search(name) for item in compiled_match for name in names
-        ):
-            continue
-        if any(item.search(name) for item in compiled_ignore for name in names):
+        if not lib.txt.is_wanted(names, compiled_match, compiled_ignore):
             continue
 
         # smartctl comments out the devices it was unable to open. Running without root

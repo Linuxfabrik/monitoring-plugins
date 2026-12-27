@@ -36,7 +36,7 @@ Monitors HAProxy performance and health via the stats endpoint. Reports frontend
 * Parses the HAProxy CSV stats output for all frontends, backends, and servers
 * Checks session usage against `--warning`/`--critical` thresholds (percentage of session limit)
 * Checks queue usage and session rate against the same thresholds
-* For HTTP access, supports Basic authentication (`--username` / `--password`)
+* For HTTP access, supports Basic authentication: the user name goes into `--url` (`https://stats@webserver:8443/server-status`), the password into `/var/spool/icinga2/.haproxy` or the file given by `--password-file`, readable only by the monitoring user. A password in the URL works as well, but shows up in the monitoring configuration and in the process list.
 
 
 ## Fact Sheet
@@ -57,62 +57,79 @@ Monitors HAProxy performance and health via the stats endpoint. Reports frontend
 ```text
 usage: haproxy-status [-h] [-V] [--always-ok] [-c CRIT] [--ignore IGNORE]
                       [--insecure] [--lengthy] [--no-perfdata] [--no-proxy]
-                      [--proxy PROXY] [--timeout TIMEOUT] [-u URL] [-w WARN]
+                      [--password-file PASSWORD_FILE] [--proxy PROXY]
+                      [--timeout TIMEOUT] [-u URL] [-w WARN]
 
 Monitors HAProxy performance and health via the stats endpoint. Reports
 frontend and backend session usage, request rates, response times, error
 rates, and server states. Alerts when session usage exceeds the configured
 thresholds. Proxies, frontends, backends or individual servers can be filtered
 out with --ignore (e.g. an on-demand certbot backend that is only UP during
-cert renewal). HTTP basic auth is supplied through the URL itself
-(`https://user:linuxfabrik@host/server-status`); the credentials are stripped
-from the URL before the request is sent and instead carried in an
-`Authorization: Basic` header so they never reach the request line or any
-proxy access log. Supports extended reporting via --lengthy.
+cert renewal). For HTTP basic auth, the user name goes into the URL
+(`https://stats@host/server-status`) and the password into the file given by
+--password-file, which keeps it out of the configuration and the process list.
+A password in the URL is used as well. The credentials are stripped from the
+URL before the request is sent and carried in an `Authorization: Basic`
+header, so they never reach the request line or any proxy access log. Supports
+extended reporting via --lengthy.
 
 options:
-  -h, --help           show this help message and exit
-  -V, --version        show program's version number and exit
-  --always-ok          Always returns OK.
-  -c, --critical CRIT  CRIT threshold in percent. Default: >= 95
-  --ignore IGNORE      Ignore proxies, frontends, backends or servers matching
-                       this Python regular expression on the combined
-                       `<proxy>/<svname>` identifier (where `svname` is
-                       `FRONTEND`, `BACKEND` or an individual server name).
-                       Case-sensitive by default; use `(?i)` for case-
-                       insensitive matching. Can be specified multiple times.
-                       Example: `--ignore="^certbot/"` to ignore everything
-                       under the certbot proxy. Example:
-                       `--ignore="(?i)^certbot/"` for a case-insensitive
-                       match. Default: None
-  --insecure           This option explicitly allows insecure SSL connections.
-  --lengthy            Extended reporting.
-  --no-perfdata        Suppress the performance data section from the output.
-                       The status message and the exit code are unaffected, so
-                       alerting keeps working while trending data is dropped.
-  --no-proxy           Do not use a proxy, not even one the environment names.
-                       Overrides `--proxy`.
-  --proxy PROXY        Proxy to reach the target through. The scheme defaults
-                       to `http` when omitted. Overrides the proxy the
-                       environment names (`http_proxy`, `https_proxy`,
-                       `all_proxy`) together with the exceptions it lists in
-                       `no_proxy`, and is itself overridden by `--no-proxy`.
-                       Without either parameter the environment applies.
-                       Credentials belong into the environment variable rather
-                       than here, because a command-line argument is visible
-                       to every user on the host. Example:
-                       `--proxy=http://proxy.example.com:3128`.
-  --timeout TIMEOUT    Network timeout in seconds. Default: 3 (seconds)
-  -u, --url URL        HAProxy stats URI. Accepts
-                       `unix:///path/to/haproxy.sock` or an HTTP(S) URL. For
-                       HTTP basic auth, embed the credentials in the URL
-                       itself; the plugin strips them from the netloc before
-                       the request is sent and carries them in an
-                       `Authorization: Basic` header. Example:
-                       `--url=https://webserver:8443/server-status`. Example:
-                       `--url=https://stats:linuxfabrik@webserver:8443/server-
-                       status`. Default: unix:///run/haproxy.sock
-  -w, --warning WARN   WARN threshold in percent. Default: >= 80
+  -h, --help            show this help message and exit
+  -V, --version         show program's version number and exit
+  --always-ok           Always returns OK.
+  -c, --critical CRIT   CRIT threshold in percent. Default: >= 95
+  --ignore IGNORE       Ignore proxies, frontends, backends or servers
+                        matching this Python regular expression on the
+                        combined `<proxy>/<svname>` identifier (where `svname`
+                        is `FRONTEND`, `BACKEND` or an individual server
+                        name). Case-sensitive by default; use `(?i)` for case-
+                        insensitive matching. Can be specified multiple times.
+                        Example: `--ignore="^certbot/"` to ignore everything
+                        under the certbot proxy. Example:
+                        `--ignore="(?i)^certbot/"` for a case-insensitive
+                        match. Default: None
+  --insecure            This option explicitly allows insecure SSL
+                        connections.
+  --lengthy             Extended reporting.
+  --no-perfdata         Suppress the performance data section from the output.
+                        The status message and the exit code are unaffected,
+                        so alerting keeps working while trending data is
+                        dropped.
+  --no-proxy            Do not use a proxy, not even one the environment
+                        names. Overrides `--proxy`.
+  --password-file PASSWORD_FILE
+                        Path to a file holding the HTTP basic auth password,
+                        read from its first line, for a `--url` that names the
+                        user but no password. Keeps the password out of the
+                        process list, where a command-line argument is visible
+                        to every user on the host. Without this parameter, the
+                        plugin reads the default file if it exists. Keep the
+                        file readable only by the monitoring user. Default:
+                        /var/spool/icinga2/.haproxy
+  --proxy PROXY         Proxy to reach the target through. The scheme defaults
+                        to `http` when omitted. Overrides the proxy the
+                        environment names (`http_proxy`, `https_proxy`,
+                        `all_proxy`) together with the exceptions it lists in
+                        `no_proxy`, and is itself overridden by `--no-proxy`.
+                        Without either parameter the environment applies.
+                        Credentials belong into the environment variable
+                        rather than here, because a command-line argument is
+                        visible to every user on the host. Example:
+                        `--proxy=http://proxy.example.com:3128`.
+  --timeout TIMEOUT     Network timeout in seconds. Default: 3 (seconds)
+  -u, --url URL         HAProxy stats URI. Accepts
+                        `unix:///path/to/haproxy.sock` or an HTTP(S) URL. For
+                        HTTP basic auth, put the user name into the URL and
+                        the password into `--password-file`, or both into the
+                        URL; the plugin strips them from the netloc before the
+                        request is sent and carries them in an `Authorization:
+                        Basic` header. Example:
+                        `--url=https://webserver:8443/server-status`. Example:
+                        `--url=https://stats@webserver:8443/server-status`.
+                        Example: `--
+                        url=https://stats:linuxfabrik@webserver:8443/server-
+                        status`. Default: unix:///run/haproxy.sock
+  -w, --warning WARN    WARN threshold in percent. Default: >= 80
 
 Documentation:
 https://linuxfabrik.github.io/monitoring-plugins/check-plugins/haproxy-status/

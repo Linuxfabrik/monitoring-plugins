@@ -44,6 +44,7 @@ List of public Statuspal sites - USA:
 * Statuspal has EU (`statuspal.eu`) and US (`statuspal.io`) endpoints
 * You need to provide the URL to the Statuspal API `summary` endpoint
 * API Documentation: <https://www.statuspal.io/api-docs/v2>
+* Every time is shown in the time zone of the status page, which the first line names (`TZ ...`).
 
 **Data Collection:**
 
@@ -112,7 +113,7 @@ https://linuxfabrik.github.io/monitoring-plugins/check-plugins/statuspal/
 Output:
 
 ```text
-Major incidents @ Exoscale (exoscale.com, TZ Europe/Zurich): [Network] Transient network disturbance / Situation has been resolved, we're monitoring the situation (2023-10-10 09:03:06) (see https://exoscalestatus.com/incidents/81315)
+Major incidents @ Exoscale (exoscale.com, TZ Europe/Zurich): [Network] Transient network disturbance / Situation has been resolved, we're monitoring the situation (2023-10-10 11:03:06) (see https://exoscalestatus.com/incidents/81315)
 
 Service                            ! State
 -----------------------------------+-------
@@ -126,7 +127,7 @@ AT-VIE-2                           ! [CRITICAL]
 
 Upcoming Maintenance                                ! Type      ! Start               ! End
 ----------------------------------------------------+-----------+---------------------+----------
-Core Network Architecture - Internal routing update ! scheduled ! 2023-09-20 07:00:00 ! open end
+Core Network Architecture - Internal routing update ! scheduled ! 2023-09-20 09:00:00 ! open end
 ```
 
 ```bash
@@ -136,7 +137,7 @@ Core Network Architecture - Internal routing update ! scheduled ! 2023-09-20 07:
 Output:
 
 ```text
-Major incidents @ Ascent Global Logistics (ascentlogistics.com, TZ America/Detroit): Service PEAK - Customer API  Production seems to be down / According to our monitoring system this service has become unresponsive, we're investigating. (2022-04-20 18:27:16)
+Major incidents @ Ascent Global Logistics (ascentlogistics.com, TZ America/Detroit): Service PEAK - Customer API  Production seems to be down / According to our monitoring system this service has become unresponsive, we're investigating. (2022-04-20 14:27:16)
 
 Service                               ! State
 --------------------------------------+------------

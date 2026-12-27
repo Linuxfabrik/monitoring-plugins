@@ -30,7 +30,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026112001'
+__version__ = '2026122201'
 
 DESCRIPTION = """Scans the log of the blocky DNS proxy and ad-blocker for the events an
 administrator has to act on: a start that failed, deprecated configuration options, list
@@ -80,11 +80,6 @@ ROTATED_FILES = 1
 # locations systemd reads unit files from are looked at, so nothing a log or a
 # configuration file holds can point the check at another unit.
 UNIT_CANDIDATES = ('blocky.service',)
-UNIT_DIRECTORIES = (
-    '/etc/systemd/system',
-    '/usr/lib/systemd/system',
-    '/lib/systemd/system',
-)
 
 SOURCE_PATH_MAX_LEN = 32
 
@@ -688,27 +683,6 @@ def get_level_states(critical_level, warning_level):
     return states
 
 
-def get_units(config_root=''):
-    """Return the blocky units this host has a unit file for."""
-    # A unit file says only that a package shipped one: hosts with another init
-    # system carry them too, and have no journal to read.
-    if not lib.logsource.systemd_booted(config_root):
-        return []
-    found = []
-    seen = set()
-    for candidate in UNIT_CANDIDATES:
-        for directory in UNIT_DIRECTORIES:
-            for filename in lib.disk.glob(f'{config_root}{directory}/{candidate}'):
-                if not lib.disk.file_exists(filename, allow_empty=True):
-                    continue
-                identity = os.path.realpath(filename)
-                if identity in seen:
-                    continue
-                seen.add(identity)
-                found.append(os.path.basename(filename))
-    return found
-
-
 def main():
     """The main function. This is where the magic happens."""
 
@@ -717,6 +691,10 @@ def main():
         args = parse_args()
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
+
+    if args.LOOKBACK < 1:
+        lib.base.cu('--lookback must be at least 1 second.')
+
     # The hidden --config-root points the unit tests at a fixture tree. This check
     # runs as root, so only a tree inside its own unit-test/ directory counts.
     if args.CONFIG_ROOT:
@@ -753,7 +731,8 @@ def main():
         os.path.join(os.path.dirname(os.path.realpath(sys.argv[0])), 'unit-test'),
     ]
     server_logs = args.SERVER_LOG or [
-        f'systemd:{unit}' for unit in get_units(args.CONFIG_ROOT)
+        f'systemd:{unit}'
+        for unit in lib.logsource.find_units(UNIT_CANDIDATES, args.CONFIG_ROOT)
     ]
     if not server_logs:
         lib.base.cu(
@@ -804,6 +783,8 @@ def main():
     unrecognized_cnt = 0
     suppressed_cnt = 0
     query_log_cnt = 0
+    # whether the running process still writes the query log, see the recommendation
+    query_log_current = False
     version = ''
     compiled_ignore = [
         lib.base.coe(item) for item in lib.txt.compile_regex(args.IGNORE, '--ignore')
@@ -848,9 +829,7 @@ def main():
     earlier_failures = []
     for index, log_line in enumerate(lines):
         haystack = log_line.lower()
-        if any(item.search(haystack) for item in compiled_ignore):
-            continue
-        if compiled_match and not any(item.search(haystack) for item in compiled_match):
+        if not lib.txt.is_wanted(haystack, compiled_match, compiled_ignore):
             continue
         considered_cnt += 1
         if acked_fingerprints and lib.logmatch.key(log_line) in acked_fingerprints:
@@ -881,15 +860,20 @@ def main():
         recognized_cnt += 1
         if message.startswith(QUERY_LOG_PREFIX):
             query_log_cnt += 1
+            if current:
+                query_log_current = True
             continue
-        # A list source is judged by its last outcome, over the whole window: the
-        # refresh that follows a restart reads every source again, so the last line
-        # about a source is the current state either way.
+        # A list source is judged by its last outcome in the current process. blocky
+        # logs its banner before `server.NewServer()` builds the list caches
+        # (`cmd/serve.go`), so every download of the running process follows the last
+        # banner, and a source removed from the configuration is not read again.
+        # Verified against blocky v0.35.0 on RHEL 9.
         success_match = LIST_SUCCESS_REGEX.match(message)
         failure_match = LIST_FAILURE_REGEX.match(message)
         if success_match or failure_match:
-            source = (success_match or failure_match).group(1).strip()
-            list_outcomes[source] = None if success_match else log_line
+            if current:
+                source = (success_match or failure_match).group(1).strip()
+                list_outcomes[source] = None if success_match else log_line
             continue
         if message.startswith(LIST_PREFIX):
             # the download attempts and the summary of a group, see LIST_PREFIX
@@ -967,11 +951,10 @@ def main():
     )
     if result['truncated']:
         lines_read = f'the most recent {lines_read}'
-    described = [
-        lib.logsource.describe(item, sizes.get(item['label']))
-        for item in result['sources']
-    ]
-    sources = f'{len(described)} {lib.txt.pluralize("source", len(described))}'
+    # A directory holding more than a handful of logs is folded into one entry.
+    described = lib.base.coe(lib.logsource.describe_sources(result['sources'], sizes))
+    source_cnt = len(result['sources'])
+    sources = f'{source_cnt} {lib.txt.pluralize("source", source_cnt)}'
     source_heading = f'Read {lines_read} from {sources}:'
 
     rate_counts = {}
@@ -1080,6 +1063,32 @@ def main():
     if result['notice']:
         facts.append(result['notice'].rstrip('.'))
 
+    # The rates are counted over `--lookback`, and the window this check reads ends
+    # at its cap. Where a log grows faster than the cap reaches back, the oldest
+    # line read is younger than the start of `--lookback`, every rate counts low,
+    # and a burst fast enough to matter can stay under its threshold. Said, so the
+    # counts do not pass for complete ones, but without a state of its own: the
+    # log being busy is nothing to act on at night, and the rates that did cross
+    # their thresholds still alert.
+    covered_from = lib.logsource.covered_since(
+        result['sources'], rate_since, parse_timestamp
+    )
+    if covered_from is not None:
+        covered_span = max(
+            int((datetime.datetime.now() - covered_from).total_seconds()), 1
+        )
+        facts.append(
+            f'The rates count low: they cover only the last'
+            f' {lib.human.seconds2human(covered_span)} of `--lookback`'
+            f' ({lib.human.seconds2human(args.LOOKBACK)}), as far as the most recent'
+            f' {lib.human.number2human(MAXLINES)} lines read per source reach back'
+        )
+        recommendations.append(
+            f'Lower `--lookback` to {covered_span} seconds or less, and the rate'
+            f' thresholds in proportion, so the rates are counted over the'
+            f' stretch of time the check actually reads'
+        )
+
     if result['failed']:
         state = lib.base.get_worst(state, STATE_WARN)
         facts.append(
@@ -1095,8 +1104,14 @@ def main():
     # keeps every client and the name it asked for in the journal. Said without a
     # state, because blocky itself is fine.
     # `truncated` cannot be relied on here: journalctl is asked for the last
-    # MAXLINES entries and never says whether there were more.
-    if line_cnt >= MAXLINES and query_log_cnt > QUERY_LOG_SHARE * line_cnt:
+    # MAXLINES entries and never says whether there were more. Lines of an earlier
+    # process only age out of the window, so the advice needs the running one to
+    # still write the query log.
+    if (
+        query_log_current
+        and line_cnt >= MAXLINES
+        and query_log_cnt > QUERY_LOG_SHARE * line_cnt
+    ):
         recommendations.append(
             f'{lib.human.number2human(query_log_cnt)} of the lines read are the'
             ' query log, so the window reaches back only as far as shown above;'
