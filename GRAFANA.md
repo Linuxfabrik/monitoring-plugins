@@ -9,7 +9,7 @@ deployed "as code" against a running Grafana instance.
 
 This page explains how to provision them today with
 [Grizzly (`grr`)](https://github.com/grafana/grizzly) and outlines the planned
-migration to [Grafana CLI (`grafanactl`)](https://github.com/grafana/grafanactl).
+migration to [Grafana CLI (`gcx`)](https://github.com/grafana/gcx).
 
 
 ## What You Get
@@ -41,7 +41,7 @@ the YAMLs.
 
 Use **v0.2.0**. Our dashboards currently do not render when deployed with
 later Grizzly releases, and we have not yet tracked down the exact schema
-change that breaks them. Since `grafanactl` is on the roadmap anyway (see
+change that breaks them. Since `gcx` is on the roadmap anyway (see
 below), we accept the pin rather than chase it:
 
 ```bash
@@ -121,28 +121,8 @@ configured with the **InfluxQL** query language. Reconfigure (or add) a
 datasource with InfluxQL instead of Flux and point the dashboard at it.
 
 
-## Outlook: Migration to Grafana CLI (`grafanactl`)
+## Outlook: Migration to Grafana CLI (`gcx`)
 
-Grafana Labs is phasing Grizzly out in favour of
-[Grafana CLI](https://github.com/grafana/grafanactl) (`grafanactl`), a newer
-command-line tool that uses a Kubernetes-style resource format
-(`apiVersion: dashboard.grafana.app/v1`) instead of the Grizzly-specific
-`grafana.com/v1alpha1` layout. On our side, the `grr v0.2.0` pin noted above
-is an additional push in the same direction: rather than retrofit our YAMLs
-for every new Grizzly release, we would rather migrate once to the upstream
-CLI and stay on a supported tool.
+Grizzly is archived and its proposed successor `grafanactl` is deprecated. Keep provisioning the existing YAML with `grr` until the direct migration to [Grafana CLI (`gcx`)](https://github.com/grafana/gcx) tracked in [#1062](https://github.com/Linuxfabrik/monitoring-plugins/issues/1062).
 
-We track the migration in
-[#1062](https://github.com/Linuxfabrik/monitoring-plugins/issues/1062). Until
-that work is complete, keep using Grizzly. Two constraints shape our timing:
-
-* `grafanactl` is still declared *public preview* by Grafana Labs and requires
-  **Grafana 12 or newer**. Admins running Grafana 9, 10 or 11 cannot switch
-  yet without upgrading the Grafana server itself.
-* Every dashboard YAML needs to be regenerated into the new schema. Doing this
-  incrementally while both formats live in the tree would double our review
-  load, so we plan to flip everything at once on a single release.
-
-When the migration lands, this page will show the `grafanactl` workflow as the
-default path and move the Grizzly section to a short appendix for historical
-installations.
+Before switching, confirm that the `gcx` resource format is stable and all target instances run **Grafana 12 or newer**. A CLI upgrade alone does not upgrade the server. Verify folder placement, dashboard UIDs and queries on a test instance before converting all dashboards in one release. Do not mix resource formats in the repository.
