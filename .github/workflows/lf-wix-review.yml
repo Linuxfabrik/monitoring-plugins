@@ -1,0 +1,21 @@
+name: 'Linuxfabrik: Quarterly WiX review'
+
+on:
+  schedule:
+    - cron: '17 8 1 1,4,7,10 *'
+
+permissions: {}
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 'Review the Windows installer toolchain'
+        run: |
+          echo '::warning::Review WiX 5 support, security updates and licensing before the next Windows build (#1096).'
+          {
+            echo '### Windows installer review'
+            echo 'Check [WiX releases](https://github.com/wixtoolset/wix/releases) for continued 5.0.x maintenance and security fixes.'
+            echo 'If support has ended, review [licensing](https://wixtoolset.org/osmf/) with the maintainers and test MSI installation and upgrades before changing the pin.'
+            echo 'See [the decision in #1096](https://github.com/Linuxfabrik/monitoring-plugins/issues/1096).'
+          } >> "$GITHUB_STEP_SUMMARY"
