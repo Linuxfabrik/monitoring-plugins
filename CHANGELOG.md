@@ -156,6 +156,7 @@ Monitoring Plugins:
 
 * No traceback on `null` lists, no `None` or padding in tables (all redfish-\* checks).
 * A `--lookback` below one second ends in UNKNOWN instead of a window that counts nothing (icinga-topflap-services and the `*-logfile` checks for Apache, MySQL, PHP-FPM, Postfix and sshd).
+* Rates per second are no longer computed from the counters of another database server checked from the same host (all mysql-\* checks with rates) ([#1671](https://github.com/Linuxfabrik/monitoring-plugins/issues/1671)).
 * about-me: `--tags` no longer proposes tags for software that is installed but not in use, and finds PostgreSQL from PGDG, template unit instances and a rootless Rocket.Chat.
 * aide-logfile: The difference graphs no longer break off for hours after an accepted AIDE database update.
 * apache-httpd-logfile, mysql-logfile, php-fpm-logfile, postfix-logfile, sshd-logfile: An empty log right after a rotation no longer hides what the rotated log holds.
