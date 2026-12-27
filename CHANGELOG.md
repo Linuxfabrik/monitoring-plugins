@@ -39,6 +39,10 @@ Monitoring Plugins:
 * rpm-database: Warns when the RPM database is broken, which stops dnf, yum and zypper.
 * supervisor-status: Warns when a program run by Supervisor could not be started, keeps crashing or has stopped.
 
+Notification Plugins:
+
+* notify-host-ntfy, notify-service-ntfy: Send host and service notifications as push messages through ntfy.sh or a self-hosted ntfy server.
+
 Icinga Director:
 
 * Icinga Director Service Set: Checks the Director daemon, its daily housekeeping and the Director checks above, on hosts tagged `icinga-director`.
