@@ -26,7 +26,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122201'
+__version__ = '2026122801'
 
 # fail2ban-client deserializes the reply it reads from its Unix socket, so a
 # socket under an attacker-writable path would let a local user execute code in
@@ -274,12 +274,41 @@ def get_actions(client, args, jail):
     return [action.strip() for action in actions.split(',') if action.strip()]
 
 
+def get_action_properties(client, args, jail, action, cache):
+    """Return the names of the properties of an action, or None if the fail2ban server
+    does not tell.
+    """
+    key = (jail, action)
+    if key not in cache:
+        if args.TEST is None:
+            stdout, _stderr, retc = run_client(
+                [*client, 'get', jail, 'actionproperties', action], args
+            )
+        else:
+            fixture = f'{args.TEST[0]}-{fixture_name("properties", jail, action)}'
+            stdout, _stderr, retc = lib.lftest.test([fixture, '', ''])
+        cache[key] = None
+        if retc == 0 and 'has the following properties:' in stdout:
+            names = stdout.split('has the following properties:', 1)[1]
+            cache[key] = {name.strip() for name in names.split(',') if name.strip()}
+    return cache[key]
+
+
 def get_action_property(client, args, jail, action, name, cache):
     """Return a property of an action as the fail2ban server resolved it, or None if
     the action has no such property.
     """
     key = (jail, action, name)
     if key not in cache:
+        # Asking for a property the action does not have makes the fail2ban server
+        # write an error to its log on every run, so ask for the known ones only.
+        # Verified against fail2ban 1.1.1 on Rocky 8: `<tag>?family=inet6` is listed
+        # where the action defines it. `actionproperties` exists since fail2ban 0.9.0
+        # (`server/transmitter.py`).
+        properties = get_action_properties(client, args, jail, action, cache)
+        if properties is not None and name not in properties:
+            cache[key] = None
+            return None
         if args.TEST is None:
             stdout, _stderr, retc = run_client(
                 [*client, 'get', jail, 'action', action, name], args

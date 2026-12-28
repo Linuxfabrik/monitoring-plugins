@@ -153,6 +153,18 @@ TESTS = [
         'assert-regex': r'p-firewallcmd-ipset\s.*! ok ',
     },
     {
+        # fail2ban logs an error for every property asked for that an action does
+        # not have. The nftables jail of the Rocky 9 capture above, with the property
+        # list of fail2ban 1.1.1 on Rocky 8, which lacks `name?family=inet6`. The
+        # fixture of that property is planted: reading it anyway yields a set name
+        # that misses the IPv6 ban.
+        'id': 'ok-only-listed-properties-are-read',
+        'test': 'stdout/properties-listed,,0',
+        'assert-retc': STATE_OK,
+        'assert-in': ['2 IPs banned\n'],
+        'assert-not-in': ['missing', 'not verified', 'not readable'],
+    },
+    {
         # The same host after `nft delete table inet f2b-table`, a flush of the
         # iptables chain, an `ipset flush` of the IPv4 set of iptables-ipset and a
         # `firewall-cmd --reload`, which keeps an ipset it did not create.

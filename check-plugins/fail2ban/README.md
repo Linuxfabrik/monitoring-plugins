@@ -14,7 +14,7 @@ Whether the bans keep the banned clients out, and why a ban action failed, shows
 * Runs `fail2ban-client ping` to verify the fail2ban server is alive
 * Runs `fail2ban-client status` to discover all configured jails
 * Runs `fail2ban-client status <jail>` for each jail to get the current number of banned IPs and the list of banned addresses
-* For each jail that bans anybody, runs `fail2ban-client get <jail> actions` and `fail2ban-client get <jail> action <action> actionban` (plus the properties the ban command refers to, such as `addr_set`) to learn where the bans go
+* For each jail that bans anybody, runs `fail2ban-client get <jail> actions`, `fail2ban-client get <jail> actionproperties <action>` and `fail2ban-client get <jail> action <action> actionban` (plus the properties the ban command refers to, such as `addr_set`) to learn where the bans go
 * Reads the firewall once per run with what the actions use: `nft --json list table <family> <table>`, `iptables-save --table filter`, `ip6tables-save --table filter`, `ipset save`, `firewall-cmd --zone=<zone> --list-rich-rules`
 
 
