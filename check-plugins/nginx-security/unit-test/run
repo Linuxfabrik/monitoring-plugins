@@ -161,6 +161,38 @@ TESTS = [
             'Remove the rules that name `root`',
         ],
     },
+    # nginx 1.22.1 on Debian 12, started by systemd with `User=www-data` and no
+    # `user` directive: every process keeps the account of the master, so that
+    # account is the one to judge.
+    {
+        'id': 'warn-unprivileged-master-names-the-account-it-runs-under',
+        'test': 'stdout/unprivileged-master',
+        'params': '',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            'www-data (uid 33)',
+            'The master runs under it too.',
+            'www-data: `/usr/sbin/nologin`',
+            'www-data: no password login',
+            'www-data: no sudo rules',
+        ],
+        'assert-not-in': ['no `user` directive', 'not evaluated'],
+    },
+    # The same host with `user nobody nogroup;`, which NGINX ignores under an
+    # unprivileged master. The directive stays what is judged, and the processes
+    # that do not match it are the finding.
+    {
+        'id': 'warn-unprivileged-master-runs-under-another-account-than-configured',
+        'test': 'stdout/unprivileged-master-other-user',
+        'params': '',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            'nobody (uid 65534)',
+            '`nobody` is a shared account',
+            'processes run as www-data.',
+        ],
+        'assert-not-in': ['The master runs under it too.'],
+    },
     # Everything filtered out: report the configured severity, not a pass.
     {
         'id': 'ok-nothing-checked',
@@ -363,6 +395,46 @@ def _load_plugin_module():
 
 
 @unittest.skipUnless(os.name == 'posix', 'ownership is a POSIX concept here')
+class TestEffectiveUser(unittest.TestCase):
+    """get_effective_user(): which account the account checks judge."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.plugin = _load_plugin_module()
+
+    def _user(self, directive, built_in, processes):
+        configure = {'user': built_in} if built_in else {}
+        return self.plugin.get_effective_user({'user': directive}, configure, processes)
+
+    def test_root_master_takes_the_directive(self):
+        self.assertEqual(
+            self._user('nginx', 'nobody', ['root', 'nginx', 'nginx']),
+            'nginx',
+        )
+
+    def test_root_master_without_directive_takes_the_built_in_account(self):
+        self.assertEqual(self._user(None, 'nobody', ['root', 'nobody']), 'nobody')
+
+    def test_unprivileged_master_without_directive_takes_its_account(self):
+        self.assertEqual(
+            self._user(None, 'nobody', ['www-data', 'www-data']),
+            'www-data',
+        )
+
+    def test_unprivileged_master_does_not_override_a_directive(self):
+        self.assertEqual(self._user('nobody', None, ['www-data', 'www-data']), 'nobody')
+
+    def test_two_unprivileged_accounts_decide_nothing(self):
+        self.assertEqual(self._user(None, None, ['www-data', 'nginx']), None)
+
+    def test_nothing_running_falls_back_to_the_configuration(self):
+        self.assertEqual(self._user(None, 'nobody', []), 'nobody')
+        self.assertEqual(self._user(None, None, []), None)
+
+    def test_a_process_without_a_known_account_is_not_counted(self):
+        self.assertEqual(self._user(None, None, [None, 'www-data']), 'www-data')
+
+
 class TestTrustedBinary(unittest.TestCase):
     """The binary this check runs as root has to be one nobody but root can
     change, and the path that was checked is the one that runs.

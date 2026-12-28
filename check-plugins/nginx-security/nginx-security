@@ -29,7 +29,7 @@ import lib.user
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026112502'
+__version__ = '2026122801'
 
 DESCRIPTION = """Checks the local security posture of an NGINX installation: which dynamic
 modules it loads, which account its worker processes run under, whether that account can be
@@ -566,6 +566,33 @@ def get_worker_accounts(account_fixture):
     return lib.psutil.get_process_accounts(('nginx',))
 
 
+def get_effective_user(dump, configure, worker_accounts):
+    """Return the account the workers run under.
+
+    A master that runs as root hands its workers the account of the `user`
+    directive, or without one the account the binary was built with. A master
+    that the service manager starts under an unprivileged account cannot switch
+    accounts at all: NGINX then ignores the `user` directive with a warning, skips
+    the built-in default, and every process keeps the account of the master.
+
+    The benchmark (2.2.1) audits the `user` directive because it assumes a master
+    running as root; what it is after, workers under a dedicated unprivileged
+    account, is met by an unprivileged master as well. So without a `user`
+    directive, and where the running processes share one account that is not
+    root, that account is the one to judge. A `user` directive stays what is
+    judged, and a master running under another account then shows up as a
+    process that does not match the configuration.
+
+    Verified against ngx_set_user() and ngx_core_module_init_conf() in
+    src/core/nginx.c of NGINX 1.31, and with nginx 1.22.1 on Debian 12 and
+    nginx 1.20.1 on Rocky 9, each started by systemd with `User=`.
+    """
+    running = {account for account in worker_accounts if account is not None}
+    if dump['user'] is None and len(running) == 1 and 'root' not in running:
+        return running.pop()
+    return dump['user'] or configure.get('user')
+
+
 def read_account(user, account_fixture):
     """Return uid, groups, shell and shadow state of the worker account."""
     if account_fixture is not None:
@@ -652,6 +679,15 @@ def check_worker_account(user, account, uid_min, worker_accounts, severity_state
         problems.append(f'processes run as {", ".join(stray)}')
 
     result = f'{user} (uid {account["uid"]})'
+    if not problems and set(worker_accounts) == {user}:
+        # no process is root: the service manager started the master unprivileged
+        return (
+            STATE_OK,
+            result,
+            'The master runs under it too. Not root, uid below UID_MIN, '
+            'no privileged group, not a known shared account.',
+            None,
+        )
     if not problems:
         # The benchmark wants an account used only by the web server. Whether any
         # other service also runs under it is not something this check can see, so
@@ -957,7 +993,6 @@ def collect_data(args):
         dump = lib.base.coe(run_binary(binary, ['-T'], args.TIMEOUT))
         stat_fixture = None
         account_fixture = None
-        sudo_output = get_sudo_rules(parse_dump(dump)['user'], args.TIMEOUT)
     else:
         base = args.TEST[0]
         configure = lib.lftest.test_text(
@@ -972,15 +1007,25 @@ def collect_data(args):
             args.TEST, f'{base}-account', missing_ok=True
         )
         account_fixture = parse_account_fixture(raw_account or '')
+
+    parsed_configure = parse_configure_args(configure)
+    parsed_dump = parse_dump(dump)
+    worker_accounts = get_worker_accounts(account_fixture)
+    user = get_effective_user(parsed_dump, parsed_configure, worker_accounts)
+    if args.TEST is None:
+        sudo_output = get_sudo_rules(user, args.TIMEOUT)
+    else:
         sudo_output = lib.lftest.test_text(args.TEST, f'{base}-sudo', missing_ok=True)
 
     return {
         'account_fixture': account_fixture,
-        'configure': parse_configure_args(configure),
-        'dump': parse_dump(dump),
+        'configure': parsed_configure,
+        'dump': parsed_dump,
         'statements': parse_statements(dump),
         'stat_fixture': stat_fixture,
         'sudo_output': sudo_output,
+        'user': user,
+        'worker_accounts': worker_accounts,
     }
 
 
@@ -1183,9 +1228,10 @@ def build_checks(data, severity_state):
     stat_fixture = data['stat_fixture']
     account_fixture = data['account_fixture']
 
+    user = data['user']
+    worker_accounts = data['worker_accounts']
     # Everything the configuration leaves out falls back to what the binary was
     # built with, which is the value actually in force.
-    user = dump['user'] or configure.get('user')
     pid_path = dump['pid'] or configure.get('pid-path')
     conf_path = configure.get('conf-path') or (
         dump['files'][0] if dump['files'] else None
@@ -1197,7 +1243,6 @@ def build_checks(data, severity_state):
         if account_fixture is not None
         else lib.user.get_uid_min()
     )
-    worker_accounts = get_worker_accounts(account_fixture)
     account = read_account(user, account_fixture) if user else None
     interactive_shells = (
         set() if account_fixture is not None else (lib.user.get_interactive_shells())
