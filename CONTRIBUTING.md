@@ -114,6 +114,16 @@ Code, comments, commit messages and documentation are written in English.
 Never name a customer, a customer host or a Linuxfabrik-internal host in commits, pull requests, issues or documentation; describe it generically ("a Rocky 8 host", "a Nextcloud host with about 400 GB of data"). Secrets, tokens and passwords MUST NOT appear in code, logs, fixtures or examples. Report vulnerabilities as described in [SECURITY.md](SECURITY.md), never in a public issue.
 
 
+### Third-Party Benchmarks
+
+Benchmarks such as the CIS Benchmarks are copyrighted under terms that do not fit our licence (CIS: CC BY-NC-SA 4.0, no derivative works). Facts are free, the wording is not:
+
+- Reference a recommendation by benchmark, number, title and value, for example `CIS NGINX Benchmark 2.2.1`. A source comment also names the benchmark version, because the numbers move between versions.
+- Description, rationale, audit and remediation text MUST NOT be copied or closely paraphrased, in code, comments, documentation, fixtures and commit messages alike. Describe in your own words what the code does.
+- Never state or imply compliance, certification or endorsement ("CIS-compliant"). Write "follows" or "based on".
+- A repository that references a benchmark carries its trademark notice in the `README.md`: "CIS Benchmarks is a trademark of the Center for Internet Security. This project is not affiliated with or endorsed by CIS."
+
+
 ### Contributions Made With AI Assistance
 
 You are responsible for every line you submit, whatever tool wrote it. An AI agent working for you follows these rules as well:
