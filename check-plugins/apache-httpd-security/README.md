@@ -184,7 +184,7 @@ sudo ./apache-httpd-security --brief --match='(Worker|Config|dump|Lock)'
 4 of 6 checks failed.
 
 Recommendations:
-* Worker account: Create a dedicated system account for the web server (`groupadd -r apache; useradd apache -r -g apache -s /sbin/nologin`) and point the `User` and `Group` directives at it. Accepted here? Exclude it with --ignore='Worker account'.
+* Worker account: Create a dedicated system account for the web server (`groupadd --system apache; useradd --system --gid=apache --shell=/sbin/nologin apache`) and point the `User` and `Group` directives at it. Accepted here? Exclude it with --ignore='Worker account'.
 * Config other write: `chmod o-w /etc/httpd/conf.d/zz-bad.conf` (currently 0646) Accepted here? Exclude it with --ignore='Config other write'.
 * Core dump directory: Move the core dump directory to a directory of its own, owned by root and outside the document root. Leave `/var/www/html` as it is, it holds the web content. Accepted here? Exclude it with --ignore='Core dump directory'.
 * Lock file: Move the lock file to a directory of its own, owned by root and outside the document root. Leave `/tmp` as it is, other programs share it. Accepted here? Exclude it with --ignore='Lock file'.

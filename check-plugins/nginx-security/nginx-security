@@ -145,9 +145,17 @@ NGINX_TIME_REGEX = re.compile(r'(\d+)(ms|[wdhms])?')
 # client header and body timeouts with 10 to 20 seconds as the example (5.2.1), of
 # which the upper end is taken. Verified against nginx 1.31.6.
 TIMEOUTS = (
+    # CIS:
+    # * CIS NGINX Benchmark v3.0.0: 5.2.1 Ensure timeout values for reading the client header and body are set correctly (Manual)
     ('Client header timeout', 'client_header_timeout', 20, 60),
+    # CIS:
+    # * CIS NGINX Benchmark v3.0.0: 5.2.1 Ensure timeout values for reading the client header and body are set correctly (Manual)
     ('Client body timeout', 'client_body_timeout', 20, 60),
+    # CIS:
+    # * CIS NGINX Benchmark v3.0.0: 2.4.3 Ensure keepalive_timeout is 10 seconds or less, but not 0 (Manual)
     ('Keepalive timeout', 'keepalive_timeout', 10, 75),
+    # CIS:
+    # * CIS NGINX Benchmark v3.0.0: 2.4.4 Ensure send_timeout is set to 10 seconds or less, but not 0 (Manual)
     ('Send timeout', 'send_timeout', 10, 60),
 )
 
@@ -716,9 +724,8 @@ def check_account_sudo(user, sudo_output, severity_state):
     A dedicated unprivileged account is only unprivileged as long as it cannot
     take the privileges back, and `sudo` is the shortest way to do that: a worker
     an attacker reaches through the server is a root shell away from owning the
-    host. The NGINX benchmark asks for this outright (2.2.1, "Ensure the user
-    cannot execute commands via sudo"); the Apache one does not, which is a gap in
-    it rather than a difference between the two servers.
+    host. The NGINX benchmark asks for this outright (2.2.1); the Apache one does
+    not, which is a gap in it rather than a difference between the two servers.
 
     Both sudo and sudo-rs answer `sudo -l -U <user>` with the same two sentences,
     `is not allowed to run sudo` and `may run the following commands`, and both
@@ -1252,40 +1259,58 @@ def build_checks(data, severity_state):
     return (
         [
             (
+                # CIS:
+                # * CIS NGINX Benchmark v3.0.0: 2.1.1 Ensure only required dynamic modules are loaded (Manual)
                 'Dynamic modules',
                 check_dynamic_modules(dump['modules'], severity_state),
             ),
             (
+                # CIS:
+                # * CIS NGINX Benchmark v3.0.0: 2.2.1 Ensure that NGINX is run using a non-privileged, dedicated service account (Manual)
                 'Worker account',
                 check_worker_account(
                     user, account, uid_min, worker_accounts, severity_state
                 ),
             ),
             (
+                # CIS:
+                # * CIS NGINX Benchmark v3.0.0: 2.2.3 Ensure the NGINX service account has an invalid shell (Manual)
                 'Account shell',
                 check_account_shell(user, account, interactive_shells, severity_state),
             ),
             (
+                # CIS:
+                # * CIS NGINX Benchmark v3.0.0: 2.2.2 Ensure the NGINX service account is locked (Manual)
                 'Account locked',
                 check_account_locked(user, account, severity_state),
             ),
             (
+                # CIS:
+                # * CIS NGINX Benchmark v3.0.0: 2.2.1 Ensure that NGINX is run using a non-privileged, dedicated service account (Manual)
                 'Account sudo',
                 check_account_sudo(user, data['sudo_output'], severity_state),
             ),
             (
+                # CIS:
+                # * CIS NGINX Benchmark v3.0.0: 2.3.1 Ensure NGINX directories and files are owned by root (Manual)
                 'Config tree owner',
                 check_tree_ownership(paths, stat_fixture, severity_state),
             ),
             (
+                # CIS:
+                # * CIS NGINX Benchmark v3.0.0: 2.3.2 Ensure access to NGINX directories and files is restricted (Manual)
                 'Config tree access',
                 check_tree_access(paths, stat_fixture, severity_state),
             ),
             (
+                # CIS:
+                # * CIS NGINX Benchmark v3.0.0: 2.3.3 Ensure the NGINX process ID (PID) file is secured (Manual)
                 'Pid file',
                 check_pid_file(pid_path, stat_fixture, severity_state),
             ),
             (
+                # CIS:
+                # * CIS NGINX Benchmark v3.0.0: 5.2.2 Ensure the maximum request body size is set correctly (Manual)
                 'Request body limit',
                 check_request_body_limit(dump['client_max_body_size'], severity_state),
             ),
@@ -1299,8 +1324,12 @@ def build_checks(data, severity_state):
         ]
         + [
             ('Autoindex', check_autoindex(data['statements'], severity_state)),
+            # CIS:
+            # * CIS NGINX Benchmark v3.0.0: 3.2 Ensure access logging is enabled (Manual)
             ('Access log', check_access_log(data['statements'], severity_state)),
             (
+                # CIS:
+                # * CIS NGINX Benchmark v3.0.0: 3.3 Ensure error logging is enabled and set to the info logging level (Manual)
                 'Error log',
                 check_error_log(data['statements'], configure, severity_state),
             ),

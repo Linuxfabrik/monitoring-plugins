@@ -28,7 +28,7 @@ import lib.user
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026112502'
+__version__ = '2026122801'
 
 DESCRIPTION = """Checks the local security posture of an Apache httpd installation: which
 modules the server has loaded, which account its worker processes run under, the ownership
@@ -118,6 +118,8 @@ FILE_MUTEX_MECHANISMS = ('flock', 'fcntl', 'file')
 # other two a zero means "no limit", which is why the benchmark rules it out.
 REQUEST_LIMITS = (
     (
+        # CIS:
+        # * CIS Apache HTTP Server 2.4 Benchmark v2.4.1: 10.1 Ensure the LimitRequestLine directive is Set to 8190 or less but not 0 (Automated)
         'Request line limit',
         'LimitRequestLine',
         8190,
@@ -126,6 +128,8 @@ REQUEST_LIMITS = (
         None,
     ),
     (
+        # CIS:
+        # * CIS Apache HTTP Server 2.4 Benchmark v2.4.1: 10.2 Ensure the LimitRequestFields Directive is Set to 100 or Less but not 0 (Automated)
         'Request fields limit',
         'LimitRequestFields',
         100,
@@ -134,6 +138,8 @@ REQUEST_LIMITS = (
         None,
     ),
     (
+        # CIS:
+        # * CIS Apache HTTP Server 2.4 Benchmark v2.4.1: 10.3 Ensure the LimitRequestFieldsize Directive is Set to 8190 or Less (Automated)
         'Request field size limit',
         'LimitRequestFieldSize',
         8190,
@@ -142,6 +148,8 @@ REQUEST_LIMITS = (
         None,
     ),
     (
+        # CIS:
+        # * CIS Apache HTTP Server 2.4 Benchmark v2.4.1: 10.4 Ensure the LimitRequestBody Directive is Set to 102400 or Less but not 0 (Automated)
         'Request body limit',
         'LimitRequestBody',
         102400,
@@ -161,7 +169,11 @@ REQUEST_LIMITS = (
 # takes `ms`, `mi` and `h` (`set_keep_alive_timeout()` in modules/http/http_core.c).
 # Verified against httpd 2.4.68.
 TIMEOUTS = (
+    # CIS:
+    # * CIS Apache HTTP Server 2.4 Benchmark v2.4.1: 9.1 Ensure the TimeOut Is Set to 10 or Less (Automated)
     ('Timeout', 'Timeout', 10, 60),
+    # CIS:
+    # * CIS Apache HTTP Server 2.4 Benchmark v2.4.1: 9.4 Ensure KeepAliveTimeout is Set to a Value of 15 or Less (Automated)
     ('KeepAlive timeout', 'KeepAliveTimeout', 15, 5),
 )
 
@@ -171,7 +183,11 @@ TIMEOUTS = (
 # MRT_DEFAULT_body_TIMEOUT from modules/filters/mod_reqtimeout.c, which the benchmark
 # names as compliant.
 REQUEST_READ_TIMEOUTS = (
+    # CIS:
+    # * CIS Apache HTTP Server 2.4 Benchmark v2.4.1: 9.5 Ensure the Timeout Limits for Request Headers is Set to 40 or Less (Manual)
     ('Request header timeout', 'header', 40, 40),
+    # CIS:
+    # * CIS Apache HTTP Server 2.4 Benchmark v2.4.1: 9.6 Ensure Timeout Limits for the Request Body is Set to 20 or Less (Manual)
     ('Request body timeout', 'body', 20, 20),
 )
 
@@ -503,9 +519,8 @@ def check_account_sudo(user, sudo_output, severity_state):
     A dedicated unprivileged account is only unprivileged as long as it cannot
     take the privileges back, and `sudo` is the shortest way to do that: a worker
     an attacker reaches through the server is a root shell away from owning the
-    host. The NGINX benchmark asks for this outright (2.2.1, "Ensure the user
-    cannot execute commands via sudo"); the Apache one does not, which is a gap in
-    it rather than a difference between the two servers.
+    host. The NGINX benchmark asks for this outright (2.2.1); the Apache one does
+    not, which is a gap in it rather than a difference between the two servers.
 
     Both sudo and sudo-rs answer `sudo -l -U <user>` with the same two sentences,
     `is not allowed to run sudo` and `may run the following commands`, and both
@@ -755,9 +770,9 @@ def check_module_absent(modules, names, subject, severity_state, remediation):
             None,
         )
     # Only that the module is loaded, which is the whole of what the module list
-    # says. The benchmark words the danger as the handler being "available in all
-    # configuration files, including per-directory files (e.g. .htaccess)", but
-    # only for mod_status (2.4) and mod_info (2.8), and even there it holds just
+    # says. The benchmark sees the danger in a handler that any configuration
+    # file can switch on, a `.htaccess` included, but only for mod_status (2.4)
+    # and mod_info (2.8), and even there it holds just
     # where `AllowOverride FileInfo` is set: `SetHandler` is `OR_FILEINFO`. For
     # the other groups checked here it does not hold at all - `ProxyPass` is
     # `RSRC_CONF|ACCESS_CONF` and never reaches a `.htaccess`, `AuthType` is
@@ -807,8 +822,8 @@ def check_worker_account(run_cfg, uid_min, worker_accounts, severity_state):
 
     result = f'{user}:{run_cfg["group"]} (uid {user_id})'
     if not problems:
-        # CIS 3.1 wants "an account used only by the apache software". Whether
-        # any other service also runs under it is not something this check can
+        # CIS 3.1 wants an account that nothing but Apache uses. Whether any
+        # other service also runs under it is not something this check can
         # see, so the detail lists the tests that did run: a name against
         # SHARED_ACCOUNTS, the uid against UID_MIN, and the running workers.
         return (
@@ -822,7 +837,8 @@ def check_worker_account(run_cfg, uid_min, worker_accounts, severity_state):
         result,
         '; '.join(problems) + '.',
         'Create a dedicated system account for the web server '
-        '(`groupadd -r apache; useradd apache -r -g apache -s /sbin/nologin`) '
+        '(`groupadd --system apache; '
+        'useradd --system --gid=apache --shell=/sbin/nologin apache`) '
         'and point the `User` and `Group` directives at it.',
     )
 
@@ -1321,12 +1337,14 @@ def build_checks(data, severity_state):
     directive_fixture = data['directive_fixture']
     core_dump_dir = read_directive(config_paths, 'CoreDumpDirectory', directive_fixture)
     if core_dump_dir is None:
-        # "The default core dump directory is the ServerRoot directory."
+        # without the directive Apache dumps core into the ServerRoot
         core_dump_dir = run_cfg['server_root']
     score_board_file = read_directive(config_paths, 'ScoreBoardFile', directive_fixture)
 
     checks = [
         (
+            # CIS:
+            # * CIS Apache HTTP Server 2.4 Benchmark v2.4.1: 2.2 Ensure the Log Config Module Is Enabled (Automated)
             'Log config module',
             check_module_present(
                 modules,
@@ -1341,6 +1359,8 @@ def build_checks(data, severity_state):
             check_module_absent(
                 modules,
                 [r'^dav_module$', r'^dav_\w+_module$'],
+                # CIS:
+                # * CIS Apache HTTP Server 2.4 Benchmark v2.4.1: 2.3 Ensure the WebDAV Modules Are Disabled (Automated)
                 'WebDAV modules',
                 severity_state,
                 'Deactivate the `LoadModule` lines for `mod_dav`, `mod_dav_fs` and '
@@ -1352,6 +1372,8 @@ def build_checks(data, severity_state):
             check_module_absent(
                 modules,
                 [r'^status_module$'],
+                # CIS:
+                # * CIS Apache HTTP Server 2.4 Benchmark v2.4.1: 2.4 Ensure the Status Module Is Disabled (Automated)
                 'Status module',
                 severity_state,
                 'Deactivate the `LoadModule` line for `mod_status` unless the '
@@ -1363,6 +1385,8 @@ def build_checks(data, severity_state):
             check_module_absent(
                 modules,
                 [r'^autoindex_module$'],
+                # CIS:
+                # * CIS Apache HTTP Server 2.4 Benchmark v2.4.1: 2.5 Ensure the Autoindex Module Is Disabled (Automated)
                 'Autoindex module',
                 severity_state,
                 'Deactivate the `LoadModule` line for `mod_autoindex` so a directory '
@@ -1374,6 +1398,8 @@ def build_checks(data, severity_state):
             check_module_absent(
                 modules,
                 [r'^proxy_\w*module$', r'^proxy_module$'],
+                # CIS:
+                # * CIS Apache HTTP Server 2.4 Benchmark v2.4.1: 2.6 Ensure the Proxy Modules Are Disabled if not in use (Automated)
                 'Proxy modules',
                 severity_state,
                 'Deactivate the `LoadModule` lines for the `mod_proxy` family unless '
@@ -1385,6 +1411,8 @@ def build_checks(data, severity_state):
             check_module_absent(
                 modules,
                 [r'^userdir_module$'],
+                # CIS:
+                # * CIS Apache HTTP Server 2.4 Benchmark v2.4.1: 2.7 Ensure the User Directories Module Is Disabled (Automated)
                 'User directories module',
                 severity_state,
                 'Deactivate the `LoadModule` line for `mod_userdir` so home '
@@ -1396,6 +1424,8 @@ def build_checks(data, severity_state):
             check_module_absent(
                 modules,
                 [r'^info_module$'],
+                # CIS:
+                # * CIS Apache HTTP Server 2.4 Benchmark v2.4.1: 2.8 Ensure the Info Module Is Disabled (Automated)
                 'Info module',
                 severity_state,
                 'Deactivate the `LoadModule` line for `mod_info`; it exposes the '
@@ -1403,6 +1433,8 @@ def build_checks(data, severity_state):
             ),
         ),
         (
+            # CIS:
+            # * CIS Apache HTTP Server 2.4 Benchmark v2.4.1: 2.9 Ensure the Basic and Digest Authentication Modules are Disabled (Automated)
             'Basic and digest auth',
             check_module_absent(
                 modules,
@@ -1414,38 +1446,54 @@ def build_checks(data, severity_state):
             ),
         ),
         (
+            # CIS:
+            # * CIS Apache HTTP Server 2.4 Benchmark v2.4.1: 3.1 Ensure the Apache Web Server Runs As a Non-Root User (Automated)
             'Worker account',
             check_worker_account(run_cfg, uid_min, worker_accounts, severity_state),
         ),
         (
+            # CIS:
+            # * CIS Apache HTTP Server 2.4 Benchmark v2.4.1: 3.2 Ensure the Apache User Account Has an Invalid Shell (Automated)
             'Account shell',
             check_account_shell(user, shell, interactive_shells, severity_state),
         ),
         (
+            # CIS:
+            # * CIS Apache HTTP Server 2.4 Benchmark v2.4.1: 3.3 Ensure the Apache User Account Is Locked (Automated)
             'Account locked',
             check_account_locked(user, shadow_state, shadow, severity_state),
         ),
         (
+            # CIS:
+            # * CIS NGINX Benchmark v3.0.0: 2.2.1 Ensure that NGINX is run using a non-privileged, dedicated service account (Manual)
             'Account sudo',
             check_account_sudo(user, data['sudo_output'], severity_state),
         ),
         (
+            # CIS:
+            # * CIS Apache HTTP Server 2.4 Benchmark v2.4.1: 3.4 Ensure Apache Directories and Files Are Owned By Root (Automated)
             'Config file owner',
             check_config_ownership(
                 config_paths, stat_fixture, 'owner', 'root', severity_state
             ),
         ),
         (
+            # CIS:
+            # * CIS Apache HTTP Server 2.4 Benchmark v2.4.1: 3.5 Ensure the Group Is Set Correctly on Apache Directories and Files (Automated)
             'Config file group',
             check_config_ownership(
                 config_paths, stat_fixture, 'group', 'root', severity_state
             ),
         ),
         (
+            # CIS:
+            # * CIS Apache HTTP Server 2.4 Benchmark v2.4.1: 3.6 Ensure Other Write Access on Apache Directories and Files Is Restricted (Manual)
             'Config other write',
             check_config_other_write(config_paths, stat_fixture, severity_state),
         ),
         (
+            # CIS:
+            # * CIS Apache HTTP Server 2.4 Benchmark v2.4.1: 3.7 Ensure the Core Dump Directory Is Secured (Manual)
             'Core dump directory',
             check_secured_directory(
                 core_dump_dir,
@@ -1457,10 +1505,14 @@ def build_checks(data, severity_state):
             ),
         ),
         (
+            # CIS:
+            # * CIS Apache HTTP Server 2.4 Benchmark v2.4.1: 3.8 Ensure the Lock File Is Secured (Manual)
             'Lock file',
             check_mutex(run_cfg, document_root, stat_fixture, severity_state),
         ),
         (
+            # CIS:
+            # * CIS Apache HTTP Server 2.4 Benchmark v2.4.1: 3.9 Ensure the Pid File Is Secured (Manual)
             'Pid file',
             check_secured_directory(
                 run_cfg['pid_file'],
@@ -1471,6 +1523,8 @@ def build_checks(data, severity_state):
             ),
         ),
         (
+            # CIS:
+            # * CIS Apache HTTP Server 2.4 Benchmark v2.4.1: 3.10 Ensure the ScoreBoard File Is Secured (Manual)
             'ScoreBoard file',
             check_secured_directory(
                 score_board_file,
@@ -1520,6 +1574,8 @@ def build_checks(data, severity_state):
         )
     checks.append(
         (
+            # CIS:
+            # * CIS Apache HTTP Server 2.4 Benchmark v2.4.1: 5.8 Ensure the HTTP TRACE Method Is Disabled (Automated)
             'TRACE method',
             check_trace(
                 read_directive_values(config_paths, 'TraceEnable', directive_fixture),

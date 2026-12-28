@@ -499,27 +499,37 @@ def main():
 
     checks = [
         (
+            # CIS:
+            # * CIS Apache HTTP Server 2.4 Benchmark v2.4.1: 8.1 Ensure ServerTokens is Set to 'Prod' or 'ProductOnly' (Automated)
             'Server header',
             (None, f'not evaluated ({product})', FRONTED_DETAIL, None)
             if fronted
             else check_server_banner(error_response, severity_state),
         ),
         (
+            # CIS:
+            # * CIS Apache HTTP Server 2.4 Benchmark v2.4.1: 8.2 Ensure ServerSignature Is Not Enabled (Automated)
             'Server signature',
             check_server_signature(signature, severity_state),
         ),
         (
+            # CIS:
+            # * CIS Apache HTTP Server 2.4 Benchmark v2.4.1: 8.4 Ensure ETag Response Header Fields Do Not Include Inodes (Automated)
             'ETag inode',
             (None, 'not evaluated', FRONTED_DETAIL, None)
             if fronted
             else check_etag_inode(main_response, severity_state),
         ),
         (
+            # CIS:
+            # * CIS NGINX Benchmark v3.0.0: 2.5.4 Ensure the NGINX reverse proxy does not enable information disclosure (Manual)
             'Backend headers',
             check_backend_headers([error_response, main_response], severity_state),
         ),
         # Measured as it reaches the client, like the backend headers: a proxy in
         # front that refuses TRACE protects the Apache behind it.
+        # CIS:
+        # * CIS Apache HTTP Server 2.4 Benchmark v2.4.1: 5.8 Ensure the HTTP TRACE Method Is Disabled (Automated)
         ('TRACE method', check_trace(trace_response, severity_state)),
     ]
 

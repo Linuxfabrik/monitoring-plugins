@@ -432,16 +432,22 @@ def main():
 
     checks = [
         (
+            # CIS:
+            # * CIS NGINX Benchmark v3.0.0: 2.5.1 Ensure server_tokens directive is set to `off` (Manual)
             'Server header',
             (None, f'not evaluated ({product})', FRONTED_DETAIL, None)
             if fronted
             else check_server_banner(error_response, severity_state),
         ),
         (
+            # CIS:
+            # * CIS NGINX Benchmark v3.0.0: 2.5.2 Ensure default error and index.html pages do not reference NGINX (Manual)
             'Error page',
             check_error_page(footer, severity_state),
         ),
         (
+            # CIS:
+            # * CIS NGINX Benchmark v3.0.0: 2.5.4 Ensure the NGINX reverse proxy does not enable information disclosure (Manual)
             'Backend headers',
             check_backend_headers([error_response, main_response], severity_state),
         ),

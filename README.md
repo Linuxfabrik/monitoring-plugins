@@ -224,3 +224,8 @@ blog posts or via the [Show and tell category](https://github.com/Linuxfabrik/mo
 on GitHub Discussions is always welcome.
 
 There is no fixed roadmap. Milestones are driven by customer needs and by contributors' time.
+
+
+## Trademarks
+
+CIS Benchmarks is a trademark of the Center for Internet Security. This project is not affiliated with or endorsed by CIS.
