@@ -22,6 +22,10 @@ The inbound fixture is written by hand from the same line shapes, with
 documentation addresses, because driving a login failure needs a SASL backend
 that a container does not have.
 
+`rocky8-quiet-postfix.txt` is the mail log of a Rocky 8 host on which Dovecot
+2.3.16 restarted while Postfix 3.5.8 had no mail to handle, so it holds no line
+of Postfix at all.
+
 The fixtures are re-stamped before they are read, because a timestamp stored in
 the repository sits inside the rate window on the day it was captured and outside
 it on every day after.
@@ -43,6 +47,7 @@ import unittest
 
 sys.path.insert(0, '..')
 
+import lib.disk
 import lib.lftest
 import lib.logsource
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
@@ -67,6 +72,12 @@ postfix_logfile = _load_plugin_module()
 # allows itself to read outside /var/log.
 SCRATCH = tempfile.mkdtemp(prefix='postfix-logfile-', dir=HERE)
 atexit.register(shutil.rmtree, SCRATCH, True)
+
+# The check takes the start of Postfix from a PID file only where nobody but
+# root and the account it runs as can change that file. A checkout another
+# account owns, or one below a directory everybody may write to, cannot stand in
+# for `/var/spool/postfix`, and the cases that need one are skipped there.
+TRUSTED_TREE = lib.disk.resolve_trusted_path(SCRATCH, owners=[os.geteuid()])[0]
 
 # The head of a line as the two syslog daemons of the distributions write it.
 TRADITIONAL_TIMESTAMP_REGEX = re.compile(r'^\w{3} {1,2}\d{1,2} \d{2}:\d{2}:\d{2} ')
@@ -129,6 +140,26 @@ def aged(name, minutes_ago=180):
             head = f'{moved:%Y-%m-%dT%H:%M:%S.%f}' if iso else _stamp(moved)
             handle.write(f'{head} {line[len(body) :]}\n')
     return path
+
+
+def started_root(minutes_ago, kind='file'):
+    """Build a host tree whose Postfix master started `minutes_ago`.
+
+    The master writes its PID to `pid/master.pid` below the queue directory on
+    every start, so the age of that file is the age of the running Postfix.
+    `kind` makes the directory one everybody may write to.
+    """
+    root = os.path.join(SCRATCH, f'started-{minutes_ago}-{kind}')
+    pid_dir = os.path.join(root, 'var', 'spool', 'postfix', 'pid')
+    os.makedirs(pid_dir, exist_ok=True)
+    path = os.path.join(pid_dir, 'master.pid')
+    with open(path, 'w', encoding='utf-8') as handle:
+        handle.write('3031\n')
+    started = time.time() - minutes_ago * 60
+    os.utime(path, (started, started))
+    if kind == 'shared':
+        os.chmod(pid_dir, 0o777)  # nosec B103 - the unsafe mode is what is tested
+    return root
 
 
 def head_of(path, count):
@@ -332,6 +363,58 @@ CASES = [
         ],
     },
     {
+        # A mail log Dovecot wrote into while Postfix handled no mail. Without a
+        # PID file nothing says when Postfix started, so this may as well be the
+        # log of another server. The host tree keeps the test from looking at
+        # the Postfix of the machine it runs on.
+        'id': 'unknown-no-postfix-line-and-no-pid-file',
+        'params': [
+            f'--config-root={config_root("unit-rhel")}',
+            f'--server-log={aged("rocky8-quiet-postfix.txt")}',
+        ],
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['was written by Postfix, so this does not look like its log.'],
+    },
+    {
+        # Postfix has been running for two days and the log reaches back three
+        # hours: it had no mail to handle, and the log is the right one.
+        'id': 'ok-quiet-postfix-older-than-the-window',
+        'needs-trusted-tree': True,
+        'params': [
+            f'--config-root={started_root(2880)}',
+            f'--server-log={aged("rocky8-quiet-postfix.txt")}',
+        ],
+        'assert-retc': STATE_OK,
+        'assert-in': ['Postfix has logged nothing since it started at'],
+        'assert-not-in': ['was written by Postfix', '[WARNING]', '[CRITICAL]'],
+    },
+    {
+        # Postfix started an hour ago, inside the three hours the log covers,
+        # and logs every start: its line would be here if this were its log.
+        'id': 'unknown-postfix-started-within-the-window-but-left-no-line',
+        'needs-trusted-tree': True,
+        'params': [
+            f'--config-root={started_root(60)}',
+            f'--server-log={aged("rocky8-quiet-postfix.txt")}',
+        ],
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': [
+            'although Postfix started at',
+            'So this is not its log.',
+            '--server-log=systemd:postfix.service',
+        ],
+    },
+    {
+        # A PID file anybody could have put there says nothing about Postfix.
+        'id': 'unknown-pid-file-in-a-directory-others-can-write-to',
+        'params': [
+            f'--config-root={started_root(2880, "shared")}',
+            f'--server-log={aged("rocky8-quiet-postfix.txt")}',
+        ],
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['so this does not look like its log.'],
+    },
+    {
         # A named event and the rate it produces are two counts of two different
         # lines: the `connect to ...` that says what is wrong, and the
         # `status=deferred` that says how much mail it holds up.
@@ -487,6 +570,8 @@ def _assert_sources_last(test, combined):
 
 
 def _check_case(test, case):
+    if case.get('needs-trusted-tree') and not TRUSTED_TREE:
+        test.skipTest('this checkout cannot stand in for a root-owned queue directory')
     returncode, combined = _run(case['params'])
     test.assertEqual(
         returncode,

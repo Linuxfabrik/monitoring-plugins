@@ -29,7 +29,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122201'
+__version__ = '2026122801'
 
 DESCRIPTION = """Scans the log of the OpenSSH server for the events an administrator has to
 act on: a server that refused to start, a host key it could not load, a key file it refused
@@ -97,6 +97,18 @@ MAXLINES = 30000  # maximum log lines to consider from the end of the source
 # last rotation and an event from before it would stop being reported the moment
 # logrotate runs. One covers a daily rotation with room to spare.
 ROTATED_FILES = 1
+
+# Where sshd keeps its PID. It writes the file once it has taken its listening
+# sockets and removes it when it exits, so the file is as old as the listener
+# (`main()` in `sshd.c`, OpenSSH 10.x). Verified with OpenSSH 8.0p1 on Rocky 8,
+# 9.9p1 on Rocky 9, 9.6p1 on Ubuntu 24.04 and 10.0p2 on Debian 13: the file's
+# timestamp is the second systemd reports the unit active since, and a restart
+# renews it. All of them use this path, `/var/run` being a link to `/run`.
+PID_FILE = '/run/sshd.pid'
+# sshd logs `Server listening on` just before it writes its PID file, and syslog
+# stamps to the second, so a listener this many seconds younger than the first
+# line read still started before the window.
+LISTENING_MARGIN = 5
 
 # A problem sshd reports while it starts - an address it could not take, a host
 # key it could not load - is reported again on every start that still has it.
@@ -1385,24 +1397,49 @@ def main():
     # sshd names itself in every line it writes through syslog, so a window
     # without a single one of them is a source that holds something else. Saying
     # so beats reporting the green state a check would otherwise keep on the
-    # wrong source forever. A host nobody has logged into for as long as the
-    # window reaches back lands here as well, and the answer there is the same:
-    # name the source, and the check knows it is the right one.
+    # wrong source forever. A host nobody has connected to for as long as the
+    # window reaches back has no such line either, and there the source is the
+    # right one. What tells the two apart is when sshd started to listen: it
+    # logs every start, so a listener older than the first line read has nothing
+    # to show in this window, while a younger one would have left its start in it.
+    quiet_since = None
     if evaluated_cnt and not recognized_cnt:
+        # Only the fixed path is looked at, and only where nobody but root can
+        # change it. A host that moves the file with `PidFile`, or whose socket
+        # unit has not started sshd yet, has none there, and the start stays
+        # unknown.
+        listening_since, before_window = lib.logsource.started_before(
+            f'{args.CONFIG_ROOT}{PID_FILE}',
+            [item['lines'] for item in result['sources']],
+            margin=LISTENING_MARGIN,
+        )
+        if before_window:
+            quiet_since = listening_since
+    if evaluated_cnt and not recognized_cnt and quiet_since is None:
         if ack_conn is not None:
             lib.db_sqlite.close(ack_conn)
         # The unit this host runs sshd as, so the hint works as given on Debian
         # and Ubuntu too, where it is `ssh.service`.
         unit = get_unit(args.CONFIG_ROOT) or UNIT_CANDIDATES[0]
+        if before_window is False:
+            verdict = (
+                f'although sshd started to listen at '
+                f'{listening_since:%Y-%m-%d %H:%M}, within the time these lines '
+                f'cover, and logs every start. So this is not the log it writes '
+                f'into.'
+            )
+        else:
+            verdict = (
+                'so either this is not the log it writes into, or it has logged '
+                'nothing for as long as this window reaches back.'
+            )
         lib.base.oao(
             f'None of the {evaluated_cnt} '
             f'{lib.txt.pluralize("line", evaluated_cnt)} read from '
-            f'{source_label} was written by sshd, so either this is not the '
-            f'log it writes into, or it has logged nothing for as long as this '
-            f'window reaches back. sshd logs to the `AUTHPRIV` syslog '
-            f'facility unless `SyslogFacility` says otherwise; point '
-            f'`--server-log` at the file that facility ends up in, or at the '
-            f'unit in the journal (`--server-log=systemd:{unit}`).',
+            f'{source_label} was written by sshd, {verdict} sshd logs to the '
+            f'`AUTHPRIV` syslog facility unless `SyslogFacility` says otherwise; '
+            f'point `--server-log` at the file that facility ends up in, or at '
+            f'the unit in the journal (`--server-log=systemd:{unit}`).',
             STATE_UNKNOWN,
         )
 
@@ -1591,6 +1628,14 @@ def main():
         recommendations.append(
             f'Set `LogLevel {MINIMUM_LOG_LEVEL}` in the sshd configuration, which'
             f' is its default, or this check has next to nothing to read'
+        )
+
+    # A window without a line of sshd on a host whose sshd is older than the
+    # window: said, so the quiet report is read as what it is.
+    if quiet_since is not None:
+        facts.append(
+            f'sshd has logged nothing since it started to listen at '
+            f'{quiet_since:%Y-%m-%d %H:%M}'
         )
 
     if result['notice']:

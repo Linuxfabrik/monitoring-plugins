@@ -401,7 +401,7 @@ Read 74 lines from 1 source:
 * WARN if the log file is configured but is not an existing regular file.
 * WARN if a log this check was told to read could not be read at all. The run goes on with the other sources rather than reporting the state of the ones that happened to work.
 * If the most recent 30000 lines read per source reach back less far than `--lookback`, the output says so and recommends a shorter `--lookback`, without changing the state. Every rate is then counted over a shorter stretch of time than its thresholds assume and counts low, so a burst that matters could stay below them.
-* UNKNOWN if not a single line in the window was written by Postfix. The source is then something else, the log of the application that hands its mail over for example.
+* UNKNOWN if not a single line in the window was written by Postfix, although other programs wrote into it. The source is then something else, the log of the application that hands its mail over for example. A Postfix that handled no mail for as long as the window reaches back stays OK instead: it logs every start, so one that has been running for longer than the window has had nothing to log, and the summary says since when. The check takes that moment from `/var/spool/postfix/pid/master.pid`; a Postfix instance with another `queue_directory` is UNKNOWN in both cases.
 * UNKNOWN if no log could be determined at all.
 * OK if the log file is empty, which is what a log looks like right after logrotate ran.
 * OK with `--no-match-severity` at its default when `--match` dropped every line; set it to `warn`, `crit` or `unknown` to have a filter that matches nothing reported instead.

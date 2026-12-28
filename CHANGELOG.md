@@ -198,6 +198,7 @@ Monitoring Plugins:
 * nfs-mounts: A server that denies access to the monitoring user no longer makes its mounts "not usable".
 * openstack-cinder-list, openstack-nova-list: Ages ("14m ago") and grace periods are no longer off by the UTC offset of the host.
 * openstack-swift-stat: Containers left unread because the time ran out are no longer reported as unreadable.
+* postfix-logfile, sshd-logfile: A host that handled no mail or saw no login for days no longer ends in UNKNOWN.
 * postfix-logfile: No longer alerts after a reboot because the queue was asked for while Postfix was stopped.
 * redfish-logservices: Multi-line entries stay on one line.
 * redfish-memory: Slot column filled on HPE iLO ([#1723](https://github.com/Linuxfabrik/monitoring-plugins/issues/1723)).

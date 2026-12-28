@@ -29,7 +29,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122202'
+__version__ = '2026122801'
 
 DESCRIPTION = """Scans the Postfix mail log for the events an administrator has to act on,
 on both sides of the server. Outbound: mail that could not be delivered, a relay host that
@@ -100,6 +100,15 @@ MAXLINES = 30000  # maximum log lines to consider from the end of the source
 # last rotation and an event from before it would stop being reported the moment
 # logrotate runs. One covers a daily rotation with room to spare.
 ROTATED_FILES = 1
+
+# Where the Postfix master keeps its PID. It writes the file on every start,
+# before it logs `daemon started`, and leaves it alone on a reload, so the file
+# is as old as the last start (`main()` in `master.c`, Postfix 3.12). Verified
+# with Postfix 3.5.8 on Rocky 8 and 3.10.13 on Debian 13: the file's timestamp is
+# the second systemd reports the unit active since. The path is `pid/master.pid`
+# below `queue_directory`, which both leave at this default; an instance with a
+# queue directory of its own is not found here.
+PID_FILE = '/var/spool/postfix/pid/master.pid'
 
 # A start Postfix refused is reported by every start that still has the
 # problem, so one older than the last start or reload and not logged again since
@@ -1500,15 +1509,38 @@ def main():
     # one of them is a source that holds something else - the mail log of another
     # server, or a log of the application that hands its mail over. Saying so
     # beats reporting the green state a check would otherwise keep on the wrong
-    # source forever.
+    # source forever. A Postfix that handled no mail for as long as the window
+    # reaches back has no such line either, while other programs of the `MAIL`
+    # facility kept writing, and there the source is the right one. What tells
+    # the two apart is when Postfix started: it logs every start, so one older
+    # than the first line read has nothing to show in this window, while a
+    # younger one would have left its start in it.
+    quiet_since = None
     if evaluated_cnt and not recognized_cnt:
+        # Only the fixed path is looked at, and only where nobody but root can
+        # change it.
+        started, before_window = lib.logsource.started_before(
+            f'{args.CONFIG_ROOT}{PID_FILE}',
+            [item['lines'] for item in result['sources']],
+        )
+        if before_window:
+            quiet_since = started
+    if evaluated_cnt and not recognized_cnt and quiet_since is None:
         if ack_conn is not None:
             lib.db_sqlite.close(ack_conn)
+        if before_window is False:
+            verdict = (
+                f'although Postfix started at {started:%Y-%m-%d %H:%M}, within '
+                f'the time these lines cover, and logs every start. So this is '
+                f'not its log.'
+            )
+        else:
+            verdict = 'so this does not look like its log.'
         lib.base.oao(
             f'None of the {evaluated_cnt} '
             f'{lib.txt.pluralize("line", evaluated_cnt)} read from '
-            f'{source_label} was written by Postfix, so this does not look like '
-            f'its log. Postfix logs to the `MAIL` syslog facility unless '
+            f'{source_label} was written by Postfix, {verdict} '
+            f'Postfix logs to the `MAIL` syslog facility unless '
             f'`maillog_file` says otherwise; point `--server-log` at the file '
             f'that facility ends up in, or at the unit in the journal '
             f'(`--server-log=systemd:postfix.service`, on Debian and Ubuntu '
@@ -1688,6 +1720,14 @@ def main():
         if last is not None:
             fact += f' (last: {last:%Y-%m-%d %H:%M:%S})'
         facts.append(fact)
+
+    # A window without a line of Postfix on a host whose Postfix is older than
+    # the window: said, so the quiet report is read as what it is.
+    if quiet_since is not None:
+        facts.append(
+            f'Postfix has logged nothing since it started at '
+            f'{quiet_since:%Y-%m-%d %H:%M}'
+        )
 
     if result['notice']:
         facts.append(result['notice'].rstrip('.'))

@@ -42,6 +42,7 @@ import unittest
 
 sys.path.insert(0, '..')
 
+import lib.disk
 import lib.lftest
 import lib.logsource
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
@@ -66,6 +67,12 @@ sshd_logfile = _load_plugin_module()
 # allows itself to read outside /var/log.
 SCRATCH = tempfile.mkdtemp(prefix='sshd-logfile-', dir=HERE)
 atexit.register(shutil.rmtree, SCRATCH, True)
+
+# The check takes the start of sshd from a PID file only where nobody but root
+# and the account it runs as can change that file. A checkout another account
+# owns, or one below a directory everybody may write to, cannot stand in for
+# `/run`, and the cases that need one are skipped there.
+TRUSTED_TREE = lib.disk.resolve_trusted_path(SCRATCH, owners=[os.geteuid()])[0]
 
 # The head of a line as the two syslog daemons of the distributions write it.
 TRADITIONAL_TIMESTAMP_REGEX = re.compile(r'^\w{3} {1,2}\d{1,2} \d{2}:\d{2}:\d{2} ')
@@ -129,6 +136,28 @@ def aged(name, minutes_ago=180):
             head = f'{moved:%Y-%m-%dT%H:%M:%S.%f}' if iso else _stamp(moved)
             handle.write(f'{head} {line[len(body) :]}\n')
     return path
+
+
+def listening_root(minutes_ago, kind='file'):
+    """Build a host tree whose sshd started to listen `minutes_ago`.
+
+    sshd keeps its PID in `/run/sshd.pid` from the moment it listens, so the age
+    of that file is the age of the listener. `kind` puts something else than a
+    regular file there, or makes `/run` a directory everybody may write to.
+    """
+    root = os.path.join(SCRATCH, f'listening-{minutes_ago}-{kind}')
+    os.makedirs(os.path.join(root, 'run'), exist_ok=True)
+    path = os.path.join(root, 'run', 'sshd.pid')
+    if kind == 'directory':
+        os.makedirs(path, exist_ok=True)
+        return root
+    with open(path, 'w', encoding='utf-8') as handle:
+        handle.write('1119\n')
+    started = time.time() - minutes_ago * 60
+    os.utime(path, (started, started))
+    if kind == 'shared':
+        os.chmod(os.path.join(root, 'run'), 0o777)  # nosec B103 - what is tested
+    return root
 
 
 def head_of(path, count):
@@ -306,13 +335,81 @@ CASES = [
         'assert-in': ['--lookback must be at least 1 second.'],
     },
     {
+        # Without a PID file nothing says when sshd started, so a log without a
+        # line of it may be the wrong log. The host tree keeps the test from
+        # looking at the sshd of the machine it runs on.
         'id': 'unknown-source-holds-no-sshd-line',
-        'params': [f'--server-log={aged("not-an-sshd-log.txt")}'],
+        'params': [
+            f'--config-root={config_root("nothing")}',
+            f'--server-log={aged("not-an-sshd-log.txt")}',
+        ],
         'assert-retc': STATE_UNKNOWN,
         'assert-in': [
             'was written by sshd, so either this is not the log it writes into',
             'AUTHPRIV',
         ],
+    },
+    {
+        # sshd has been listening for two days and the log reaches back three
+        # hours: a host nobody connected to, not a wrong log (the sudo and PAM
+        # lines of other programs keep arriving in the same file).
+        'id': 'ok-quiet-host-whose-sshd-is-older-than-the-window',
+        'needs-trusted-tree': True,
+        'params': [
+            f'--config-root={listening_root(2880)}',
+            f'--server-log={aged("not-an-sshd-log.txt")}',
+        ],
+        'assert-retc': STATE_OK,
+        'assert-in': ['sshd has logged nothing since it started to listen at'],
+        'assert-not-in': ['was written by sshd', '[WARNING]', '[CRITICAL]'],
+    },
+    {
+        # sshd started an hour ago, inside the three hours the log covers, and
+        # logs every start: its line would be here if this were its log.
+        'id': 'unknown-sshd-started-within-the-window-but-left-no-line',
+        'needs-trusted-tree': True,
+        'params': [
+            f'--config-root={listening_root(60)}',
+            f'--server-log={aged("not-an-sshd-log.txt")}',
+        ],
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': [
+            'although sshd started to listen at',
+            'So this is not the log it writes into.',
+            'AUTHPRIV',
+        ],
+    },
+    {
+        # The listener is two seconds younger than the first line read: sshd
+        # logs its start just before it writes the PID file, and syslog stamps
+        # to the second, so that start is still one from before the window.
+        'id': 'ok-sshd-started-seconds-after-the-first-line-read',
+        'needs-trusted-tree': True,
+        'params': [
+            f'--config-root={listening_root(180 - 2 / 60)}',
+            f'--server-log={aged("not-an-sshd-log.txt")}',
+        ],
+        'assert-retc': STATE_OK,
+        'assert-in': ['sshd has logged nothing since it started to listen at'],
+    },
+    {
+        # A PID file anybody could have put there says nothing about sshd.
+        'id': 'unknown-pid-file-in-a-directory-others-can-write-to',
+        'params': [
+            f'--config-root={listening_root(2880, "shared")}',
+            f'--server-log={aged("not-an-sshd-log.txt")}',
+        ],
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['so either this is not the log it writes into'],
+    },
+    {
+        'id': 'unknown-pid-file-is-a-directory',
+        'params': [
+            f'--config-root={listening_root(2880, "directory")}',
+            f'--server-log={aged("not-an-sshd-log.txt")}',
+        ],
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['so either this is not the log it writes into'],
     },
     {
         # The hint names the unit the way the host runs it: on Debian and Ubuntu
@@ -515,6 +612,8 @@ def _assert_sources_last(test, combined):
 
 
 def _check_case(test, case):
+    if case.get('needs-trusted-tree') and not TRUSTED_TREE:
+        test.skipTest('this checkout cannot stand in for a root-owned /run')
     returncode, combined = _run(case['params'])
     test.assertEqual(
         returncode,
