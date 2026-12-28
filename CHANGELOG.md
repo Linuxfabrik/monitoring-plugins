@@ -200,6 +200,7 @@ Monitoring Plugins:
 * redfish-logservices: Multi-line entries stay on one line.
 * redfish-memory: Slot column filled on HPE iLO ([#1723](https://github.com/Linuxfabrik/monitoring-plugins/issues/1723)).
 * redfish-sensors: No false alarms from GPU energy counters and -1 thresholds, no leading underscore in iLO 5 fan perfdata ([#1722](https://github.com/Linuxfabrik/monitoring-plugins/issues/1722)).
+* redis-status, valkey-status: `--tls` trusts the CA certificates of the system unless `--cacert` is given, instead of failing without `/etc/pki/tls/certs/rootCA.pem` ([#1635](https://github.com/Linuxfabrik/monitoring-plugins/issues/1635))
 * restic-snapshots: The age of a snapshot is right when the backup host and the monitoring host are in different time zones.
 * rpm-updates: Lists packages with a dot in their name, such as `python3.13`, under their own name and version.
 * scanrootkit: No longer reports WP-CLI (`/usr/bin/wp`) as RH-Sharpe's rootkit.

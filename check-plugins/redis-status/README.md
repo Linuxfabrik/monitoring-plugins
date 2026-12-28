@@ -17,7 +17,7 @@ Monitors a Redis server via the `INFO` command, reporting memory usage, fragment
 
 * Executes `redis-cli info default` against the target Redis instance
 * Connects via hostname/port (default: 127.0.0.1:6379) or Unix socket
-* Supports authentication (username/password) and TLS connections
+* Supports authentication (username/password) and TLS connections, verified against the CA certificates of the system or the one given with `--cacert`
 * Reads OS-level settings from `/proc/sys/vm/overcommit_memory`, `/sys/kernel/mm/transparent_hugepage/enabled`, `/proc/sys/net/core/somaxconn`, and `/proc/sys/net/ipv4/tcp_max_syn_backlog`
 
 
@@ -57,8 +57,9 @@ options:
   -h, --help            show this help message and exit
   -V, --version         show program's version number and exit
   --always-ok           Always returns OK.
-  --cacert CACERT       CA certificate file for TLS verification. Requires
-                        `--tls`. Default: /etc/pki/tls/certs/rootCA.pem
+  --cacert CACERT       CA certificate file to verify the server certificate
+                        against, instead of the CA certificates the system
+                        trusts. Requires `--tls`.
   -c, --critical CRIT   CRIT threshold for memory usage as a percentage.
                         Default: >= None
   -H, --hostname HOSTNAME
@@ -186,6 +187,14 @@ Latest info can be found [here](https://redis.io/commands/INFO).
 ### `Failed to authenticate`
 
 `redis-cli` reports a refused login with exit code 0, so the plugin reads the answer. Redis requires a password (`requirepass` or an ACL user) and none was given: pass it with `--password`, and the account with `--username` if it is an ACL user. Redis rejected the credentials: check `--username` and `--password` against the `requirepass` or `user` line of the Redis configuration. The state is UNKNOWN, because the check cannot say anything about the server without logging in.
+
+### `Invalid CA Certificate File/Directory`
+
+`redis-cli` cannot read the file given with `--cacert`. Point `--cacert` at the CA certificate that signed the server certificate, readable by the user running the plugin, or leave it out if the server certificate comes from a CA the system trusts.
+
+### `certificate verify failed`
+
+The server certificate is not signed by a CA the system trusts, or not by the one given with `--cacert`. For a private CA, pass its certificate with `--cacert` or add it to the trust store of the system.
 
 ### `vm.overcommit_memory is not set to 1`
 

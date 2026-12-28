@@ -28,7 +28,7 @@ from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 __author__ = """
 Linuxfabrik GmbH, Zurich/Switzerland;
 """
-__version__ = '2026120802'
+__version__ = '2026122701'
 
 DESCRIPTION = """Monitors a Redis server via the INFO command. Reports memory usage, fragmentation
 ratio, keyspace hit rate, connected clients, replication status, and persistence state.
@@ -37,7 +37,6 @@ client and replica buffers, Lua scripts) once it takes a relevant share of the m
 replicas falling back to a full sync, and on OS-level misconfigurations such as
 overcommit and transparent huge pages."""
 
-DEFAULT_CACERT = '/etc/pki/tls/certs/rootCA.pem'
 DEFAULT_CRIT = None
 DEFAULT_HOSTNAME = '127.0.0.1'
 DEFAULT_IGNORE_MAXMEMORY0 = False
@@ -82,11 +81,10 @@ def parse_args():
 
     parser.add_argument(
         '--cacert',
-        help='CA certificate file for TLS verification. '
-        'Requires `--tls`. '
-        'Default: %(default)s',
+        help='CA certificate file to verify the server certificate against, '
+        'instead of the CA certificates the system trusts. '
+        'Requires `--tls`.',
         dest='CACERT',
-        default=DEFAULT_CACERT,
     )
 
     parser.add_argument(
@@ -405,7 +403,15 @@ def main():
             base_cmd += ['--user', args.USERNAME]
         env = {'REDISCLI_AUTH': args.PASSWORD}
     if args.TLS:
-        base_cmd += ['--tls', '--cacert', args.CACERT]
+        base_cmd.append('--tls')
+        # Without `--cacert`, `redis-cli` verifies the server certificate against the
+        # CA certificates the system trusts, which is what a server with a certificate
+        # from a public CA needs (a managed cloud service, for example). A `--cacert`
+        # file it cannot read ends in "Invalid CA Certificate File/Directory".
+        # Verified with redis-cli 6.2.24 on Rocky 9, and against cliSecureConnection()
+        # in src/redis-cli.c (Redis 6.0) and src/cli_common.c (Redis 6.2 and later).
+        if args.CACERT:
+            base_cmd += ['--cacert', args.CACERT]
 
     # fetch data using `x-cli info default`
     if args.TEST is None:
