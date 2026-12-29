@@ -110,7 +110,7 @@ https://linuxfabrik.github.io/monitoring-plugins/check-plugins/mongodb-feature-c
 Output:
 
 ```text
-MongoDB v8.0.38, featureCompatibilityVersion 8.0
+MongoDB v8.0.38, data files are on the format of 8.0 (featureCompatibilityVersion), upgrade is complete
 ```
 
 The binaries were upgraded from 7.0 to 8.0, but the featureCompatibilityVersion was not raised:

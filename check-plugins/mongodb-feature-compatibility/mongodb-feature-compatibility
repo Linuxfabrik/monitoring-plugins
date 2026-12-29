@@ -22,7 +22,7 @@ import lib.shell
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026112601'
+__version__ = '2026122901'
 
 DESCRIPTION = """Checks whether the featureCompatibilityVersion of a MongoDB server matches the
 release of the running binaries. Alerts if it is lower, which means that an upgrade or a
@@ -346,13 +346,19 @@ def main():
 
     # build the message
     msg = f'MongoDB v{installed_version}, featureCompatibilityVersion {fcv_version}'
-    if transition:
+    if state == STATE_OK:
+        # the two bare values leave the comparison to the reader, so say the result
+        msg = (
+            f'MongoDB v{installed_version}, data files are on the format of'
+            f' {fcv_version} (featureCompatibilityVersion), upgrade is complete'
+        )
+    elif transition:
         msg += (
             f', {transition} from {source_version} to {target_version} not finished'
             f'{lib.base.state2str(state, prefix=" ")}'
         )
         msg_body = f'Finish it with {set_fcv_command(target_version, binary_release)}.'
-    elif state != STATE_OK:
+    else:
         msg += lib.base.state2str(state, prefix=' ')
         msg_body = (
             f'It is lower than the release of the binaries, {binary_release_str}. '
