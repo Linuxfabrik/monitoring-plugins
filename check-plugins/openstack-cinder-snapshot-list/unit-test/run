@@ -1,0 +1,289 @@
+#!/usr/bin/env python3
+import sys
+
+sys.path.insert(0, '..')
+
+import datetime
+import os
+import re
+import unittest
+
+import lib.lftest
+from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
+
+# The API dates everything in UTC. Pin a zone that is never UTC, so an age worked
+# out against local time shows up on a CI runner in UTC as well; the plugin
+# inherits it.
+os.environ['TZ'] = 'Europe/Zurich'
+
+# Where the fixtures come from: `no-snapshots` and `one-available` are what the
+# Block Storage API of a public cloud (Cinder behind Keystone v3) answered for a
+# project without and with a snapshot, ids replaced. The same run showed the
+# snapshot as `creating` (no `updated_at`, progress 0%) and `deleting`;
+# `mixed-statuses` puts those two answers next to `error`, `error_deleting` and
+# `backing-up`, which an ordinary account cannot bring about on purpose and which
+# were therefore set by hand on the captured snapshot.
+
+
+# How long ago a timestamp lies is told against today, so the fixture is copied with
+# its timestamps set to 14 minutes ago, in UTC, as the API reports them. The copy
+# lives below unit-test/, the only place `--test` reads from, in a directory of this
+# process, so parallel runs do not delete each other's files.
+def _age(pattern):
+    """Return a change that sets the timestamps `pattern` finds to 14 minutes ago."""
+    stamp = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(
+        minutes=14
+    )
+    return lambda text: re.sub(
+        pattern, lambda m: f'{m.group(1)}{stamp:%Y-%m-%dT%H:%M:%S.%f}"', text
+    )
+
+
+JUST_TAKEN = lib.lftest.shift_fixture(
+    'one-available', _age(r'("(?:created|updated)_at": ")[^"]+"')
+)
+
+TESTS = [
+    {
+        'id': 'ok-no-snapshots',
+        'test': 'stdout/no-snapshots,,0',
+        'params': '',
+        'assert-retc': STATE_OK,
+        'assert-in': ['0 snapshots checked'],
+        # An empty project must not invent an oldest snapshot or a size.
+        'assert-not-in': ['Oldest snapshot', 'captured'],
+    },
+    {
+        # The snapshot taken before a change and never removed: it occupies storage
+        # and keeps its volume from being deleted.
+        'id': 'warn-a-snapshot-from-months-ago-was-forgotten',
+        'test': 'stdout/one-available,,0',
+        'params': '',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['1 snapshot checked: 1 available', '20.0GiB of volumes captured'],
+        'assert-regex': r'web01--before-upgrade.*available \[WARNING\]',
+    },
+    {
+        # One taken a moment ago belongs to a change that is still under way.
+        'id': 'ok-a-snapshot-just-taken-is-within-the-grace',
+        'test': f'{JUST_TAKEN},,0',
+        'params': '',
+        'assert-retc': STATE_OK,
+        'assert-in': ['1 available'],
+        'assert-not-in': ['[WARNING]'],
+    },
+    {
+        # `0D` is "report every snapshot there is".
+        'id': 'warn-grace-of-zero-warns-immediately',
+        'test': f'{JUST_TAKEN},,0',
+        'params': '--grace-available=0D',
+        'assert-retc': STATE_WARN,
+        'assert-regex': r'available \[WARNING\]',
+    },
+    {
+        # A project that keeps snapshots as its backup says so.
+        'id': 'ok-available-lowered-by-severity',
+        'test': 'stdout/one-available,,0',
+        'params': '--severity=available,ok',
+        'assert-retc': STATE_OK,
+        'assert-not-in': ['[WARNING]'],
+    },
+    {
+        # The age is the distance to now in UTC, whatever zone the host is in. Read
+        # as local time, it would be off by the UTC offset: 1h 14m in winter.
+        'id': 'ok-the-age-does-not-depend-on-the-time-zone',
+        'test': f'{JUST_TAKEN},,0',
+        'params': '',
+        'assert-retc': STATE_OK,
+        'assert-regex': r'Oldest snapshot taken [0-9: -]+ UTC \(14m( \d+s)? ago\)\.',
+        'assert-not-in': ['1h 14m', '2h 14m'],
+    },
+    {
+        # ... and so does the grace period: 14 minutes are within 30, which an age
+        # off by the UTC offset would not be.
+        'id': 'ok-the-grace-does-not-depend-on-the-time-zone',
+        'test': f'{JUST_TAKEN},,0',
+        'params': '--grace-available=30m',
+        'assert-retc': STATE_OK,
+        'assert-not-in': ['[WARNING]'],
+    },
+    {
+        'id': 'crit-snapshots-in-error',
+        'test': 'stdout/mixed-statuses,,0',
+        'params': '',
+        'assert-retc': STATE_CRIT,
+        'assert-regex': r'db01--broken.*error \[CRITICAL\]',
+        'assert-in': [
+            # worst status first
+            '6 snapshots checked: 1 error, 1 error_deleting, 1 available',
+            'error_deleting [CRITICAL]',
+            '145.0GiB of volumes captured',
+            'Oldest snapshot taken 2026-06-01 08:00:00 UTC',
+            "'total'=6;;;0",
+            "'error'=1;;;0;6",
+            "'size'=155692564480B;;;0",
+        ],
+    },
+    {
+        'id': 'warn-without-the-broken-snapshots',
+        'test': 'stdout/mixed-statuses,,0',
+        'params': '--ignore=^db01--',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['4 snapshots checked'],
+        'assert-not-in': ['[CRITICAL]', 'db01--'],
+    },
+    {
+        # A lost create, a lost delete and a backup that never finished, all from
+        # August: stuck.
+        'id': 'warn-transitional-for-months-is-stuck',
+        'test': 'stdout/mixed-statuses,,0',
+        'params': '--ignore=^db01-- --severity=available,ok',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            'creating [WARNING]',
+            'deleting [WARNING]',
+            'backing-up [WARNING]',
+        ],
+    },
+    {
+        # The grace period is set far beyond any age this fixture can reach, so the
+        # case does not start failing as the calendar moves on.
+        'id': 'ok-transitional-within-a-long-grace',
+        'test': 'stdout/mixed-statuses,,0',
+        'params': '--ignore=^db01-- --severity=available,ok --grace-transitional=9999W',
+        'assert-retc': STATE_OK,
+        'assert-in': ['1 creating', '1 deleting', '1 backing-up'],
+        'assert-not-in': ['[WARNING]'],
+    },
+    {
+        # The Block Storage API leaves `updated_at` empty until the snapshot changes
+        # for the first time, so a snapshot that never left `creating` is dated by
+        # its creation instead of being excused.
+        'id': 'warn-creating-without-an-update-is-dated-by-its-creation',
+        'test': 'stdout/mixed-statuses,,0',
+        'params': '--match=^app01--new$',
+        'assert-retc': STATE_WARN,
+        'assert-regex': r'app01--new.*creating \[WARNING\]',
+    },
+    {
+        # `--severity` decides whether a status counts at all, the grace period only
+        # how long a status that counts is held back.
+        'id': 'crit-severity-raises-a-stuck-delete',
+        'test': 'stdout/mixed-statuses,,0',
+        'params': '--match=^app01--old$ --severity=deleting,crit',
+        'assert-retc': STATE_CRIT,
+        'assert-regex': r'deleting \[CRITICAL\]',
+    },
+    {
+        'id': 'warn-error-lowered-by-severity-is-not-held-to-a-grace',
+        'test': 'stdout/mixed-statuses,,0',
+        'params': (
+            '--match=^db01--broken$ --severity=ERROR,warn --grace-transitional=9999W'
+        ),
+        'assert-retc': STATE_WARN,
+        'assert-regex': r'error \[WARNING\]',
+    },
+    {
+        # A snapshot needs no name; an unnamed one is listed by its id.
+        'id': 'warn-an-unnamed-snapshot-is-listed-by-its-id',
+        'test': 'stdout/mixed-statuses,,0',
+        'params': '--match=^66666666-',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['66666666-6666-4666-8666-666666666666', '1 backing-up'],
+    },
+    {
+        # A status a later Cinder release adds must be reported, not crash the
+        # check, and must not be silently rated OK.
+        'id': 'unknown-status-cinder-gained-later',
+        'test': 'stdout/unrated-status,,0',
+        'params': '',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['1 migrating', 'migrating [UNKNOWN]'],
+    },
+    {
+        'id': 'crit-brief-keeps-only-the-rows-that-count',
+        'test': 'stdout/mixed-statuses,,0',
+        'params': '--brief --no-perfdata --grace-transitional=9999W',
+        'assert-retc': STATE_CRIT,
+        'assert-in': ['db01--broken', 'db01--cannot-remove', 'web01--before-upgrade'],
+        'assert-not-in': ['app01--new', 'app01--old', "'total'="],
+    },
+    {
+        'id': 'warn-the-default-table-is-short',
+        'test': 'stdout/one-available,,0',
+        'params': '',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['Name', 'Volume size', 'Created (UTC)', 'Status'],
+        'assert-not-in': ['Volume ID', 'Updated (UTC)'],
+    },
+    {
+        'id': 'warn-lengthy-adds-the-ids-and-the-last-update',
+        'test': 'stdout/one-available,,0',
+        'params': '--lengthy',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            'Volume ID',
+            'aaaaaaaa-aaaa-4aaa-8aaa-111111111111',
+            '11111111-1111-4111-8111-111111111111',
+            'Updated (UTC)',
+        ],
+    },
+    {
+        'id': 'ok-always-ok-masks-crit',
+        'test': 'stdout/mixed-statuses,,0',
+        'params': '--always-ok',
+        'assert-retc': STATE_OK,
+        'assert-in': ['error [CRITICAL]'],
+    },
+    {
+        'id': 'ok-every-snapshot-filtered-out',
+        'test': 'stdout/mixed-statuses,,0',
+        'params': '--match=^nothing-like-this$',
+        'assert-retc': STATE_OK,
+        'assert-in': ['6 snapshots in this project', '--match'],
+    },
+    {
+        'id': 'warn-every-snapshot-filtered-out-with-no-match-severity',
+        'test': 'stdout/mixed-statuses,,0',
+        'params': '--match=^nothing-like-this$ --no-match-severity=warn',
+        'assert-retc': STATE_WARN,
+    },
+    {
+        'id': 'unknown-severity-names-an-unknown-status',
+        'test': 'stdout/one-available,,0',
+        'params': '--severity=in-use,ok',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['unknown snapshot status "in-use"', 'error_deleting'],
+    },
+    {
+        'id': 'unknown-severity-names-an-unknown-state',
+        'test': 'stdout/one-available,,0',
+        'params': '--severity=available,fine',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['unknown state "fine"'],
+    },
+    {
+        'id': 'unknown-severity-without-a-state',
+        'test': 'stdout/one-available,,0',
+        'params': '--severity=available',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['Expected `STATUS,STATE`'],
+    },
+    {
+        'id': 'unknown-match-that-does-not-compile',
+        'test': 'stdout/one-available,,0',
+        'params': '--match=[unclosed',
+        'assert-retc': STATE_UNKNOWN,
+    },
+]
+
+
+class TestCheck(unittest.TestCase):
+    check = '../openstack-cinder-snapshot-list'
+
+
+lib.lftest.attach_tests(TestCheck, TESTS)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -37,6 +37,7 @@ Monitoring Plugins:
 * mongodb-feature-compatibility: Warns when the featureCompatibilityVersion of MongoDB shows an unfinished upgrade or downgrade.
 * mongodb-version: Warns when MongoDB is end-of-life or a newer release is available.
 * nextcloud-notify-push: Warns when the push server of the Nextcloud app notify_push cannot be reached, gets no events or is misconfigured.
+* openstack-cinder-snapshot-list: Warns about forgotten, failed and stuck Cinder snapshots of an OpenStack project. ([#1860](https://github.com/Linuxfabrik/monitoring-plugins/issues/1860))
 * regula-health: Warns when a Regula Document Reader or Face SDK service does not answer or has no valid license.
 * regula-version: Warns when a Regula Document Reader or Face SDK service lags behind the vendor's releases for too long.
 * rpm-database: Warns when the RPM database is broken, which stops dnf, yum and zypper.
