@@ -110,20 +110,20 @@ CASES = [
         # copytruncate leaves an empty log right after logrotate ran. The window
         # still spans the rotation, or an empty file would hide what the
         # predecessor holds until the first line lands in the live file.
-        'id': 'crit-empty-log-does-not-hide-the-rotated-one',
+        'id': 'warn-empty-log-does-not-hide-the-rotated-one',
         'params': [f'--server-log={fixture("rotated-empty/error_log")}'],
-        'assert-retc': STATE_CRIT,
+        'assert-retc': STATE_WARN,
         'assert-in': ['error_log.1`', '1 worker saturation'],
     },
     {
         # AH00484 and AH10159 are logged once per server start each, so a
         # pressure warning after a saturation is the tail of the same peak and
         # gets no advice of its own.
-        'id': 'crit-saturation-then-pressure-advises-once',
+        'id': 'warn-saturation-then-pressure-advises-once',
         'params': [f'--server-log={fixture("rocky10-saturation-then-pressure.txt")}'],
-        'assert-retc': STATE_CRIT,
+        'assert-retc': STATE_WARN,
         'assert-in': [
-            '1 worker saturation [CRITICAL], 1 worker pressure warning [WARNING]',
+            '1 worker saturation [WARNING], 1 worker pressure warning [WARNING]',
             'many requests from one address in the access log',
         ],
         'assert-not-in': ['before the next traffic peak'],
@@ -142,9 +142,9 @@ CASES = [
         # Apache logs a child that died on a signal at `notice` and a saturated
         # server at `error`, so neither the level alone nor the state alone says
         # what happened.
-        'id': 'crit-busy-server-names-every-event',
+        'id': 'warn-busy-server-names-every-event',
         'params': [f'--server-log={fixture("rocky9-busy-server.txt")}'],
-        'assert-retc': STATE_CRIT,
+        'assert-retc': STATE_WARN,
         'assert-in': [
             '1 child crash',
             '1 worker saturation',
@@ -168,11 +168,11 @@ CASES = [
         # the state lasts (no once-only flag, unlike the MaxRequestWorkers
         # message), so the eight lines of this journal are one event, and its
         # advice is about ServerLimit: MaxRequestWorkers was never reached.
-        'id': 'crit-scoreboard-full-is-one-event-and-names-serverlimit',
+        'id': 'warn-scoreboard-full-is-one-event-and-names-serverlimit',
         'params': [f'--server-log={fixture("rocky8-scoreboard-full-journal.txt")}'],
-        'assert-retc': STATE_CRIT,
+        'assert-retc': STATE_WARN,
         'assert-in': [
-            '1 worker saturation [CRITICAL]',
+            '1 worker saturation [WARNING]',
             'Raise `ServerLimit` above `MaxRequestWorkers` / `ThreadsPerChild`',
             "'apache_httpd_worker_saturations'=1",
         ],
@@ -185,9 +185,9 @@ CASES = [
         # Apache has not reworded any of these messages between the oldest
         # release an enterprise distribution still ships and the current one, so
         # the same run captured from httpd 2.4.37 has to yield the same counts.
-        'id': 'crit-busy-server-on-httpd-2437',
+        'id': 'warn-busy-server-on-httpd-2437',
         'params': [f'--server-log={fixture("rocky8-busy-server.txt")}'],
-        'assert-retc': STATE_CRIT,
+        'assert-retc': STATE_WARN,
         'assert-in': [
             '1 child crash',
             '1 worker saturation',
@@ -367,14 +367,14 @@ CASES = [
     },
     {
         # Filtering the proxy lines out takes the proxy failures with them; the
-        # saturation the same log holds is untouched and keeps the check red.
-        'id': 'crit-ignore-drops-the-proxy-lines',
+        # saturation the same log holds is untouched and keeps the check at WARN.
+        'id': 'warn-ignore-drops-the-proxy-lines',
         'params': [
             f'--server-log={fixture("rocky9-busy-server.txt")}',
             '--ignore=ah00957',
             '--ignore=ah01114',
         ],
-        'assert-retc': STATE_CRIT,
+        'assert-retc': STATE_WARN,
         'assert-in': ['1 worker saturation'],
         'assert-not-in': ['proxy failure'],
     },
@@ -484,7 +484,7 @@ CASES = [
             '--critical-level=none',
             '--warning-level=none',
         ],
-        'assert-retc': STATE_CRIT,
+        'assert-retc': STATE_WARN,
         'assert-in': [
             '1 proxy failure [WARNING]',
             # The recommendation names the backend and what the refusal means.
@@ -492,12 +492,12 @@ CASES = [
         ],
     },
     {
-        'id': 'crit-match-narrows-down-to-the-saturation',
+        'id': 'warn-match-narrows-down-to-the-saturation',
         'params': [
             f'--server-log={fixture("rocky9-busy-server.txt")}',
             '--match=maxrequestworkers',
         ],
-        'assert-retc': STATE_CRIT,
+        'assert-retc': STATE_WARN,
         'assert-in': ['1 worker saturation'],
         'assert-not-in': ['child crash', 'proxy failure'],
     },
@@ -532,11 +532,11 @@ CASES = [
     {
         'id': 'ok-always-ok-masks-crit',
         'params': [
-            f'--server-log={fixture("rocky9-busy-server.txt")}',
+            f'--server-log={fixture("rocky9-failed-start.txt")}',
             '--always-ok',
         ],
         'assert-retc': STATE_OK,
-        'assert-in': ['worker saturation'],
+        'assert-in': ['4 startup failures [CRITICAL]'],
     },
     {
         # `ErrorLog "logs/error_log"` resolves against `ServerRoot`, and the RHEL
@@ -975,14 +975,14 @@ class TestRepeatedScoreboardFull(unittest.TestCase):
     def test_consecutive_seconds_are_one_event(self):
         path = self._write(range(30))
         returncode, combined = _run([f'--server-log={path}'])
-        self.assertEqual(returncode, STATE_CRIT, combined)
-        self.assertIn('1 worker saturation [CRITICAL]', combined)
+        self.assertEqual(returncode, STATE_WARN, combined)
+        self.assertIn('1 worker saturation [WARNING]', combined)
 
     def test_a_gap_starts_a_second_event(self):
         path = self._write([*range(8), *range(60, 68)])
         returncode, combined = _run([f'--server-log={path}'])
-        self.assertEqual(returncode, STATE_CRIT, combined)
-        self.assertIn('2 worker saturations [CRITICAL]', combined)
+        self.assertEqual(returncode, STATE_WARN, combined)
+        self.assertIn('2 worker saturations [WARNING]', combined)
 
     def test_the_once_only_message_still_gets_the_generic_advice(self):
         once = (
@@ -996,8 +996,8 @@ class TestRepeatedScoreboardFull(unittest.TestCase):
         )
         path = self._write(range(8), extra_lines=[once])
         returncode, combined = _run([f'--server-log={path}'])
-        self.assertEqual(returncode, STATE_CRIT, combined)
-        self.assertIn('2 worker saturations [CRITICAL]', combined)
+        self.assertEqual(returncode, STATE_WARN, combined)
+        self.assertIn('2 worker saturations [WARNING]', combined)
         self.assertIn('The server ran out of workers', combined)
         self.assertIn('Raise `ServerLimit` above `MaxRequestWorkers`', combined)
 

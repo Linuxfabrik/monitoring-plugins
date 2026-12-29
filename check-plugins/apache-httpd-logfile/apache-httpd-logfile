@@ -30,7 +30,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122201'
+__version__ = '2026122901'
 
 DESCRIPTION = """Scans the Apache HTTP Server error log for the events an administrator
 has to act on: children that died on a signal or had to be killed at a stop, a server that
@@ -358,7 +358,10 @@ EVENTS = (
         # maintenance() (AH00484 and AH03490), `worker.c` (AH00286, AH00288)
         # and `prefork.c` (AH00161).
         'regex': re.compile(r'\bAH(?:00161|00286|00484|00288|03490)\b'),
-        'state': STATE_CRIT,
+        # A warning: the first kind is one line per server start, which says the
+        # limit was hit, not for how long, and it is written before a system
+        # that blocks the source by its request count has counted that far.
+        'state': STATE_WARN,
         # A single client opening several hundred connections at once fills
         # every worker as well as a traffic peak does, and raising the limit
         # only feeds it more: measured on Rocky 10 (httpd 2.4.63, event MPM,

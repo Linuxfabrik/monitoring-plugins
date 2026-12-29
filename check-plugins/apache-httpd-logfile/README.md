@@ -345,7 +345,7 @@ Read 6 lines from 1 source:
 Output of a host that ran out of workers, lost a child to a segfault and could not reach its backend:
 
 ```text
-2026-08-28 17:11 .. 2026-08-28 17:12 (27s): 1 error line found [WARNING]. Found 1 child crash [WARNING], 1 worker saturation [CRITICAL]. 2 startups detected (last: 2026-08-28 17:12:08). 1 restart detected (last: 2026-08-28 17:12:08). 1 shutdown detected (last: 2026-08-28 17:12:11).
+2026-08-28 17:11 .. 2026-08-28 17:12 (27s): 1 error line found [WARNING]. Found 1 child crash [WARNING], 1 worker saturation [WARNING]. 2 startups detected (last: 2026-08-28 17:12:08). 1 restart detected (last: 2026-08-28 17:12:08). 1 shutdown detected (last: 2026-08-28 17:12:11).
 
 Error lines:
 * 1x [cgid:error] AH01239: cgid daemon process died, restarting (last: 2026-08-28 17:12:07)
@@ -383,8 +383,8 @@ Read 12 lines from 1 source:
 
 * CRIT if the window holds `emerg`, `alert` or `crit` lines, and with `--critical-level` also on the levels below them.
 * WARN if the window holds `error` lines, and with `--warning-level` also on `warn`.
-* CRIT if the window holds a saturated server, a process Apache could not fork, or a start Apache refused to complete. Apache logs a saturated server at `error` and a refused start without any level at all, so neither of them would be reported by level alone.
-* WARN if the window holds a child that died on a signal, a child Apache had to kill with SIGKILL because it did not exit within 10 seconds of a stop or restart, or a server that came within `MinSpareThreads` of `MaxRequestWorkers`. Apache logs a dead child at `notice`.
+* CRIT if the window holds a process Apache could not fork or a start Apache refused to complete. Apache logs a refused start without any level at all, so it would not be reported by level alone.
+* WARN if the window holds a saturated server, a child that died on a signal, a child Apache had to kill with SIGKILL because it did not exit within 10 seconds of a stop or restart, or a server that came within `MinSpareThreads` of `MaxRequestWorkers`. Apache logs a dead child at `notice`.
 * WARN or CRIT if more denied requests, failed passwords, unreachable backends or other failed requests arrived within `--lookback` than `--proxy-failures-warning` / `--proxy-failures-critical`, `--client-denials-warning` / `--client-denials-critical` (off by default), `--auth-failures-warning` / `--auth-failures-critical` and `--request-errors-warning` / `--request-errors-critical` allow. A single one of any of them never alerts, and none of them is counted by its level.
 * WARN if OCSP stapling is switched on for a certificate it cannot be set up for, or its responder could not be reached. Apache says so once per certificate on every start and then serves TLS without stapling; a line older than the last start or reload that no longer reported it does not count.
 * WARN if the log file is configured but is not an existing regular file.
