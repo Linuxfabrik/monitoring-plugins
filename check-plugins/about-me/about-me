@@ -45,7 +45,7 @@ except ImportError:
 
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122301 / v8.1.0'
+__version__ = '2026122901 / v8.1.0'
 
 DESCRIPTION = """Collects and displays key system information: OS and kernel version, CPU
 configuration (physical, logical, and usable cores plus frequency), RAM, disk count,
@@ -925,6 +925,13 @@ def get_lftags(distro):
             'sw': 'Nextcloud',
             'package': [],
             'expr': [is_enabled('nextcloud-jobs.timer')],
+        },
+        {
+            'sw': 'Nextcloud notify_push',
+            'package': [],
+            # the push daemon is a binary inside the Nextcloud app of the same name and
+            # has no package; the unit name is the one the notify_push README suggests
+            'expr': [is_enabled('notify_push.service')],
         },
         {
             'sw': 'NFS Client',
