@@ -43,7 +43,7 @@ import unittest
 sys.path.insert(0, '..')
 
 import lib.lftest
-from lib.globals import STATE_OK
+from lib.globals import STATE_OK, STATE_WARN
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONTAINERFILES_DIR = os.path.join(HERE, 'containerfiles')
@@ -94,6 +94,36 @@ def _check_image(test, containerfile):
         # Perfdata uses the mysql_-prefixed name for consistency with the
         # other mysql-* plugins.
         test.assertIn("'mysql_query_crit_value'=1", combined)
+
+        # The same statement for both thresholds runs once and is reported
+        # once, graded against both ranges: 3 rows are above 2, not above 5.
+        query = 'SELECT 1 AS n UNION SELECT 2 UNION SELECT 3'
+        cmd = [
+            'python3',
+            '../mysql-query',
+            f'--defaults-file={defaults_file}',
+            f'--warning-query={query}',
+            '--warning=2',
+            f'--critical-query={query}',
+            '--critical=5',
+        ]
+        print(f'Run plugin: {" ".join(cmd)}', flush=True)
+        result = subprocess.run(  # nosec B603 - argv list, no shell
+            cmd,
+            cwd=os.path.dirname(os.path.abspath(__file__)),
+            capture_output=True,
+            text=True,
+        )
+        combined = result.stdout + result.stderr
+        print(f'Script output:\n{combined.strip()}', flush=True)
+
+        test.assertEqual(result.returncode, STATE_WARN)
+        test.assertIn(f'Query (`{query}`) returned 3 [WARNING]', combined)
+        test.assertNotIn('WARN query', combined)
+        test.assertNotIn('CRIT query', combined)
+        test.assertEqual(combined.count('\nn\n'), 1)
+        test.assertIn("'mysql_query_warn_value'=3", combined)
+        test.assertIn("'mysql_query_crit_value'=3", combined)
 
 
 lib.lftest.attach_each(TestCheck, CONTAINERFILES, _check_image)

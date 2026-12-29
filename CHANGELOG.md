@@ -84,6 +84,7 @@ Monitoring Plugins:
 * mysql-innodb-buffer-pool-size: No longer alerts just because the data is larger than the buffer pool, and warns when sessions found no free page in it.
 * mysql-memory: Alerts on the memory the database server really uses, the calculated worst case and other processes no longer alert.
 * mysql-perf-metrics: `innodb_snapshot_isolation` no longer alerts, and `--storage-type=auto` no longer judges virtual disks.
+* mysql-query: The same statement given as warning and critical query runs once and is reported once.
 * mysql-temp-tables: No longer alerts by default, and no longer advises raising `tmp_table_size`.
 * mysql-tls: A server on loopback only no longer alerts about `require_secure_transport` and the certificate.
 * mysql-user-security: A legacy authentication plugin no longer alerts on MariaDB.

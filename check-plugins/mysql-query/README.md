@@ -3,7 +3,7 @@
 
 ## Overview
 
-Runs up to two admin-supplied `SELECT` statements against MySQL/MariaDB and checks each result against a Nagios range expression. One statement pairs with `--warning` and triggers WARN; the second with `--critical` and triggers CRIT.
+Runs up to two admin-supplied `SELECT` statements against MySQL/MariaDB and checks each result against a Nagios range expression. One statement pairs with `--warning` and triggers WARN; the second with `--critical` and triggers CRIT. The same statement given for both runs once and is checked against both ranges.
 
 A query returning one row with one column is checked as a single value (useful for `SELECT COUNT(*) ...`, `SELECT MAX(timestamp) ...`, etc.); any other shape is checked by its row count. Useful for custom application-level monitoring: queue depth, stale rows, replication lag tables, total user count, daily order count, failed-job count, inventory below threshold, expiring licences, anything an application stores in a table.
 
@@ -47,7 +47,8 @@ usage: mysql-query [-h] [-V] [--always-ok] [-c CRIT]
 Runs up to two admin-supplied SQL SELECT statements against MySQL/MariaDB and
 checks each result against a Nagios range expression. One statement is paired
 with `--warning` and triggers WARN; the second with `--critical` and triggers
-CRIT. A query returning one row with one column is checked as a single value
+CRIT. The same statement given for both runs once and is checked against both
+ranges. A query returning one row with one column is checked as a single value
 (useful for `SELECT COUNT(*) ...`, `SELECT MAX(timestamp) ...`, etc.); any
 other shape is checked by its row count. Useful for custom application-level
 monitoring: queue depth, stale rows, replication lag tables, total user count,
