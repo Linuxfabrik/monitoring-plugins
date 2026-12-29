@@ -25,7 +25,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026121101'
+__version__ = '2026122801'
 
 DESCRIPTION = """Checks for available RPM package updates on RHEL, CentOS, Fedora, and compatible
 systems. Reports the number and type of available advisories (bugfix, enhancement,
@@ -33,8 +33,9 @@ security). An update counts as a security update if it carries a security adviso
 where it is enabled, if it comes from the optional Rocky Linux `security` repository,
 which carries no advisories. Alerts when the number of pending updates reaches the
 warning threshold, and when the number of security updates reaches the critical
-threshold. This check only lists updates and never actually installs anything. Requires
-root or sudo."""
+threshold. A package under a version lock is not counted, because no update installs it.
+This check only lists updates and never actually installs anything. Requires root or
+sudo."""
 
 DEFAULT_CRIT = None  # number of security updates, off by default
 DEFAULT_GRACE_SECURITY = '0D'
@@ -46,8 +47,8 @@ DEFAULT_WARN = 1  # number of updatable packages
 # Rocky Linux publishes security hot-fixes (kernel and kernel tooling, release suffix
 # `.0.N`, e.g. `5.14.0-687.61.1.el9_8.0.1`) in a repository of their own, without any
 # updateinfo metadata, so `yum updateinfo` never marks them as security. The repo id is
-# `security` in the `rocky-security.repo` / `Rocky-Security.repo` file. `yum list
-# --upgrades` prints it bare, without the `@` that marks installed packages. Verified
+# `security` in the `rocky-security.repo` / `Rocky-Security.repo` file. The list of
+# upgrades prints it bare, without the `@` that marks installed packages. Verified
 # with dnf 4.7 on Rocky 8.10, dnf 4.14 on Rocky 9.8 and dnf 4.20 on Rocky 10.2.
 # The repository is optional: rocky-repos ships it with `enabled=0` on Rocky 9 and 10
 # and not at all on Rocky 8, so without it only advisories count. The rule applies on
@@ -55,6 +56,23 @@ DEFAULT_WARN = 1  # number of updatable packages
 # `OracleLinux` on Oracle Linux), because elsewhere a repository of that id belongs to
 # somebody else and says nothing about what it ships.
 SECURITY_REPO = 'security'
+
+# What the next update run would install is asked with `yum check-update`, not with
+# `yum list --upgrades`: only the former leaves out what a version lock holds back.
+# The dnf 4 versionlock plugin applies its locks to a command that resolves a
+# transaction or asks for plugin filtering (`locking_enabled()` in `versionlock.py`),
+# which `check-update` does and `list` does not; dnf 5 does the same in libdnf5.
+# Verified with a locked package that has an update pending, on dnf 4.2 (Rocky 8),
+# dnf 4.14 (Rocky 9), dnf 4.20 (Rocky 10) and dnf 5.4 (Fedora 44): `list --upgrades`
+# names it, `check-update` and `upgrade` do not, and the two lists are the same
+# apart from it.
+#
+# `check-update` exits with 100 where updates are pending, and with 0 where none are.
+UPDATES_PENDING = 100
+# dnf 4 lists the packages that replace an installed one a second time below this
+# heading, each followed by what it replaces; dnf 5 writes the second word in lower
+# case. Both sit behind the list of upgrades.
+OBSOLETING_REGEX = re.compile(r'^Obsoleting packages\s*$', re.IGNORECASE)
 
 
 def parse_args():
@@ -173,7 +191,7 @@ def get_updates(args):
     Retrieve Available YUM Updates and Installed Packages
 
     This function executes two YUM commands to obtain:
-    1. A list of available package updates (`yum list --upgrades`).
+    1. A list of available package updates (`yum check-update`).
     2. A list of currently installed packages (`yum list --installed`).
 
     It uses the “Continue or Exit (CoE)” helper to run each shell command, ensuring that
@@ -191,7 +209,7 @@ def get_updates(args):
     Returns
     -------
     tuple
-        - `yum_upgrades` (`str` or similar`): The stdout result of `"yum list --assumeyes --upgrades"`
+        - `yum_upgrades` (`str` or similar`): The stdout result of `"yum check-update --assumeyes"`
         - `yum_installed` (`str` or similar`): The stdout result of `"yum list --installed"`
 
     Notes
@@ -206,14 +224,14 @@ def get_updates(args):
     # get the list of updates (--assumeyes so command can import GPG keys)
     if args.TEST is None:
         yum_upgrades, stderr, retc = run_command(
-            ['yum', 'list', '--assumeyes', '--upgrades'], args
+            ['yum', 'check-update', '--assumeyes'], args
         )
     else:
         yum_upgrades, stderr, retc = lib.lftest.test(
             [args.TEST[0] + '-upgrades', args.TEST[1], args.TEST[2]],
         )
-    if retc:
-        lib.base.cu(f'`yum list --upgrades` returned with error {retc}: {stderr}')
+    if retc not in (0, UPDATES_PENDING):
+        lib.base.cu(f'`yum check-update` returned with error {retc}: {stderr}')
     if not yum_upgrades:
         # no updates available
         lib.base.oao('No updates available.')
@@ -320,12 +338,51 @@ def is_rocky(args):
     return re.search(r'^ID="?rocky"?$', os_release, re.MULTILINE) is not None
 
 
+def get_upgrade_rows(yum_upgrades):
+    """
+    Return the upgrades `yum check-update` lists.
+
+    dnf 4 prints this list in fixed columns and moves what does not fit to a line
+    of its own, so a package with a long version takes two lines, the repository
+    alone on the second. Such a pair is read as one row; without that the package
+    would be missing from the result. The section that repeats the packages which
+    replace an installed one is not read, it holds nothing the list above does not.
+
+    Parameters
+    ----------
+    yum_upgrades : str
+        The stdout of `yum check-update`.
+
+    Returns
+    -------
+    list of tuple
+        One `(package, version, repository)` tuple per upgrade, the package with
+        its architecture (`bash.x86_64`), in the order they are listed.
+    """
+    rows = []
+    pending = None
+    for line in yum_upgrades.strip().splitlines():
+        if OBSOLETING_REGEX.match(line):
+            break
+        fields = line.split()
+        if pending and len(fields) == 1 and line[:1].isspace():
+            rows.append((*pending, fields[0]))
+            pending = None
+            continue
+        pending = None
+        if len(fields) == 3:
+            rows.append(tuple(fields))
+        elif len(fields) == 2 and not line[:1].isspace() and '.' in fields[0]:
+            pending = fields
+    return rows
+
+
 def join_packages_updates(yum_installed, yum_upgrades):
     """
     Merge Installed and Available Upgrade Package Data
 
     This function takes the raw output strings from `yum list --installed` and
-    `yum list --upgrades`, then combines them into a single dictionary of package entries.
+    `yum check-update`, then combines them into a single dictionary of package entries.
     Each entry is keyed by the base package name (without architecture suffix) and contains
     details about the installed version, repository, and—if applicable—the available upgrade
     version and its repository.
@@ -342,7 +399,7 @@ def join_packages_updates(yum_installed, yum_upgrades):
         Lines that do not split into exactly three fields are skipped.
     yum_upgrades : str
         Multiline string output from
-        `yum list --upgrades`. Each non-header line is expected to have exactly three
+        `yum check-update`. Each non-header line is expected to have exactly three
         whitespace-separated fields:
           1. `package_upgrade` (e.g., `"bash-5.0.17-2.fc32.x86_64"`)
           2. `version_upgrade` (e.g., `"5.0.17-2.fc32"`)
@@ -402,11 +459,9 @@ def join_packages_updates(yum_installed, yum_upgrades):
             'repo_upgrade': None,
         }
 
-    for upgrade in yum_upgrades.strip().splitlines():
-        upgrade = upgrade.split()
-        if len(upgrade) != 3:
-            continue
-        package_upgrade, version_upgrade, repo_upgrade = upgrade
+    for package_upgrade, version_upgrade, repo_upgrade in get_upgrade_rows(
+        yum_upgrades
+    ):
         packages[package_upgrade.rpartition('.')[0]].update(
             {
                 'version_upgrade': version_upgrade,

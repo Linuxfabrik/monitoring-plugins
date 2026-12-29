@@ -3,7 +3,7 @@
 
 ## Overview
 
-Checks for available APT package updates on Debian, Ubuntu, and compatible systems. Reports the number of pending updates and how many of them come from a security repository. Alerts when the number of pending updates reaches the warning threshold, and when the number of security updates reaches the critical threshold. This check only lists updates and never actually installs anything. Requires root or sudo.
+Checks for available APT package updates on Debian, Ubuntu, and compatible systems. Reports the number of pending updates and how many of them come from a security repository. Alerts when the number of pending updates reaches the warning threshold, and when the number of security updates reaches the critical threshold. A package on hold is not counted, because no upgrade installs it. This check only lists updates and never actually installs anything. Requires root or sudo.
 
 **Important Notes:**
 
@@ -26,7 +26,7 @@ bind9-dnsutils/stable,stable-security 1:9.18.33-1~deb12u2 amd64 [upgradable from
 **Data Collection:**
 
 * Runs `sudo apt-get update --quiet 2` to refresh the package cache, unless `--no-update` is given
-* Runs `apt list --upgradable` to determine available updates
+* Runs `apt list --upgradable` to determine available updates, and leaves out the packages `apt-mark showhold` names. [deb-versionlock](https://linuxfabrik.github.io/monitoring-plugins/check-plugins/deb-versionlock/) reports what is held back.
 * Stores the results in a local SQLite database for flexible querying via `--query`
 * Classifies an update as security-critical when it matches `--critical-pattern`, which by default keys on the suite an update is offered from. This covers a package offered by the security archive alone (`aom-tools/stable-security`), which is what a fresh CVE fix looks like before the next point release folds it into the main suite, as well as one offered by both (`gzip/noble-updates,noble-security`)
 * Optionally narrows the report down to those updates (`--only-critical`); the security count is reported either way
@@ -62,7 +62,8 @@ Checks for available APT package updates on Debian, Ubuntu, and compatible
 systems. Reports the number of pending updates and how many of them come from
 a security repository. Alerts when the number of pending updates reaches the
 warning threshold, and when the number of security updates reaches the
-critical threshold. This check only lists updates and never actually installs
+critical threshold. A package on hold is not counted, because no upgrade
+installs it. This check only lists updates and never actually installs
 anything. Requires root or sudo.
 
 options:

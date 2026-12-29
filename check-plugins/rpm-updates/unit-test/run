@@ -244,6 +244,57 @@ TESTS = [
             r'python3\.13 +! 3\.13\.18-1\.el10_2 +! 3\.13\.18-1\.el10_3\.1 +! B '
         ),
     },
+    # A package under a version lock is never installed by the next update run,
+    # so it is no pending update, whatever is on offer for it. Captured with
+    # `yum check-update` on hosts that had one package locked and an update for
+    # it in the repository: `bash` on Rocky 8 (dnf 4.2), `curl` on Rocky 9
+    # (dnf 4.14) and on Fedora 44 (dnf 5.4). `yum list --upgrades` named the
+    # locked package on all three, and one row more than is counted here.
+    {
+        'id': 'warn-locked-package-is-no-update-dnf-4-2',
+        'test': 'stdout/rocky8-versionlock,,0',
+        'params': '',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['286 updates available, 178 of them critical'],
+        'assert-not-in': ['\nbash '],
+    },
+    {
+        'id': 'warn-locked-package-is-no-update-dnf-4-14',
+        'test': 'stdout/rocky9-versionlock,,0',
+        'params': '',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['265 updates available, 132 of them critical'],
+        'assert-not-in': ['\ncurl '],
+    },
+    {
+        'id': 'warn-locked-package-is-no-update-dnf-5',
+        'test': 'stdout/fedora44-versionlock,,0',
+        'params': '',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['320 updates available, 137 of them critical'],
+        'assert-not-in': ['\ncurl '],
+    },
+    # dnf 4 prints the list in fixed columns and moves a repository that does
+    # not fit to the next line, which happens to every package with a long
+    # version. Such a package still has to be listed, with its repository. The
+    # same output repeats the packages that replace an installed one below
+    # `Obsoleting Packages`, with the installed version next to them; those
+    # lines must not overwrite the upgrade (`grub2-tools` is listed there with
+    # three older versions).
+    {
+        'id': 'warn-wrapped-lines-and-obsoleting-section',
+        'test': 'stdout/rocky8-versionlock,,0',
+        'params': '',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            'ca-certificates               ! 2020.2.41-80.0.el8              '
+            '! 2026.2.92_v9.0.319-81.3.el8_10  !',
+            'linux-firmware                ! 20200619-101.git3890db36.el8    '
+            '! 20261009-146.git8f9cd8eb.el8_10 !',
+            'grub2-tools                   ! 1:2.02-90.el8.1                 '
+            '! 1:2.02-170.el8_10.6.rocky.0.1   !',
+        ],
+    },
 ]
 
 

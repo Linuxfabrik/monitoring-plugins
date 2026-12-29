@@ -3,7 +3,7 @@
 
 ## Overview
 
-Checks for available RPM package updates on RHEL, CentOS, Fedora, and compatible systems. Reports the number and type of available advisories (bugfix, enhancement, security). An update counts as a security update if it carries a security advisory, or, where it is enabled, if it comes from the optional Rocky Linux `security` repository, which carries no advisories. Alerts when the number of pending updates reaches the warning threshold, and when the number of security updates reaches the critical threshold. This check only lists updates and never actually installs anything. Requires root or sudo.
+Checks for available RPM package updates on RHEL, CentOS, Fedora, and compatible systems. Reports the number and type of available advisories (bugfix, enhancement, security). An update counts as a security update if it carries a security advisory, or, where it is enabled, if it comes from the optional Rocky Linux `security` repository, which carries no advisories. Alerts when the number of pending updates reaches the warning threshold, and when the number of security updates reaches the critical threshold. A package under a version lock is not counted, because no update installs it. This check only lists updates and never actually installs anything. Requires root or sudo.
 
 **Important Notes:**
 
@@ -25,7 +25,7 @@ Checks for available RPM package updates on RHEL, CentOS, Fedora, and compatible
 
 **Data Collection:**
 
-* Executes `yum list --upgrades`, `yum list --installed`, and `yum updateinfo list --available`
+* Executes `yum check-update`, `yum list --installed`, and `yum updateinfo list --available`. `yum check-update` leaves out a package under a version lock. [rpm-versionlock](https://linuxfabrik.github.io/monitoring-plugins/check-plugins/rpm-versionlock/) reports what is held back.
 * Stores all package and advisory information in a local SQLite database that lives only for the duration of the run, for SQL-based filtering via `--query`
 * Counts an update as security-critical (`S` in the "Type" column) in two cases. It carries a security advisory, as the errata in BaseOS and AppStream on RHEL and Rocky Linux and the security updates on Fedora do. Or, on Rocky Linux only, its newest version comes from the `security` repository (repo id `security`), which publishes urgent hot-fixes, mostly for the kernel, ahead of the regular errata and without any advisory metadata. That repository is optional and disabled by default (Rocky Linux 9 and 10 ship it with `enabled=0`, Rocky Linux 8 does not ship it at all); without it, only advisories count. Both kinds count towards `--critical`, `--grace-security` and `--only-critical`. Optionally narrows the report down to those updates (`--only-critical`); the security count is reported either way
 * Records when an update for a package first showed up, so `--grace-updates` and `--grace-security` can hold the alert back until the host has had a patch window. An update inside its grace period is still listed and still counted in the performance data, it just does not drive the check state yet. The clock keys on the package name, so a newer candidate version does not restart it, and it starts over if the package drops off the list and comes back. A security update is governed by `--grace-security` alone, which by default is `0D`, so security never waits. Both are `0D` out of the box; the shipped Icinga Director service template sets `--grace-updates=8D` to cover a weekly patch window, and `--grace-security=30h`, so a host that installs its security updates once a day only alerts when a run has been missed
@@ -61,7 +61,8 @@ compatible systems. Reports the number and type of available advisories
 carries a security advisory, or, where it is enabled, if it comes from the
 optional Rocky Linux `security` repository, which carries no advisories.
 Alerts when the number of pending updates reaches the warning threshold, and
-when the number of security updates reaches the critical threshold. This check
+when the number of security updates reaches the critical threshold. A package
+under a version lock is not counted, because no update installs it. This check
 only lists updates and never actually installs anything. Requires root or
 sudo.
 

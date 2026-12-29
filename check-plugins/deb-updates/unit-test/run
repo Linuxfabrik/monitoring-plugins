@@ -189,6 +189,27 @@ TESTS = [
         'assert-retc': STATE_OK,
         'assert-not-in': ['[OK]', '[WARNING]', '[CRITICAL]'],
     },
+    # A package on hold is never installed by an upgrade, so it is no pending
+    # update, whatever is on offer for it. Captured on hosts that had one
+    # package on hold and an update for it in the archive: `bash` on Debian 13
+    # (apt 3.0) and `curl` on Ubuntu 24.04 (apt 2.7). `apt list --upgradable`
+    # names 71 and 191 packages there, the one on hold among them.
+    {
+        'id': 'warn-package-on-hold-is-no-update-debian13',
+        'test': 'stdout/debian13-hold,,0',
+        'params': '',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['70 updates available, 36 of them critical'],
+        'assert-not-in': ['bash/'],
+    },
+    {
+        'id': 'warn-package-on-hold-is-no-update-ubuntu2404',
+        'test': 'stdout/ubuntu2404-hold,,0',
+        'params': '',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['190 updates available, 104 of them critical', 'libcurl4t64/'],
+        'assert-not-in': ['\ncurl/'],
+    },
 ]
 
 

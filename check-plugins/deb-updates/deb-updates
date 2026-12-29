@@ -23,13 +23,14 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026121101'
+__version__ = '2026122801'
 
 DESCRIPTION = """Checks for available APT package updates on Debian, Ubuntu, and compatible
 systems. Reports the number of pending updates and how many of them come from a security
 repository. Alerts when the number of pending updates reaches the warning threshold, and
-when the number of security updates reaches the critical threshold. This check only lists
-updates and never actually installs anything. Requires root or sudo."""
+when the number of security updates reaches the critical threshold. A package on hold is
+not counted, because no upgrade installs it. This check only lists updates and never
+actually installs anything. Requires root or sudo."""
 
 DEFAULT_CRIT = None  # number of security updates, off by default
 # `apt list --upgradable` prints "<package>/<suite>[,<suite>...] <version> <arch> [...]".
@@ -181,6 +182,68 @@ def parse_args():
     return args
 
 
+def get_held(args):
+    """
+    Return the packages on hold, as `apt-mark showhold` names them.
+
+    `apt list --upgradable` names a package on hold like any other, although no
+    upgrade ever installs it: `apt-get upgrade` and `apt-get dist-upgrade` keep
+    it back. Verified with apt 3.0 on Debian 13 and apt 2.7 on Ubuntu 24.04.
+
+    Under `--test`, the holds of the host must not decide the outcome, so they
+    come from the optional fixture `<base>-showhold`. Without that fixture
+    nothing is on hold.
+
+    Parameters
+    ----------
+    args : argparse.Namespace
+        The parsed command line; `TEST` and `TIMEOUT` are read.
+
+    Returns
+    -------
+    set of str
+        The names of the packages on hold, a package of a foreign architecture as
+        `<package>:<arch>`.
+    """
+    if args.TEST is None:
+        stdout, _, retc = run_command(['apt-mark', 'showhold'], args)
+        if retc:
+            lib.base.cu('`apt-mark showhold` returned with an error.')
+    else:
+        stdout = lib.lftest.test_text(
+            args.TEST, path=args.TEST[0] + '-showhold', missing_ok=True
+        )
+    return set((stdout or '').split())
+
+
+def is_held(line, held):
+    """
+    Tell whether the package of an `apt list --upgradable` line is on hold.
+
+    `apt-mark showhold` prints a package of the native architecture by its name
+    and one of a foreign architecture as `<package>:<arch>` (`FullName(true)` in
+    `apt-mark.cc`), so both forms are looked up. A hold on the native package
+    also covers its foreign twin here; the two have to stay at the same version
+    anyway where they are installed side by side.
+
+    Parameters
+    ----------
+    line : str
+        One line of `apt list --upgradable`.
+    held : set of str
+        What `get_held()` returned.
+
+    Returns
+    -------
+    bool
+        True if the package is on hold.
+    """
+    name = package_name(line)
+    fields = line.split()
+    arch = fields[2] if len(fields) > 2 else ''
+    return name in held or f'{name}:{arch}' in held
+
+
 def package_name(line):
     """Return the package name of an `apt list --upgradable` line, which prints
     `<package>/<suite>[,<suite>...] <version> <arch> [...]`.
@@ -260,7 +323,11 @@ def main():
     # strip first line "Listing... Done." (if any)
     first, _, rest = stdout.partition('\n')
     stdout = rest if first.lower().startswith('listing...') else stdout
-    upgradable = stdout.strip().splitlines()
+    # A package on hold is not a pending update: no upgrade installs it.
+    held = get_held(args)
+    upgradable = [
+        line for line in stdout.strip().splitlines() if not is_held(line, held)
+    ]
 
     # Remember since when an update is pending for each package, so the grace
     # periods below can hold an alert back until the host has had a patch window.

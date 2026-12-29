@@ -172,6 +172,7 @@ Monitoring Plugins:
 * apache-httpd-security, nginx-security: A process running under an unexpected account is no longer missed where the unit sets `PrivateTmp=`, as on RHEL.
 * apache-httpd-security: A lock file in `/tmp` or a core dump directory in the document root gets the advice to move it, instead of a `chmod` that would break `/tmp`.
 * atlassian-statuspage: A maintenance that just started is reported as ongoing, whatever time zone the monitoring host is in.
+* deb-updates, rpm-updates: Packages on hold or under a version lock are no longer reported as pending updates.
 * dhcp-relayed: `Server ID` is the DHCP server instead of the PXE boot server, and a missing broadcast address shows as `n/a` instead of random bytes ([#1713](https://github.com/Linuxfabrik/monitoring-plugins/issues/1713), [#1714](https://github.com/Linuxfabrik/monitoring-plugins/issues/1714)).
 * dmesg: Ignores `SMBus base address uninitialized` on Intel hosts too, and `TDX not supported by the host platform` on hosts without Intel TDX.
 * grassfish-players, grassfish-screens: The age of the last access or update is no longer off by the UTC offset of the host.
