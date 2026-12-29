@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8; py-indent-offset: 4 -*-
+#
+# Author:  Linuxfabrik GmbH, Zurich, Switzerland
+# Contact: info (at) linuxfabrik (dot) ch
+#          https://www.linuxfabrik.ch/
+# License: The Unlicense, see LICENSE file.
+
+# https://github.com/Linuxfabrik/monitoring-plugins/blob/main/CONTRIBUTING.md
+
+import sys
+
+sys.path.insert(0, '..')
+
+import unittest
+
+import lib.lftest
+from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
+
+# The fixtures are the output of `occ notify_push:self-test` of notify_push 1.5.1 on
+# Nextcloud 35.0.4, captured from a running installation brought into each state. The
+# third field of `test` is the return code occ ended with. The push server answered at
+# `https://npush-lab/push` behind a reverse proxy, in `passed-http-localhost` and
+# `daemon-without-redis` at `http://localhost:7867` without one.
+TESTS = [
+    {
+        'id': 'ok-all-tests-passed',
+        'test': 'stdout/passed,,0',
+        'params': '',
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            'The notify_push self-test passed (6 tests).',
+            '* push server is a trusted proxy',
+            '* push server is running the same version as the app',
+        ],
+        'assert-not-in': ['[WARNING]', 'remark', '|'],
+    },
+    # Lines the self-test marks as failed without ending on them are remarks.
+    {
+        'id': 'ok-remarks-on-http-and-localhost',
+        'test': 'stdout/passed-http-localhost,,0',
+        'params': '',
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            'The notify_push self-test passed (6 tests, 2 remarks).',
+            '* using unencrypted http for push server is strongly discouraged (remark)',
+        ],
+        'assert-not-in': ['[WARNING]'],
+    },
+    {
+        'id': 'warn-no-push-server-configured',
+        'test': 'stdout/no-push-server-configured,,1',
+        'params': '',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            'The notify_push self-test failed: no push server configured',
+            '* no push server configured [WARNING]',
+            'occ notify_push:setup',
+        ],
+    },
+    # The reverse proxy answers 503 for a push server that does not listen. The
+    # markup of its error page is left out.
+    {
+        'id': 'warn-push-server-stopped',
+        'test': 'stdout/daemon-stopped,,1',
+        'params': '',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            "The notify_push self-test failed: can't connect to push server",
+            '`503 Service Unavailable` response [WARNING]',
+            '* redis is configured',
+            'systemctl status notify_push.service',
+        ],
+        'assert-not-in': ['DOCTYPE', '&lt;', 'truncated'],
+    },
+    # A push server that accepts the connection and never answers, with a timeout
+    # long enough for the self-test to give up by itself after 30 seconds.
+    {
+        'id': 'warn-push-server-does-not-answer',
+        'test': 'stdout/daemon-frozen,,1',
+        'params': '',
+        'assert-retc': STATE_WARN,
+        'assert-in': ['cURL error 28: Operation timed out', '[WARNING]'],
+    },
+    # A push server that cannot reach Redis does not know the token of the self-test
+    # and answers 401.
+    {
+        'id': 'warn-push-server-without-redis',
+        'test': 'stdout/daemon-without-redis,,1',
+        'params': '',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            '`401 Unauthorized` response [WARNING]',
+            '(remark)',
+        ],
+        'assert-regex': r'(?s)\(remark\).*\(remark\).*\[WARNING\]',
+    },
+    # Return code 2. The self-test explains the finding in indented lines, one of
+    # them marked as passed, which must not hide the test that failed.
+    {
+        'id': 'warn-not-a-trusted-proxy',
+        'test': 'stdout/not-a-trusted-proxy,,2',
+        'params': '',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            'The notify_push self-test failed: push server is not a trusted proxy',
+            'chain. [WARNING]',
+            '::1 is not trusted as a reverse proxy by Nextcloud',
+        ],
+        'assert-regex': r'(?m)^    Nextcloud resolved the following client address',
+    },
+    {
+        'id': 'warn-version-differs-from-app',
+        'test': 'stdout/daemon-version-differs,,1',
+        'params': '',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            'The notify_push self-test failed: push server (version 1.3.3) is not the'
+            ' same version as the app (version 1.5.1).',
+            'systemctl restart notify_push.service',
+        ],
+    },
+    {
+        'id': 'ok-always-ok-on-a-failed-self-test',
+        'test': 'stdout/daemon-stopped,,1',
+        'params': '--always-ok',
+        'assert-retc': STATE_OK,
+        'assert-in': ['The notify_push self-test failed'],
+    },
+    # occ answers the same if the app is not enabled, in maintenance mode and while
+    # an upgrade is pending: nothing on stdout, one message on stderr. The check then
+    # reads `occ status` from the `-status` companion in stdout/.
+    {
+        'id': 'warn-app-not-enabled',
+        'test': ',stderr/app-not-enabled,1',
+        'params': '',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            'The Nextcloud app notify_push is not enabled',
+            'occ app:enable notify_push',
+        ],
+    },
+    {
+        'id': 'ok-always-ok-on-app-not-enabled',
+        'test': ',stderr/app-not-enabled,1',
+        'params': '--always-ok',
+        'assert-retc': STATE_OK,
+        'assert-in': ['The Nextcloud app notify_push is not enabled'],
+    },
+    {
+        'id': 'unknown-maintenance-mode',
+        'test': ',stderr/maintenance-mode,1',
+        'params': '',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['Nextcloud is in maintenance mode'],
+    },
+    {
+        'id': 'unknown-upgrade-pending',
+        'test': ',stderr/upgrade-pending,1',
+        'params': '',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['Nextcloud waits for an upgrade', 'occ upgrade'],
+    },
+    # Inline text instead of a fixture file: occ ended without a test and without
+    # the message above.
+    {
+        'id': 'unknown-no-output',
+        'test': ',,1',
+        'params': '',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['returned nothing to evaluate (rc=1)'],
+    },
+    {
+        'id': 'unknown-output-without-a-test',
+        'test': 'An unhandled exception has been thrown,,255',
+        'params': '',
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': [
+            'returned nothing to evaluate (rc=255)',
+            'An unhandled exception has been thrown',
+        ],
+    },
+]
+
+
+class TestCheck(unittest.TestCase):
+    check = '../nextcloud-notify-push'
+
+
+lib.lftest.attach_tests(TestCheck, TESTS)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,128 @@
+{
+    "Command": {
+        "cmd-check-nextcloud-notify-push": {
+            "arguments": {
+                "--always-ok": {
+                    "set_if": "$nextcloud_notify_push_always_ok$"
+                },
+                "--path": {
+                    "value": "$nextcloud_notify_push_path$"
+                },
+                "--timeout": {
+                    "value": "$nextcloud_notify_push_timeout$"
+                }
+            },
+            "command": "/usr/bin/sudo /usr/lib64/nagios/plugins/nextcloud-notify-push",
+            "disabled": false,
+            "fields": [
+                {
+                    "datafield_id": 1,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 2,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 3,
+                    "is_required": "n",
+                    "var_filter": null
+                }
+            ],
+            "imports": [],
+            "is_string": null,
+            "methods_execute": "PluginCheck",
+            "object_name": "cmd-check-nextcloud-notify-push",
+            "object_type": "object",
+            "timeout": 30,
+            "vars": {},
+            "zone": null,
+            "uuid": "42acc9af-5d37-4009-bf15-510060822dc7"
+        }
+    },
+    "ServiceTemplate": {
+        "tpl-service-nextcloud-notify-push": {
+            "action_url": null,
+            "apply_for": null,
+            "assign_filter": null,
+            "check_command": "cmd-check-nextcloud-notify-push",
+            "check_interval": 300,
+            "check_period": null,
+            "check_timeout": null,
+            "command_endpoint": null,
+            "disabled": false,
+            "display_name": null,
+            "enable_active_checks": null,
+            "enable_event_handler": null,
+            "enable_flapping": null,
+            "enable_notifications": true,
+            "enable_passive_checks": null,
+            "enable_perfdata": null,
+            "event_command": null,
+            "fields": [],
+            "flapping_threshold_high": null,
+            "flapping_threshold_low": null,
+            "groups": [],
+            "host": null,
+            "icon_image": "nextcloud-notify-push.svg",
+            "icon_image_alt": null,
+            "imports": [
+                "tpl-service-generic"
+            ],
+            "max_check_attempts": 5,
+            "notes": "Checks the push server of the Nextcloud app notify_push (Client Push) from end to end by running the self-test of the app. The self-test asks the push server through the URL the clients use, so it also covers the reverse proxy in front of it. Alerts when no push server is configured, when it cannot be reached or does not answer, when it gets no messages from Redis, cannot read the database or cannot reach Nextcloud, when it is not a trusted proxy, or when its version differs from the one of the app. Requires root or sudo.",
+            "notes_url": "https://linuxfabrik.github.io/monitoring-plugins/check-plugins/nextcloud-notify-push/",
+            "object_name": "tpl-service-nextcloud-notify-push",
+            "object_type": "template",
+            "retry_interval": 60,
+            "service_set": null,
+            "template_choice": null,
+            "use_agent": null,
+            "use_var_overrides": null,
+            "vars": {
+                "criticality": "B",
+                "nextcloud_notify_push_always_ok": false,
+                "nextcloud_notify_push_path": "/var/www/html/nextcloud",
+                "nextcloud_notify_push_timeout": 8
+            },
+            "volatile": null,
+            "zone": null,
+            "uuid": "57459d64-8b76-4859-8fe0-e17debf40842"
+        }
+    },
+    "Datafield": {
+        "1": {
+            "varname": "nextcloud_notify_push_always_ok",
+            "caption": "Nextcloud Notify Push: Always OK?",
+            "description": "Always returns OK.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeBoolean",
+            "format": null,
+            "settings": {},
+            "uuid": "d5fa3547-6e27-43b9-8422-2cd87b7d3c78"
+        },
+        "2": {
+            "varname": "nextcloud_notify_push_path",
+            "caption": "Nextcloud Notify Push: Path",
+            "description": "Local path to the Nextcloud installation, typically the web server document root.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "0cdb9820-7809-4598-bbf6-bdf712959af3"
+        },
+        "3": {
+            "varname": "nextcloud_notify_push_timeout",
+            "caption": "Nextcloud Notify Push: Timeout",
+            "description": "Network timeout in seconds.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeString",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "d4fbd9f9-f492-49b1-a40e-da0aff7d453d"
+        }
+    }
+}

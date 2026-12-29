@@ -1,0 +1,285 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8; py-indent-offset: 4 -*-
+#
+# Author:  Linuxfabrik GmbH, Zurich, Switzerland
+# Contact: info (at) linuxfabrik (dot) ch
+#          https://www.linuxfabrik.ch/
+# License: The Unlicense, see LICENSE file.
+
+# https://github.com/Linuxfabrik/monitoring-plugins/blob/main/CONTRIBUTING.md
+
+"""See the check's README for more details."""
+
+import argparse
+import sys
+
+import lib.args
+import lib.base
+import lib.lftest
+import lib.nextcloud
+import lib.txt
+from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
+
+__author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
+__version__ = '2026122901'
+
+DESCRIPTION = """Checks the push server of the Nextcloud app notify_push (Client Push) from end
+to end by running the self-test of the app. The self-test asks the push server through
+the URL the clients use, so it also covers the reverse proxy in front of it. Alerts when
+no push server is configured, when it cannot be reached or does not answer, when it gets
+no messages from Redis, cannot read the database or cannot reach Nextcloud, when it is
+not a trusted proxy, or when its version differs from the one of the app. Requires root
+or sudo."""
+
+DEFAULT_PATH = '/var/www/html/nextcloud'
+# The self-test takes about half a second, and the checks on the installation before it
+# a few seconds on a large one. A push server that accepts the connection but does not
+# answer keeps the self-test waiting for 30 seconds per request, so the timeout is what
+# ends that case. Verified against notify_push 1.5.1 on Nextcloud 35.0.4.
+DEFAULT_TIMEOUT = 8
+
+# The self-test starts a line with one of these two characters, followed by a space,
+# and indents or leaves unmarked whatever explains the line above. A failed line is
+# the reason for a return code other than 0 only if it is the last one, the ones
+# before it are remarks that let the self-test pass. Verified against lib/SelfTest.php
+# and lib/Command/SelfTest.php of notify_push 1.5.1.
+MARK_PASSED = '\u2713'
+MARK_FAILED = '\U0001f5f4'
+
+# What occ prints on stderr if Nextcloud has not loaded the app. That is the case if
+# the app is not enabled, and also in maintenance mode and while an upgrade is pending,
+# as occ loads no apps then (lib/private/Console/Application.php). `occ status` tells
+# the three apart. Verified against Nextcloud 35.0.4.
+NO_COMMANDS = 'There are no commands defined in the "notify_push" namespace.'
+
+HINT_UNREACHABLE = (
+    'Make sure the push server runs and listens, for example with'
+    ' `sudo systemctl status notify_push.service`, and that the reverse proxy forwards'
+    ' the push path to it.'
+)
+
+# What to do about a failed test, by the start of its line. The lines a self-test can
+# end on (lib/SelfTest.php and lib/Command/SelfTest.php of notify_push 1.5.1):
+# * "can't connect to push server": hint
+# * "no push server configured": hint
+# * "push server (version ...) is not the same version as the app": hint
+# * "push server is not a trusted proxy ..." and "Nextcloud is configured to not use
+#   the `x-http-forwarded-for` header.": no hint, the self-test explains both itself
+#   in the lines that follow
+# * "redis is not configured", "malformed server url", "push server is not receiving
+#   redis messages", "push server can't load mount info from database", "push server
+#   can't connect to the Nextcloud server", "failed to get binary version": no hint,
+#   the line names what to look at and the cause is in the log of the push server
+HINTS = {
+    "can't connect to push server": HINT_UNREACHABLE,
+    'no push server configured': (
+        'Tell Nextcloud where the clients reach the push server, for example with'
+        ' `php occ notify_push:setup https://cloud.example.com/push` as the owner of'
+        ' `config/config.php`.'
+    ),
+    'push server (version': (
+        'Restart the push server, for example with'
+        ' `sudo systemctl restart notify_push.service`: after an update of the app,'
+        ' the previous version keeps running until then.'
+    ),
+}
+
+
+def parse_args():
+    """Parse command line arguments using argparse."""
+    parser = argparse.ArgumentParser(
+        description=DESCRIPTION,
+        epilog=lib.args.epilog(__file__),
+        formatter_class=lib.args.HelpFormatter,
+    )
+
+    parser.add_argument(
+        '-V',
+        '--version',
+        action='version',
+        version=f'%(prog)s: v{__version__} by {__author__}',
+    )
+
+    parser.add_argument(
+        '--always-ok',
+        help=lib.args.help('--always-ok'),
+        dest='ALWAYS_OK',
+        action='store_true',
+        default=False,
+    )
+
+    parser.add_argument(
+        '--path',
+        help='Local path to the Nextcloud installation, typically the web server document root. '
+        'Default: %(default)s',
+        dest='PATH',
+        default=DEFAULT_PATH,
+    )
+
+    parser.add_argument(
+        '--test',
+        help=lib.args.help('--test'),
+        dest='TEST',
+        type=lib.args.csv,
+    )
+
+    parser.add_argument(
+        '--timeout',
+        help=lib.args.help('--timeout') + ' Default: %(default)s (seconds)',
+        dest='TIMEOUT',
+        type=int,
+        default=DEFAULT_TIMEOUT,
+    )
+
+    args, _ = parser.parse_known_args()
+    return args
+
+
+def parse_self_test(stdout):
+    """Parse the output of `occ notify_push:self-test`.
+
+    Returns a list of dicts, one per test in the order of the output, with `passed`
+    (bool), `text` (the line without its mark) and `details` (the lines explaining it,
+    with their indentation). Lines in front of the first test are dropped.
+    """
+    tests = []
+    for line in stdout.splitlines():
+        if line.startswith((f'{MARK_PASSED} ', f'{MARK_FAILED} ')):
+            tests.append(
+                {
+                    'passed': line.startswith(MARK_PASSED),
+                    'text': line[2:].strip(),
+                    'details': [],
+                }
+            )
+            continue
+        # The body of an error page the web server answered with says nothing the
+        # status line above it has not said, so its markup is left out.
+        if not tests or not line.strip() or line.lstrip().startswith('<'):
+            continue
+        tests[-1]['details'].append(line.rstrip())
+    return tests
+
+
+def main():
+    """The main function. This is where the magic happens."""
+
+    # parse the command line
+    try:
+        args = parse_args()
+    except SystemExit:
+        sys.exit(STATE_UNKNOWN)
+
+    # fetch data
+    if args.TEST is None:
+        success, result = lib.nextcloud.run_occ(
+            args.PATH,
+            'notify_push:self-test',
+            _format='raw',
+            timeout=args.TIMEOUT,
+        )
+        if not success:
+            if result.startswith('Timeout after'):
+                lib.base.oao(
+                    f'The notify_push self-test did not finish within {args.TIMEOUT}'
+                    ' seconds. Most often the push server accepts the connection, but'
+                    f' does not answer.\n\n{HINT_UNREACHABLE}',
+                    STATE_WARN,
+                    always_ok=args.ALWAYS_OK,
+                )
+            lib.base.cu(result)
+        stdout, stderr, retc = result
+    else:
+        # do not call occ, put in test data
+        stdout, stderr, retc = lib.lftest.test(args.TEST)
+
+    # init some vars
+    msg = ''
+    state = STATE_OK
+    tests = parse_self_test(stdout)
+
+    # Nextcloud has not loaded the app, so there is no self-test to run. In maintenance
+    # mode and before an upgrade that says nothing about the push server. Otherwise
+    # the app is missing where the check was deployed on purpose.
+    if NO_COMMANDS in stderr:
+        if args.TEST is None:
+            status = lib.base.coe(
+                lib.nextcloud.run_occ(
+                    args.PATH, 'status --output=json', timeout=args.TIMEOUT
+                )
+            )
+        else:
+            status = lib.lftest.test_json(
+                args.TEST, f'{args.TEST[1].replace("stderr/", "stdout/", 1)}-status'
+            )
+        if status.get('maintenance'):
+            lib.base.cu(
+                'Nextcloud is in maintenance mode, so the notify_push self-test cannot'
+                ' run.'
+            )
+        if status.get('needsDbUpgrade'):
+            lib.base.cu(
+                'Nextcloud waits for an upgrade, so the notify_push self-test cannot'
+                ' run. Finish it with `php occ upgrade` as the owner of'
+                ' `config/config.php`.'
+            )
+        lib.base.oao(
+            'The Nextcloud app notify_push is not enabled, so no client gets push'
+            ' notifications. Enable it with `php occ app:enable notify_push` as the'
+            ' owner of `config/config.php`.',
+            STATE_WARN,
+            always_ok=args.ALWAYS_OK,
+        )
+    # occ ended without a single test: its own error is all there is
+    if not tests:
+        lib.base.cu(
+            f'The notify_push self-test returned nothing to evaluate (rc={retc}).'
+            f'\n{(stderr or stdout).strip()}'
+        )
+
+    # analyze data
+    # A return code other than 0 belongs to the last test that failed, the self-test
+    # ends there. Failed tests before it, and all of them with a return code of 0, are
+    # remarks: the self-test went on.
+    cause = None
+    if retc != 0:
+        state = STATE_WARN
+        failed = [test for test in tests if not test['passed']]
+        cause = failed[-1] if failed else tests[-1]
+    passed = sum(1 for test in tests if test['passed'])
+    remarks = sum(1 for test in tests if not test['passed'] and test is not cause)
+
+    # build the message
+    if cause is None:
+        msg = f'The notify_push self-test passed ({passed} tests'
+        if remarks:
+            msg += f', {remarks} {lib.txt.pluralize("remark", remarks)}'
+        msg += ').'
+    else:
+        msg = f'The notify_push self-test failed: {cause["text"].rstrip(":")}'
+    msg += '\n'
+    for test in tests:
+        if test is cause:
+            suffix = lib.base.state2str(state, prefix=' ')
+        elif not test['passed']:
+            suffix = ' (remark)'
+        else:
+            suffix = ''
+        msg += f'\n* {test["text"].rstrip(":")}{suffix}'
+        for detail in test['details']:
+            msg += f'\n  {detail}'
+    if cause is not None:
+        for start, hint in HINTS.items():
+            if cause['text'].startswith(start):
+                msg += f'\n\n{hint}'
+                break
+
+    # over and out
+    lib.base.oao(msg, state, always_ok=args.ALWAYS_OK)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception:
+        lib.base.cu()

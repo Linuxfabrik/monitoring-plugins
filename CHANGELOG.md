@@ -7,7 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-**Highlights:** New checks catch failures that otherwise stay silent, such as a broken RPM database, fail2ban bans without effect, crashing Collabora Online documents and certificates that certmonger fails to renew, and blocky is covered as well. Storage checks also report rebuilding RAID volumes, unmounted NFS exports and lost multipath paths, while the Director basket sorts every service into four priority groups. redis-status and valkey-status stop flagging harmless allocator overhead and only warn when wasted memory matters. Rewrite the Nagios-range thresholds of `kvm-storage-pool` and `kvm-volume` in the disk-usage form.
+**Highlights:** New checks catch failures that otherwise stay silent, such as a broken RPM database, fail2ban bans without effect, crashing Collabora Online documents and certificates that certmonger fails to renew, and blocky and the Nextcloud push server are covered as well. Storage checks also report rebuilding RAID volumes, unmounted NFS exports and lost multipath paths, while the Director basket sorts every service into four priority groups. redis-status and valkey-status stop flagging harmless allocator overhead and only warn when wasted memory matters. Rewrite the Nagios-range thresholds of `kvm-storage-pool` and `kvm-volume` in the disk-usage form.
 
 ### Breaking Changes
 
@@ -36,6 +36,7 @@ Monitoring Plugins:
 * laravel-logfile: Warns when a Laravel application logs uncaught exceptions or other errors.
 * mongodb-feature-compatibility: Warns when the featureCompatibilityVersion of MongoDB shows an unfinished upgrade or downgrade.
 * mongodb-version: Warns when MongoDB is end-of-life or a newer release is available.
+* nextcloud-notify-push: Warns when the push server of the Nextcloud app notify_push cannot be reached, gets no events or is misconfigured.
 * regula-health: Warns when a Regula Document Reader or Face SDK service does not answer or has no valid license.
 * regula-version: Warns when a Regula Document Reader or Face SDK service lags behind the vendor's releases for too long.
 * rpm-database: Warns when the RPM database is broken, which stops dnf, yum and zypper.
@@ -48,7 +49,6 @@ Notification Plugins:
 Icinga Director:
 
 * Icinga Director Service Set: Checks the Director daemon, its daily housekeeping and the Director checks above, on hosts tagged `icinga-director`.
-* Nextcloud notify_push Service Set: Checks the push daemon and its port on hosts tagged `nextcloud-notify-push`.
 * OS - SLES 15 and OS - SLES 16 Basic Service Sets: Check SLES and openSUSE Leap hosts tagged `sles15` or `sles16`; pending updates and end of life are not covered.
 
 Build, CI/CD:
