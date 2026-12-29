@@ -30,7 +30,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122901'
+__version__ = '2026122902'
 
 DESCRIPTION = """Scans the Apache HTTP Server error log for the events an administrator
 has to act on: children that died on a signal or had to be killed at a stop, a server that
@@ -87,6 +87,11 @@ LEVEL_NONE = 'none'
 # minutes. A host without such a system collects far more and wants them raised;
 # the README says by how much.
 #
+# Other failed requests get more room. A system that blocks on what the server
+# answered rather than on failed logins has to let a browser with a stale link or
+# a monitoring probe through, so it is set to twenty refused requests per source
+# in ten minutes, and the threshold sits ten percent above that.
+#
 # Denied requests are the exception and are counted, but not judged, by default.
 # `client denied by server configuration` is a `Require` doing what it was
 # written for, typically against a crawler the site blocks by its user agent,
@@ -108,7 +113,7 @@ DEFAULT_PER_SOURCE = True
 DEFAULT_PROXY_FAILURES_CRITICAL = 100
 DEFAULT_PROXY_FAILURES_WARNING = 10
 DEFAULT_REQUEST_ERRORS_CRITICAL = 60
-DEFAULT_REQUEST_ERRORS_WARNING = 10
+DEFAULT_REQUEST_ERRORS_WARNING = 22
 DEFAULT_TIMEOUT = 8
 DEFAULT_WARNING_LEVEL = 'error'
 

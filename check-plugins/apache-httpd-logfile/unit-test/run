@@ -289,7 +289,7 @@ CASES = [
         'assert-in': [
             'Last 1Y: 4 client denials from 127.0.0.1',
             "'apache_httpd_client_denials'=4;;;0",
-            "'apache_httpd_request_errors'=1;10;60;0",
+            "'apache_httpd_request_errors'=1;22;60;0",
         ],
         'assert-not-in': ['error line found', '[WARNING]', '[CRITICAL]'],
     },
@@ -921,10 +921,10 @@ class TestRelayedStandardError(unittest.TestCase):
         self.assertIn('Last 10m: 1 request error', combined)
 
     def test_separate_failures_are_counted_separately(self):
-        path = self._write(bursts=12, lines_per_burst=17)
+        path = self._write(bursts=24, lines_per_burst=17)
         returncode, combined = _run([f'--server-log={path}'])
         self.assertEqual(returncode, STATE_WARN, combined)
-        self.assertIn('Last 10m: 12 request errors', combined)
+        self.assertIn('Last 10m: 24 request errors', combined)
 
     def test_an_info_line_in_brackets_is_no_error(self):
         path = self._write(
@@ -1044,21 +1044,21 @@ class TestReverseProxy(unittest.TestCase):
         return path
 
     def test_a_scanner_behind_the_proxy_is_named_and_the_proxy_too(self):
-        path = self._write(['10.0.0.4'] * 21)
+        path = self._write(['10.0.0.4'] * 25)
         returncode, combined = _run([f'--server-log={path}'])
         self.assertEqual(returncode, STATE_WARN, combined)
         self.assertIn(
-            'Last 10m: 21 request errors from 10.0.0.4 (probably a reverse proxy)'
+            'Last 10m: 25 request errors from 10.0.0.4 (probably a reverse proxy)'
             ' [WARNING].',
             combined,
         )
         self.assertIn(
-            '* 10.0.0.4: 21x, 1 message (requests for PHP files that do not exist)',
+            '* 10.0.0.4: 25x, 1 message (requests for PHP files that do not exist)',
             combined,
         )
         self.assertIn('`RemoteIPInternalProxy 10.0.0.4`', combined)
         # the summary of the requests must not take the place of the sources
-        self.assertIn('Read 21 lines from 1 source:\n* `', combined)
+        self.assertIn('Read 25 lines from 1 source:\n* `', combined)
         # every line has a known cause, so the general advice stays out
         self.assertNotIn('Requests are failing in bulk', combined)
         # what to do about the cause comes before what to do about the proxy
@@ -1069,15 +1069,15 @@ class TestReverseProxy(unittest.TestCase):
         )
 
     def test_a_public_address_is_a_client(self):
-        path = self._write(['198.51.100.7'] * 21)
+        path = self._write(['198.51.100.7'] * 25)
         returncode, combined = _run([f'--server-log={path}'])
         self.assertEqual(returncode, STATE_WARN, combined)
-        self.assertIn('21 request errors from 198.51.100.7 [WARNING]', combined)
+        self.assertIn('25 request errors from 198.51.100.7 [WARNING]', combined)
         self.assertNotIn('probably a reverse proxy', combined)
         self.assertNotIn('mod_remoteip', combined)
 
     def test_a_second_address_in_the_window_is_no_proxy(self):
-        path = self._write(['10.0.0.5'] + ['10.0.0.4'] * 21)
+        path = self._write(['10.0.0.5'] + ['10.0.0.4'] * 25)
         returncode, combined = _run([f'--server-log={path}'])
         self.assertEqual(returncode, STATE_WARN, combined)
         self.assertNotIn('probably a reverse proxy', combined)
