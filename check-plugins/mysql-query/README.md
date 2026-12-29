@@ -156,11 +156,38 @@ date       ! network ! hostname ! waitingupdates
 2023-01-01 ! B       ! sybil    ! 7
 ```
 
+WARN if more than 5 hosts have more than 5 waiting updates, and CRIT if more than 10 have. The statement is the same for both thresholds, so it runs once:
+
+```bash
+./mysql-query \
+    --warning-query='select * from data where waitingupdates > 5' \
+    --warning=5 \
+    --critical-query='select * from data where waitingupdates > 5' \
+    --critical=10
+```
+
+Output:
+
+```text
+Query (`select * from data where waitingupdates > 5`) returned 7 [WARNING].
+
+date       ! network ! hostname ! waitingupdates
+-----------+---------+----------+----------------
+2023-01-01 ! A       ! frank    ! 6
+2023-01-01 ! A       ! grace    ! 7
+2023-01-01 ! A       ! heidi    ! 8
+2023-01-01 ! A       ! ivan     ! 9
+2023-01-01 ! A       ! judy     ! 10
+2023-01-01 ! B       ! rupert   ! 6
+2023-01-01 ! B       ! sybil    ! 7
+```
+
 
 ## States
 
 * WARN if the number of rows or single value of `--warning-query` is outside the `--warning` range.
 * CRIT if the number of rows or single value of `--critical-query` is outside the `--critical` range.
+* The same statement for `--warning-query` and `--critical-query` runs once, and its result is checked against both ranges.
 * Otherwise OK.
 * `--always-ok` suppresses all alerts and always returns OK.
 
