@@ -7,7 +7,10 @@
 # template (without `tpl-service-` and a `-sudo`, `-windows` or `-no-agent`
 # suffix, shell-style wildcards allowed). A service that is not part of a Service
 # Set (created by hand, from a Service Template only) gets its group from the
-# first matching rule in `hand_made_services`; names are matched case-sensitive.
+# first matching rule in `hand_made_services`; the master compares these names
+# case-insensitive. If no rule matches, the service follows its check command: it
+# gets the group listing the plugin, and with a plugin in no group the one its
+# `criticality` stands for (A: P1, B: P2, everything else: `default_group`).
 #
 # The levels:
 # P1: something is down now or will be within hours, or hardware or redundancy is
@@ -20,7 +23,12 @@
 # `tools/build-basket` derives the default `criticality` of a service template from
 # its level: P1 notifies around the clock (A), P2 during office hours (B), P3, P4 and
 # a template in no level never (C). A plugin that monitors whatever it is pointed at
-# (by-ssh, json-values, logfile, ...) is in no level on purpose.
+# (by-ssh, json-values, logfile, ...) is in no level on purpose: only whoever creates
+# the service knows how urgent it is, and says so with its `criticality`.
+
+# The group of a service whose plugin is in no level and whose `criticality` is
+# neither A nor B.
+default_group: 'lf-p3-hygiene'
 
 groups:
   - object_name: 'lf-p1-availability'

@@ -15,7 +15,16 @@ template into one of the groups and holds the rules for services that are not
 part of a Service Set. This tool resolves every Service Set member of
 all-the-rest.json to its group and writes one ServiceGroup per level, whose
 assign filter lists the Service Set members by name and catches the other
-services with the wildcard rules, in their order.
+services with the wildcard rules, in their order. A service that no rule names
+follows its check command: it gets the group of the plugin, and a plugin in no
+group (by-ssh, json-values, logfile, ...) puts it where its `criticality` says,
+A into P1, B into P2 and everything else into `default_group`.
+
+The Director renders a value with `*` as match(), which compares case-insensitive
+(icinga2 lib/base/utility.cpp, third-party/mmatch), and a value without as `==`
+(library/Director/IcingaConfig/AssignRenderer.php). `matches()` follows that, so a
+rule excludes the Service Set members the master would put into a second group.
+Verified against Icinga 2 2.16 and Icinga Director 1.12.1.
 
 The Director parses assign filters as URL query strings, so every value is
 percent-encoded: a literal parenthesis, as in "Kernel Ring Buffer (dmesg)",
@@ -37,7 +46,7 @@ import _common
 import yaml
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026112401'
+__version__ = '2026122901'
 
 DESCRIPTION = """Write the ServiceGroups of the LF priority levels from service-groups.yml into
 all-the-rest.json."""
@@ -45,6 +54,10 @@ all-the-rest.json."""
 SERVICE_GROUPS_FILE = (
     _common.REPO_ROOT / 'assets/icingaweb2-module-director/service-groups.yml'
 )
+
+COMMAND_COLUMN = 'service.check_command'
+CRITICALITY_COLUMN = 'service.vars.criticality'
+NAME_COLUMN = 'service.name'
 
 TEMPLATE_PREFIX = 'tpl-service-'
 TEMPLATE_SUFFIXES = ('-no-agent', '-sudo', '-windows')
@@ -124,15 +137,96 @@ def set_member_criticality(config, basket):
             service['vars'] = service_vars
 
 
-def term(name):
-    return 'service.name=%22' + urllib.parse.quote(name, safe='') + '%22'
+def matches(glob, name):
+    """Whether the master lets a wildcard rule catch a service name."""
+    if '*' not in glob:
+        return glob == name
+    wildcards = {'*': '.*', '?': '.'}
+    regex = ''.join(wildcards.get(char, re.escape(char)) for char in glob)
+    return re.fullmatch(regex, name, re.IGNORECASE | re.DOTALL) is not None
 
 
-def any_of(names):
-    return '(' + '|'.join(term(name) for name in names) + ')'
+def command_groups(config, templates):
+    """Return {check command: group} of all service templates, None for no group."""
+    groups = {}
+    for name, template in sorted(templates.items()):
+        command = template.get('check_command')
+        if not command:
+            # inherits the command, and with it the group, from its import
+            continue
+        group = group_of_template(config, name)
+        if groups.setdefault(command, group) != group:
+            _common.die(
+                f'build-service-groups: {command} is the check command of templates'
+                f' in different groups ({name}), a service cannot follow it'
+            )
+    return groups
 
 
-def assign_filter(config, group, member_groups):
+def command_of_template(templates, name):
+    """The check command of a service template, looked up along its imports."""
+    seen = set()
+    while name and name not in seen:
+        seen.add(name)
+        template = templates.get(name, {})
+        if template.get('check_command'):
+            return template['check_command']
+        name = (template.get('imports') or [''])[0]
+    return None
+
+
+def term(value, column=NAME_COLUMN):
+    return column + '=%22' + urllib.parse.quote(value, safe='') + '%22'
+
+
+def any_of(values, column=NAME_COLUMN):
+    return '(' + '|'.join(term(value, column) for value in values) + ')'
+
+
+def criticality_filter(config, group):
+    """What `criticality` puts a service of a plugin in no group into this group."""
+    if group in _basket.CRITICALITY_BY_GROUP:
+        return term(_basket.CRITICALITY_BY_GROUP[group], CRITICALITY_COLUMN)
+    if group == config['default_group']:
+        # Not `!=`: the Director evaluates the filter against its own services when
+        # it stores the group, and FilterNotEqual of icingaweb2 does not catch a
+        # service without the variable, FilterExpression does.
+        return '!' + any_of(
+            sorted(_basket.CRITICALITY_BY_GROUP.values()), CRITICALITY_COLUMN
+        )
+    return None
+
+
+def command_filter(config, group, member_groups, member_commands, groups_by_command):
+    """Filter part for the services that no rule names, they follow their command."""
+    by_command = []
+    commands = sorted(c for c, g in groups_by_command.items() if g == group)
+    if commands:
+        by_command.append(any_of(commands, COMMAND_COLUMN))
+    no_group = sorted(c for c, g in groups_by_command.items() if g is None)
+    criticality = criticality_filter(config, group)
+    if no_group and criticality:
+        by_command.append(
+            '(' + any_of(no_group, COMMAND_COLUMN) + '&' + criticality + ')'
+        )
+    if not by_command:
+        return None
+    globs = [glob for rule in config['hand_made_services'] for glob in rule['globs']]
+    part = '(' + '|'.join(by_command) + ')&!' + any_of(globs)
+    # Service Set members of other groups that no rule catches, but their command would
+    others = sorted(
+        n
+        for n, g in member_groups.items()
+        if g != group
+        and member_commands.get(n) in commands + no_group
+        and not any(matches(x, n) for x in globs)
+    )
+    if others:
+        part += '&!' + any_of(others)
+    return '(' + part + ')'
+
+
+def assign_filter(config, group, member_groups, member_commands, groups_by_command):
     """Director assign filter of one group."""
     parts = []
     members = sorted(n for n, g in member_groups.items() if g == group)
@@ -150,11 +244,16 @@ def assign_filter(config, group, member_groups):
         others = sorted(
             n
             for n, g in member_groups.items()
-            if g != group and any(fnmatch.fnmatchcase(n, x) for x in rule['globs'])
+            if g != group and any(matches(x, n) for x in rule['globs'])
         )
         if others:
             part += '&!' + any_of(others)
         parts.append('(' + part + ')')
+    by_command = command_filter(
+        config, group, member_groups, member_commands, groups_by_command
+    )
+    if by_command:
+        parts.append(by_command)
     return '|'.join(parts)
 
 
@@ -183,12 +282,21 @@ def main():
 
     set_member_criticality(config, basket)
 
+    templates = _basket.join_all(verbose=False).get('ServiceTemplate', {})
+    groups_by_command = command_groups(config, templates)
+    member_commands = {
+        name: command_of_template(templates, template)
+        for name, template in set_members(basket).items()
+    }
+
     old = basket.get('ServiceGroup', {})
     groups = {}
     for group in config['groups']:
         name = group['object_name']
         groups[name] = {
-            'assign_filter': assign_filter(config, name, member_groups),
+            'assign_filter': assign_filter(
+                config, name, member_groups, member_commands, groups_by_command
+            ),
             'disabled': False,
             'display_name': group['display_name'],
             'object_name': name,
