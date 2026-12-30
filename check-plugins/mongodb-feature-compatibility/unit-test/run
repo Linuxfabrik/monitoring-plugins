@@ -62,8 +62,23 @@ TESTS = [
             'MongoDB v8.0.38, featureCompatibilityVersion 7.0 [WARNING]\n',
             'It is lower than the release of the binaries, 8.0.',
             'Either the upgrade to 8.0 is not finished, finish it with '
-            '`db.adminCommand({setFeatureCompatibilityVersion: "8.0", confirm: true})`',
+            "`mongosh --eval='db.adminCommand({setFeatureCompatibilityVersion: "
+            '"8.0", confirm: true})\' --host=127.0.0.1 --port=27017`',
             'Or the downgrade to 7.0 is finished',
+        ],
+    },
+    {
+        # with a login, the hint names the server of the check and asks for a user
+        # that may run the command
+        'id': 'warn-fcv-lower-than-binary-with-login',
+        'test': 'stdout/mongodb-8.0-fcv-7.0,,0',
+        'params': '--hostname=db.example.com --port=27018 --username=monitoring '
+        '--password=linuxfabrik',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            "confirm: true})' --host=db.example.com --port=27018`, and add "
+            '`--username` of a user with the `clusterManager` or `root` role. Or the '
+            'downgrade',
         ],
     },
     {
@@ -85,7 +100,8 @@ TESTS = [
             'MongoDB v9.0.8, featureCompatibilityVersion 8.0, upgrade from 8.0 to 9.0 '
             'not finished [WARNING]\n',
             'Finish it with '
-            '`db.adminCommand({setFeatureCompatibilityVersion: "9.0", confirm: true})`.',
+            "`mongosh --eval='db.adminCommand({setFeatureCompatibilityVersion: "
+            '"9.0", confirm: true})\' --host=127.0.0.1 --port=27017`.',
         ],
         'assert-not-in': ['downgrade'],
     },
@@ -112,7 +128,8 @@ TESTS = [
             'featureCompatibilityVersion 8.0, downgrade from 9.0 to 8.0 not finished '
             '[WARNING]',
             'Finish it with '
-            '`db.adminCommand({setFeatureCompatibilityVersion: "8.0", confirm: true})`.',
+            "`mongosh --eval='db.adminCommand({setFeatureCompatibilityVersion: "
+            '"8.0", confirm: true})\' --host=127.0.0.1 --port=27017`.',
         ],
         'assert-not-in': ['upgrade'],
     },

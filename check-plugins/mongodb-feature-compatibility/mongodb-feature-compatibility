@@ -22,7 +22,7 @@ import lib.shell
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122901'
+__version__ = '2026123001'
 
 DESCRIPTION = """Checks whether the featureCompatibilityVersion of a MongoDB server matches the
 release of the running binaries. Alerts if it is lower, which means that an upgrade or a
@@ -163,13 +163,28 @@ def parse_args():
     return args
 
 
-def set_fcv_command(release, binary_release):
-    """Return the mongosh command that sets the featureCompatibilityVersion `release`."""
+def set_fcv_command(release, binary_release, args):
+    """Return the shell command that sets the featureCompatibilityVersion `release`."""
     # MongoDB 7.0 and newer refuse the command without `confirm: true`
     confirm = ', confirm: true' if binary_release >= (7, 0) else ''
-    return (
-        f'`db.adminCommand({{setFeatureCompatibilityVersion: "{release}"{confirm}}})`'
+    # A complete command line for the server this check talks to, so that the admin can
+    # paste it into a shell. Without a login, a server with authorization answers
+    # "Command setFeatureCompatibilityVersion requires authentication", and to a user
+    # with `clusterMonitor` only "not authorized on admin to execute command". A user
+    # with `clusterManager` raised 7.0 to 8.0 with it. Verified with mongosh 2.6
+    # against MongoDB 8.0 (mongodb-community-server) on RHEL 9.
+    eval_script = (
+        f'db.adminCommand({{setFeatureCompatibilityVersion: "{release}"{confirm}}})'
     )
+    cmd = (
+        f"`{args.PATH} --eval='{eval_script}' --host={args.HOSTNAME} "
+        f'--port={args.PORT}`'
+    )
+    if args.USERNAME:
+        cmd += (
+            ', and add `--username` of a user with the `clusterManager` or `root` role'
+        )
+    return cmd
 
 
 def get_server_info(args):
@@ -357,13 +372,15 @@ def main():
             f', {transition} from {source_version} to {target_version} not finished'
             f'{lib.base.state2str(state, prefix=" ")}'
         )
-        msg_body = f'Finish it with {set_fcv_command(target_version, binary_release)}.'
+        msg_body = (
+            f'Finish it with {set_fcv_command(target_version, binary_release, args)}.'
+        )
     else:
         msg += lib.base.state2str(state, prefix=' ')
         msg_body = (
             f'It is lower than the release of the binaries, {binary_release_str}. '
             f'Either the upgrade to {binary_release_str} is not finished, finish it '
-            f'with {set_fcv_command(binary_release_str, binary_release)}. Or the '
+            f'with {set_fcv_command(binary_release_str, binary_release, args)}. Or the '
             f'downgrade to {fcv_version} is finished, and the binaries of '
             f'{fcv_version} are still to be installed.'
         )

@@ -117,14 +117,14 @@ The binaries were upgraded from 7.0 to 8.0, but the featureCompatibilityVersion 
 
 ```text
 MongoDB v8.0.38, featureCompatibilityVersion 7.0 [WARNING]
-It is lower than the release of the binaries, 8.0. Either the upgrade to 8.0 is not finished, finish it with `db.adminCommand({setFeatureCompatibilityVersion: "8.0", confirm: true})`. Or the downgrade to 7.0 is finished, and the binaries of 7.0 are still to be installed.
+It is lower than the release of the binaries, 8.0. Either the upgrade to 8.0 is not finished, finish it with `mongosh --eval='db.adminCommand({setFeatureCompatibilityVersion: "8.0", confirm: true})' --host=127.0.0.1 --port=27017`. Or the downgrade to 7.0 is finished, and the binaries of 7.0 are still to be installed.
 ```
 
 A `setFeatureCompatibilityVersion` from 8.0 to 9.0 failed halfway:
 
 ```text
 MongoDB v9.0.8, featureCompatibilityVersion 8.0, upgrade from 8.0 to 9.0 not finished [WARNING]
-Finish it with `db.adminCommand({setFeatureCompatibilityVersion: "9.0", confirm: true})`.
+Finish it with `mongosh --eval='db.adminCommand({setFeatureCompatibilityVersion: "9.0", confirm: true})' --host=127.0.0.1 --port=27017`.
 ```
 
 
@@ -169,7 +169,7 @@ Either the binaries were upgraded and the featureCompatibilityVersion was not ra
 
 1. Make sure that all members of a replica set or sharded cluster run the new binaries.
 2. Make sure that you do not want to go back to the previous release: after raising the featureCompatibilityVersion, a downgrade requires lowering it first.
-3. Run the command the check names as a user with the `clusterManager` or `root` role, for example `db.adminCommand({setFeatureCompatibilityVersion: "8.0", confirm: true})`. On a replica set, run it on the primary.
+3. Run the command the check names as a user with the `clusterManager` or `root` role, for example `mongosh --eval='db.adminCommand({setFeatureCompatibilityVersion: "8.0", confirm: true})' --host=127.0.0.1 --port=27017`. On a replica set, run it on the primary.
 
 To finish a downgrade, replace the binaries with those of the release the featureCompatibilityVersion names.
 
@@ -177,7 +177,7 @@ To finish a downgrade, replace the binaries with those of the release the featur
 
 `featureCompatibilityVersion 8.0, upgrade from 8.0 to 9.0 not finished [WARNING]`
 
-An earlier `setFeatureCompatibilityVersion` did not complete. Run the command the check names again until it succeeds, for example `db.adminCommand({setFeatureCompatibilityVersion: "9.0", confirm: true})`. Going back to the release it started from instead is only possible while the featureCompatibilityVersion still names that release, as in the example above. Once it names the target (`featureCompatibilityVersion 9.0, upgrade from 8.0 to 9.0`, and every interrupted downgrade), MongoDB refuses to go back until the transition is finished.
+An earlier `setFeatureCompatibilityVersion` did not complete. Run the command the check names again until it succeeds, for example `mongosh --eval='db.adminCommand({setFeatureCompatibilityVersion: "9.0", confirm: true})' --host=127.0.0.1 --port=27017`. Going back to the release it started from instead is only possible while the featureCompatibilityVersion still names that release, as in the example above. Once it names the target (`featureCompatibilityVersion 9.0, upgrade from 8.0 to 9.0`, and every interrupted downgrade), MongoDB refuses to go back until the transition is finished.
 
 
 ## Credits, License
