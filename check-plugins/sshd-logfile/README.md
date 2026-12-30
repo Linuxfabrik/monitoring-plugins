@@ -17,6 +17,7 @@ Scans the log of the OpenSSH server for the events an administrator has to act o
 * **The rate thresholds assume an intrusion prevention system in front of this check.** A host reachable from the internet collects failed logins and probes around the clock, and the answer to those is a system that reads the same log, counts what a single source fails within a few minutes and blocks it. Such a system commonly lets five failures per source through before it steps in, so the defaults here sit just above that: what this check reports is what got past the blocking, not what the blocking is already handling. The window is `--lookback`, ten minutes by default, which is the same window those systems count in. On a host without one, the counters see every attempt of every source and the defaults are far too tight - raise them until they sit clear of what the host collects on a quiet day, and keep the ratio rather than the absolute number: a threshold is useful when it is a multiple of the normal rate, not when it is a fraction of it. `0` switches a threshold off entirely.
 * **An attempt against an account that exists is not the same as one against an account that does not.** A bot working through a name list produces `Invalid user`, which every host on the internet sees all day and which alerts only in bulk. A failed password for an account that really exists is the more interesting number and has a lower threshold. sshd words both as `Failed password for ...`, with the words `invalid user` inserted in the second case, and the check keeps them apart on exactly that. It counts one `Invalid user` per connection rather than one per password tried, so a bot going through three passwords counts once.
 * **`PerSourcePenalties` drops are not `MaxStartups` drops.** Since OpenSSH 9.8 the server remembers a source that misbehaved and refuses it for a while, writing `drop connection #0 from [...] penalty: exceeded LoginGraceTime`. That is the server working as designed and is counted with the aborted connections, on a loud threshold. A drop without a `penalty:` reason means sshd was at `MaxStartups` and turned away whoever connected next, an administrator included, which is why a single one of those already reports.
+* **`PerSourceMaxStartups` drops are not `MaxStartups` drops either.** Where `PerSourceMaxStartups` limits how many unauthenticated connections one source network may hold, sshd words a connection it refuses for that exactly like one refused by `MaxStartups`: `drop connection #3 from [...] past MaxStartups`. The number is what tells them apart. It is the count of unauthenticated connections at that moment, and `MaxStartups` refuses nobody below its start value, so a drop with a lower number is one network being held back while everybody else still gets in. Those are counted with the aborted connections. The check reads the start value from `MaxStartups` in `/etc/ssh/sshd_config` and the files it includes, and assumes the `10` sshd uses without the keyword where it finds none, which is also what it assumes for a log that comes from another host.
 * **The authentication log holds more than sshd.** `sudo`, `su`, `crond` and `unix_chkpwd` write to the same syslog facility, and PAM writes its own lines under sshd's name (`pam_unix(sshd:auth): authentication failure`). None of them is counted; a PAM line about an attempt sshd already reported would count that attempt twice. A window that holds no sshd line at all is reported as UNKNOWN, because the source is then not the log sshd writes into.
 * **A session that crashes is only visible from OpenSSH 9.8 on.** The listener learned to report `session process ... killed by signal` when 9.8 split it from the session process. A host below that - the RHEL 8 and RHEL 9 families among them - logs nothing when a session dies on a fault, and the counter stays at zero there.
 * **The window spans the last rotation.** logrotate moves the old file aside (`secure-20260828` on the RHEL family, `auth.log.1` on the Debian family, then `.gz`) and the syslog daemon opens a fresh one. A check reading the live file alone would report a healthy server an hour after it broke. The most recent rotated file is therefore read along with the live one, gzip, xz and bzip2 included, and the last section names every file it read. A rotator told to compress with something else, or to move its output to another directory, is out of reach; an event older than one rotation is too.
@@ -276,9 +277,11 @@ options:
                         `MaxStartups` within `--lookback` that returns
                         WARNING. These hit whoever connects next, an
                         administrator included, which is why one of them is
-                        already worth reporting. 0 turns the threshold off.
-                        Example: `--throttled-connections-warning=5`. Default:
-                        1
+                        already worth reporting. A connection refused by
+                        `PerSourceMaxStartups` hits one source network only
+                        and is counted with the aborted connections. 0 turns
+                        the threshold off. Example: `--throttled-connections-
+                        warning=5`. Default: 1
   --timeout TIMEOUT     Network timeout in seconds. Default: 8 (seconds)
 
 Documentation:
@@ -445,7 +448,7 @@ Every run reads a window of the log rather than only what is new, so a line keep
 
 sshd counts every connection that has not authenticated yet against `MaxStartups`, which defaults to `10:30:100`. A backup or a configuration management run that opens many sessions at once reaches that on an otherwise idle host.
 
-1. `sshd -T | grep maxstartups` says what the host actually allows.
+1. `sudo sshd -T | grep --ignore-case maxstartups` says what the host actually allows. A drop numbered below the start value of `MaxStartups` is not reported here: that is `PerSourceMaxStartups` holding one network back.
 2. Raising the limit is the fix where the load is real. Where it is not, the addresses in the log say who is filling it.
 3. `ControlMaster` on the client side turns many sessions into one connection and removes the cause rather than the symptom.
 

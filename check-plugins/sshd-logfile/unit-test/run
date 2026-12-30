@@ -921,6 +921,120 @@ class TestLogLevel(unittest.TestCase):
         self.assertIsNone(sshd_logfile.get_log_level(config_root('nothing')))
 
 
+# What OpenSSH 9.9p1 on Rocky 9 and Rocky 10 logs for a burst of connections that
+# never authenticate, eight from one address. The same three lines whether
+# `PerSourceMaxStartups 3` under `MaxStartups 100:30:100` refused them or
+# `MaxStartups 3:100:3` did: the number is the unauthenticated connections sshd
+# held, and only the configuration says which limit that was.
+DROP_LINES = (
+    '{timestamp} host sshd[231]: error: beginning MaxStartups throttling',
+    '{timestamp} host sshd[231]: drop connection #{startups} from'
+    ' [198.51.100.7]:51908 on [192.0.2.1]:22 past Maxstartups',
+    '{timestamp} host sshd[231]: exited MaxStartups throttling after 00:00:03,'
+    ' 5 connections dropped',
+)
+
+
+class TestMaxStartups(unittest.TestCase):
+    """Which limit refused a connection, `MaxStartups` or `PerSourceMaxStartups`."""
+
+    def setUp(self):
+        self.scratch_dir = tempfile.mkdtemp(prefix='startups-', dir=HERE)
+
+    def tearDown(self):
+        shutil.rmtree(self.scratch_dir, ignore_errors=True)
+
+    def _write_drop(self, startups):
+        """Write one throttling episode that started a minute ago."""
+        path = os.path.join(self.scratch_dir, 'secure')
+        logged_at = datetime.datetime.fromtimestamp(time.time() - 60)
+        with open(path, 'w', encoding='utf-8') as handle:
+            for line in DROP_LINES:
+                handle.write(
+                    line.format(timestamp=_stamp(logged_at), startups=startups) + '\n'
+                )
+        return path
+
+    def test_the_start_value_of_the_three_part_form(self):
+        self.assertEqual(
+            sshd_logfile.get_max_startups_start(config_root('max-startups-raised')),
+            100,
+        )
+
+    def test_one_number_stands_for_both_ends_and_a_drop_in_wins(self):
+        self.assertEqual(
+            sshd_logfile.get_max_startups_start(config_root('max-startups-drop-in')),
+            50,
+        )
+
+    def test_a_configuration_that_names_none_means_the_default_of_sshd(self):
+        self.assertEqual(
+            sshd_logfile.get_max_startups_start(config_root('nothing')),
+            sshd_logfile.DEFAULT_MAX_STARTUPS_START,
+        )
+
+    def test_ok_a_drop_below_the_start_value_is_the_per_source_limit(self):
+        # Three unauthenticated connections where `MaxStartups` lets a hundred
+        # in: one network was held back, nobody else was turned away.
+        path = self._write_drop(startups=3)
+        returncode, combined = _run(
+            [
+                f'--config-root={config_root("max-startups-raised")}',
+                f'--server-log={path}',
+            ]
+        )
+        self.assertEqual(returncode, STATE_OK, combined)
+        self.assertNotIn('throttled connection', combined)
+        self.assertIn('1 aborted connection from 198.51.100.7', combined)
+        self.assertIn("'sshd_throttled_connections'=0;", combined)
+        self.assertIn("'sshd_aborted_connections'=1;", combined)
+
+    def test_warn_a_drop_at_the_start_value_is_maxstartups(self):
+        # The same line on a host that left `MaxStartups` at its default: ten
+        # were waiting, so whoever connects next is turned away as well. The
+        # lines framing the drop name no connection and are not counted.
+        path = self._write_drop(startups=10)
+        returncode, combined = _run(
+            [f'--config-root={config_root("nothing")}', f'--server-log={path}']
+        )
+        self.assertEqual(returncode, STATE_WARN, combined)
+        self.assertIn('1 throttled connection in the last 10m [WARNING]', combined)
+        self.assertNotIn('aborted connection', combined)
+        self.assertIn("'sshd_throttled_connections'=1;", combined)
+
+    def test_warn_a_raised_start_value_reached_is_maxstartups(self):
+        path = self._write_drop(startups=100)
+        returncode, combined = _run(
+            [
+                f'--config-root={config_root("max-startups-raised")}',
+                f'--server-log={path}',
+            ]
+        )
+        self.assertEqual(returncode, STATE_WARN, combined)
+        self.assertIn('1 throttled connection in the last 10m [WARNING]', combined)
+
+    def test_the_ratelimit_summary_follows_the_drop_it_stands_behind(self):
+        # OpenSSH 10 logs a few drops and sums up the rest in a line that names
+        # no number of its own.
+        path = self._write_drop(startups=3)
+        with open(path, 'a', encoding='utf-8') as handle:
+            handle.write(
+                f'{_stamp(datetime.datetime.now())} host sshd[231]: MaxStartups'
+                ' logging rate-limited: additional 31 connections dropped\n'
+            )
+        returncode, combined = _run(
+            [
+                f'--config-root={config_root("max-startups-raised")}',
+                # the summary names no address, so count what arrived in total
+                '--no-per-source',
+                f'--server-log={path}',
+            ]
+        )
+        self.assertEqual(returncode, STATE_OK, combined)
+        self.assertIn("'sshd_throttled_connections'=0;", combined)
+        self.assertIn("'sshd_aborted_connections'=2;", combined)
+
+
 class TestLineReading(unittest.TestCase):
     """The distinctions the counters rest on, each against a real line."""
 

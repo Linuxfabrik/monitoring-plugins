@@ -29,7 +29,7 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122801'
+__version__ = '2026122901'
 
 DESCRIPTION = """Scans the log of the OpenSSH server for the events an administrator has to
 act on: a server that refused to start, a host key it could not load, a key file it refused
@@ -159,6 +159,24 @@ LOG_LEVEL_REGEX = re.compile(r'^\s*LogLevel\s+(\S+)', re.IGNORECASE)
 MATCH_REGEX = re.compile(r'^\s*Match\s', re.IGNORECASE)
 # sshd refuses a configuration that nests includes deeper than this.
 MAX_INCLUDE_DEPTH = 16
+
+# `MaxStartups start:rate:full`, or one number standing for both ends. Below
+# `start` unauthenticated connections sshd refuses nobody on its account; what
+# it uses without the keyword is `10:30:100` (`fill_default_server_options()`
+# and `sMaxStartups` in servconf.c, OpenSSH 8.0p1 to 10.x).
+MAX_STARTUPS_REGEX = re.compile(r'^\s*MaxStartups(?:\s*=\s*|\s+)"?(\d+)', re.IGNORECASE)
+DEFAULT_MAX_STARTUPS_START = 10
+
+# A connection sshd refused before authentication, and how many unauthenticated
+# ones it held at that moment. sshd words a refusal by `PerSourceMaxStartups` -
+# one source network using up its own share - exactly like one by `MaxStartups`,
+# but it asks `MaxStartups` first and that never refuses below its start value
+# (`drop_connection()` and `should_drop_connection()` in sshd.c, OpenSSH 8.5p1
+# to 10.x). So a number below the start value is the per-source limit holding
+# one network back, and everybody else still gets in. Verified with OpenSSH
+# 9.9p1 on Rocky 10: `drop connection #3` with `PerSourceMaxStartups 3` and
+# `MaxStartups 1000:30:2000`.
+DROP_REGEX = re.compile(r'drop connection #(\d+) from (?!.*penalty:)')
 
 # What sshd accepts for `LogLevel`, from the quietest to the loudest, and the
 # quietest one at which it still writes what this check counts. Below `INFO` it
@@ -489,16 +507,20 @@ RATE_EVENTS = (
         # the aborted connections below: that is the server keeping a source it
         # already knows away from itself, and working as intended.
         #
+        # A drop by `PerSourceMaxStartups` reads the same and is told apart by
+        # its number, see `DROP_REGEX`; it is counted with the aborted
+        # connections instead.
+        #
         # Spelled `Maxstartups` by the OpenSSH releases that have the rate limit
         # (`drop_connection()` in sshd.c, bbc9c18e8 of 2024-12-07, in 10.0) and
-        # `MaxStartups` since the spelling fix efea9b3cb of 2026-09-16; OpenSSH
-        # 8.4 to 9.7 log `MaxStartups throttling` instead. The version cannot be
-        # asked for: the log may come from another host, so every spelling is
-        # matched.
+        # `MaxStartups` since the spelling fix efea9b3cb of 2026-09-16. The
+        # version cannot be asked for: the log may come from another host, so
+        # every spelling is matched. OpenSSH 8.4 to 9.9 frame the drops with
+        # `beginning`, `in` and `exited MaxStartups throttling`; those lines are
+        # not counted, because they name no connection and every one of them
+        # comes with a drop line that does.
         'regex': re.compile(
-            r'drop connection #\d+ from (?!.*penalty:)'
-            r'|MaxStartups throttling'
-            r'|[Mm]ax[Ss]tartups logging rate-limited'
+            DROP_REGEX.pattern + r'|[Mm]ax[Ss]tartups logging rate-limited'
         ),
         'critical': 'THROTTLED_CONNECTIONS_CRITICAL',
         'warning': 'THROTTLED_CONNECTIONS_WARNING',
@@ -516,7 +538,8 @@ RATE_EVENTS = (
         # Connections that ended before anybody authenticated: a peer that hung
         # up, a scanner speaking something other than SSH, a client and a server
         # with no algorithm in common, somebody who never sent anything until the
-        # login grace ran out, and a source `PerSourcePenalties` is keeping away.
+        # login grace ran out, a source `PerSourcePenalties` is keeping away, and
+        # a source network `PerSourceMaxStartups` is holding back.
         # This is what an internet-facing host produces by the thousand and what
         # nobody should be woken for, but a jump in it is a scan starting, so it
         # is counted with a loud threshold rather than dropped. An intrusion
@@ -920,6 +943,8 @@ def parse_args():
         '`--lookback` that returns WARNING. '
         'These hit whoever connects next, an administrator included, which is '
         'why one of them is already worth reporting. '
+        'A connection refused by `PerSourceMaxStartups` hits one source network '
+        'only and is counted with the aborted connections. '
         '0 turns the threshold off. '
         'Example: `--throttled-connections-warning=5`. '
         'Default: %(default)s',
@@ -1006,20 +1031,35 @@ def get_message(log_line):
     )
 
 
-def get_log_level(config_root=''):
-    """Return the server-wide `LogLevel` of the sshd configuration, or None.
+def get_config_value(regex, config_root=''):
+    """Return the server-wide value of one keyword of the sshd configuration.
 
-    None where the configuration is unreadable or names none, which is the same
-    thing as far as this check is concerned: sshd then logs at its own default.
+    None where the configuration is unreadable or does not name the keyword,
+    which is the same thing as far as this check is concerned: sshd then uses
+    its own default.
     """
     for candidate in CONFIG_FILES:
-        level = read_log_level(f'{config_root}{candidate}', config_root)
-        if level is not None:
-            return level
+        value = read_config_value(regex, f'{config_root}{candidate}', config_root)
+        if value is not None:
+            return value
     return None
 
 
-def read_log_level(filename, config_root='', depth=0):
+def get_log_level(config_root=''):
+    """Return the server-wide `LogLevel` of the sshd configuration, or None."""
+    level = get_config_value(LOG_LEVEL_REGEX, config_root)
+    return level.upper() if level else None
+
+
+def get_max_startups_start(config_root=''):
+    """Return the number of unauthenticated connections `MaxStartups` allows
+    before it refuses the first one.
+    """
+    start = get_config_value(MAX_STARTUPS_REGEX, config_root)
+    return int(start) if start else DEFAULT_MAX_STARTUPS_START
+
+
+def read_config_value(regex, filename, config_root='', depth=0):
     """Read one configuration file and the files it includes, first value wins."""
     if depth > MAX_INCLUDE_DEPTH:
         return None
@@ -1032,9 +1072,9 @@ def read_log_level(filename, config_root='', depth=0):
         if MATCH_REGEX.match(line):
             # Everything below belongs to a connection, not to the server.
             break
-        match = LOG_LEVEL_REGEX.match(line)
+        match = regex.match(line)
         if match:
-            return match.group(1).upper()
+            return match.group(1)
         match = INCLUDE_REGEX.match(line)
         if not match:
             continue
@@ -1046,9 +1086,9 @@ def read_log_level(filename, config_root='', depth=0):
                     os.path.dirname(filename[len(config_root) :]), pattern
                 )
             for included in sorted(lib.disk.glob(f'{config_root}{pattern}')):
-                level = read_log_level(included, config_root, depth + 1)
-                if level is not None:
-                    return level
+                value = read_config_value(regex, included, config_root, depth + 1)
+                if value is not None:
+                    return value
     return None
 
 
@@ -1306,6 +1346,8 @@ def main():
         acked_fingerprints = lib.base.coe(lib.logmatch.suppressed(ack_conn))
 
     # analyze data
+    max_startups_start = get_max_startups_start(args.CONFIG_ROOT)
+    per_source_limit = False
     for index, log_line in enumerate(result['lines']):
         haystack = log_line.lower()
         # `--match` (include) is applied first, then `--ignore` (exclude), so a
@@ -1339,10 +1381,21 @@ def main():
             ):
                 continue
             hits.append(log_line)
+        drop = DROP_REGEX.search(log_line)
+        if drop:
+            # Holds for the rate-limit summary sshd writes right behind the
+            # drop as well, which names no number of its own.
+            per_source_limit = int(drop.group(1)) < max_startups_start
         for event in RATE_EVENTS:
-            if event['regex'].search(log_line):
-                found[event['key']].append(log_line)
-                matched = True
+            if not event['regex'].search(log_line):
+                continue
+            matched = True
+            key = event['key']
+            if key == 'throttled_connections' and per_source_limit:
+                # One source network at its own limit: nobody else is turned
+                # away, so it counts with the aborted connections instead.
+                key = 'aborted_connections'
+            found[key].append(log_line)
         for item in LIFECYCLE:
             if not item['regex'].search(log_line):
                 continue
