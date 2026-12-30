@@ -5,12 +5,19 @@
                 "--always-ok": {
                     "set_if": "$infomaniak_events_always_ok$"
                 },
-                "--ignore-regex": {
-                    "value": "$infomaniak_events_ignore_regex$",
+                "--ignore": {
+                    "value": "$infomaniak_events_ignore$",
                     "repeat_key": true
                 },
                 "--insecure": {
                     "set_if": "$infomaniak_events_insecure$"
+                },
+                "--match": {
+                    "value": "$infomaniak_events_match$",
+                    "repeat_key": true
+                },
+                "--no-match-severity": {
+                    "value": "$infomaniak_events_no_match_severity$"
                 },
                 "--no-perfdata": {
                     "set_if": "$infomaniak_events_no_perfdata$"
@@ -20,10 +27,6 @@
                 },
                 "--proxy": {
                     "value": "$infomaniak_events_proxy$"
-                },
-                "--service": {
-                    "value": "$infomaniak_events_service$",
-                    "repeat_key": true
                 },
                 "--timeout": {
                     "value": "$infomaniak_events_timeout$"
@@ -77,6 +80,11 @@
                 },
                 {
                     "datafield_id": 9,
+                    "is_required": "n",
+                    "var_filter": null
+                },
+                {
+                    "datafield_id": 10,
                     "is_required": "y",
                     "var_filter": null
                 }
@@ -122,7 +130,7 @@
                 "tpl-service-generic"
             ],
             "max_check_attempts": 5,
-            "notes": "Monitors the Infomaniak status page for open events and incidents. Alerts when active events are reported.",
+            "notes": "Monitors the Infomaniak status page for open events and incidents. Alerts when active events are reported. The events can be narrowed down to the services in use by their title and by the services Infomaniak lists as affected.",
             "notes_url": "https://linuxfabrik.github.io/monitoring-plugins/check-plugins/infomaniak-events/",
             "object_name": "tpl-service-infomaniak-events",
             "object_type": "template",
@@ -134,16 +142,50 @@
             "vars": {
                 "criticality": "C",
                 "infomaniak_events_always_ok": false,
-                "infomaniak_events_ignore_regex": [],
+                "infomaniak_events_ignore": [],
                 "infomaniak_events_insecure": false,
+                "infomaniak_events_match": [],
+                "infomaniak_events_no_match_severity": "ok",
                 "infomaniak_events_no_perfdata": false,
                 "infomaniak_events_no_proxy": false,
-                "infomaniak_events_service": [],
                 "infomaniak_events_timeout": 28
             },
             "volatile": null,
             "zone": null,
             "uuid": "4e373ca6-a8ee-4933-b04c-82f4ff3c2f12"
+        }
+    },
+    "DataList": {
+        "infomaniak_events_no_match_severity_list": {
+            "list_name": "infomaniak_events_no_match_severity_list",
+            "owner": "icinga-admin",
+            "entries": [
+                {
+                    "entry_name": "ok",
+                    "entry_value": "OK",
+                    "format": "string",
+                    "allowed_roles": null
+                },
+                {
+                    "entry_name": "warn",
+                    "entry_value": "Warn",
+                    "format": "string",
+                    "allowed_roles": null
+                },
+                {
+                    "entry_name": "crit",
+                    "entry_value": "Crit",
+                    "format": "string",
+                    "allowed_roles": null
+                },
+                {
+                    "entry_name": "unknown",
+                    "entry_value": "Unknown",
+                    "format": "string",
+                    "allowed_roles": null
+                }
+            ],
+            "uuid": "f66c4fb5-961a-4e81-bb38-3a27f809aa50"
         }
     },
     "Datafield": {
@@ -157,15 +199,15 @@
             "uuid": "4e98a980-eff7-4d71-9afb-71817f460e82"
         },
         "2": {
-            "varname": "infomaniak_events_ignore_regex",
-            "caption": "Infomaniak Events: Ignore Regex",
-            "description": "Any English event title matching this Python regex will be ignored. Can be specified multiple times. Example: `--ignore-regex \"(?i)linuxfabrik\"`.",
+            "varname": "infomaniak_events_ignore",
+            "caption": "Infomaniak Events: Ignore",
+            "description": "Ignore events by their English title or the services they affect. Any item matching this Python regex will be ignored. Can be specified multiple times. Example: `(?i)linuxfabrik` for a case-insensitive match.",
             "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeArray",
             "format": null,
             "settings": {
                 "visibility": "visible"
             },
-            "uuid": "3e9561bb-b70a-47b5-acb6-522d3284470c"
+            "uuid": "ecb2816f-34a7-45ca-a5f4-670bf7e944d3"
         },
         "3": {
             "varname": "infomaniak_events_insecure",
@@ -177,6 +219,30 @@
             "uuid": "9b7d00e9-065b-460e-9c73-94f63e501977"
         },
         "4": {
+            "varname": "infomaniak_events_match",
+            "caption": "Infomaniak Events: Match",
+            "description": "Only report events by their English title or the services they affect. Filter by this Python regular expression. Case-sensitive by default; use `(?i)` for case-insensitive matching. Can be specified multiple times. If both `--match` and `--ignore` are given, an item must match `--match` AND not match `--ignore` to be reported (include first, exclude second). Examples: `(?i)example` to match \"example\" regardless of case. `^(?!.*example).*$` to match any string except \"example\" (negative lookahead).",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeArray",
+            "format": null,
+            "settings": {
+                "visibility": "visible"
+            },
+            "uuid": "76a03a2a-154a-4fba-8cfd-2df51d6a3b85"
+        },
+        "5": {
+            "varname": "infomaniak_events_no_match_severity",
+            "caption": "Infomaniak Events: No Match Severity",
+            "description": "State to report when no item matches the filters and nothing is checked.",
+            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeDatalist",
+            "format": null,
+            "settings": {
+                "behavior": "strict",
+                "data_type": "string",
+                "datalist": "infomaniak_events_no_match_severity_list"
+            },
+            "uuid": "69635659-3a14-430c-bfbc-4e2f7bc57128"
+        },
+        "6": {
             "varname": "infomaniak_events_no_perfdata",
             "caption": "Infomaniak Events: No Perfdata?",
             "description": "Suppress the performance data section from the output. The status message and the exit code are unaffected, so alerting keeps working while trending data is dropped.",
@@ -185,7 +251,7 @@
             "settings": {},
             "uuid": "673c9d15-91c9-4ec6-819b-fa15df4e7198"
         },
-        "5": {
+        "7": {
             "varname": "infomaniak_events_no_proxy",
             "caption": "Infomaniak Events: No Proxy?",
             "description": "Do not use a proxy, not even one the environment names. Overrides `--proxy`.",
@@ -194,7 +260,7 @@
             "settings": {},
             "uuid": "a8038cc2-3cd7-42a3-8457-f8288307f0f2"
         },
-        "6": {
+        "8": {
             "varname": "infomaniak_events_proxy",
             "caption": "Infomaniak Events: Proxy",
             "description": "Proxy to reach the target through. The scheme defaults to `http` when omitted. Overrides the proxy the environment names (`http_proxy`, `https_proxy`, `all_proxy`) together with the exceptions it lists in `no_proxy`, and is itself overridden by `--no-proxy`. Without either parameter the environment applies. Credentials belong into the environment variable rather than here, because a command-line argument is visible to every user on the host. Example: `--proxy=http://proxy.example.com:3128`.",
@@ -205,18 +271,7 @@
             },
             "uuid": "ed97093d-1ab9-4cf6-b822-136c97b6bc6e"
         },
-        "7": {
-            "varname": "infomaniak_events_service",
-            "caption": "Infomaniak Events: Service",
-            "description": "Only report events for this service category. Can be specified multiple times. If not specified, all categories are reported. Example: `--service swiss_backup --service public_cloud`.",
-            "datatype": "Icinga\\Module\\Director\\DataType\\DataTypeArray",
-            "format": null,
-            "settings": {
-                "visibility": "visible"
-            },
-            "uuid": "9a649d44-1c9c-43d1-9c5f-e0b5eb15da9e"
-        },
-        "8": {
+        "9": {
             "varname": "infomaniak_events_timeout",
             "caption": "Infomaniak Events: Timeout",
             "description": "Network timeout in seconds.",
@@ -227,7 +282,7 @@
             },
             "uuid": "a363e2d8-d2f9-4cdf-9d05-9e58c6ffb20c"
         },
-        "9": {
+        "10": {
             "varname": "infomaniak_events_token",
             "caption": "Infomaniak Events: Token",
             "description": "Infomaniak API token.",

@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 Monitoring Plugins:
 
 * file-age: returns UNKNOWN instead of OK if no file matches; set `--critical-count=0:0` where an empty directory is fine
+* infomaniak-events: reports every open event again, and `--service` is no longer evaluated; filter with `--match` on title or service name, and in the Icinga Director re-enter the `--ignore-regex` values as `--ignore`
 * kvm-storage-pool, kvm-volume: `--warning` and `--critical` take the disk-usage form (`80`, `100GFREE`), replace Nagios ranges such as `@0:1`
 
 

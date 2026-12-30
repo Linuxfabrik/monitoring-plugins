@@ -12,7 +12,6 @@
 
 import argparse
 import json
-import re
 import sys
 
 import lib.args
@@ -25,14 +24,20 @@ import lib.txt
 from lib.globals import STATE_CRIT, STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122201'
+__version__ = '2026123001'
 
 DESCRIPTION = """Monitors the Infomaniak status page for open events and incidents. Alerts when active
-events are reported."""
+events are reported. The events can be narrowed down to the services in use by their title
+and by the services Infomaniak lists as affected."""
 
 DEFAULT_INSECURE = False
+DEFAULT_NO_MATCH_SEVERITY = 'ok'
 DEFAULT_NO_PROXY = False
 DEFAULT_TIMEOUT = 28
+
+# The API returns weeks of closed events. The table lists every open event, and of
+# the closed ones only as many as it takes to show this number of events in total.
+RECENT_EVENTS = 5
 
 
 def parse_args():
@@ -57,13 +62,20 @@ def parse_args():
         default=False,
     )
     parser.add_argument(
-        '--ignore-regex',
-        help='Any English event title matching this Python regex will be ignored. '
-        'Can be specified multiple times. '
-        'Example: `--ignore-regex "(?i)linuxfabrik"`.',
+        '--ignore',
+        help='Ignore events by their English title or the services they affect. '
+        + lib.args.help('--ignore-regex'),
         action='append',
         default=None,
-        dest='IGNORE_REGEX',
+        dest='IGNORE',
+    )
+    # former name of `--ignore`, kept so that existing service definitions keep working
+    parser.add_argument(
+        '--ignore-regex',
+        help=argparse.SUPPRESS,
+        action='append',
+        default=None,
+        dest='IGNORE',
     )
     parser.add_argument(
         '--insecure',
@@ -71,6 +83,21 @@ def parse_args():
         dest='INSECURE',
         action='store_true',
         default=DEFAULT_INSECURE,
+    )
+    parser.add_argument(
+        '--match',
+        help='Only report events by their English title or the services they affect. '
+        + lib.args.help('--match'),
+        action='append',
+        default=None,
+        dest='MATCH',
+    )
+    parser.add_argument(
+        '--no-match-severity',
+        help=lib.args.help('--no-match-severity') + ' Default: %(default)s',
+        dest='NO_MATCH_SEVERITY',
+        choices=['ok', 'warn', 'crit', 'unknown'],
+        default=DEFAULT_NO_MATCH_SEVERITY,
     )
     parser.add_argument(
         '--no-perfdata',
@@ -93,12 +120,11 @@ def parse_args():
         default=None,
     )
 
+    # Deprecated, accepted and not evaluated: its values were the service slugs of a
+    # former API version. `--match` filters by service.
     parser.add_argument(
         '--service',
-        help='Only report events for this service category. '
-        'Can be specified multiple times. '
-        'If not specified, all categories are reported. '
-        'Example: `--service swiss_backup --service public_cloud`.',
+        help=argparse.SUPPRESS,
         dest='SERVICE',
         action='append',
         default=None,
@@ -137,8 +163,10 @@ def main():
         sys.exit(STATE_UNKNOWN)
 
     # set default values for append parameters that were not specified
-    if args.IGNORE_REGEX is None:
-        args.IGNORE_REGEX = []
+    if args.IGNORE is None:
+        args.IGNORE = []
+    if args.MATCH is None:
+        args.MATCH = []
 
     # fetch data
     if args.TEST is None:
@@ -164,16 +192,24 @@ def main():
         0,
         _min=0,
     )
-    try:
-        compiled_ignore_regex = [re.compile(item) for item in args.IGNORE_REGEX]
-    except Exception:
-        lib.base.cu('Unable to compile regex.')
-
+    compiled_match = [
+        lib.base.coe(item) for item in lib.txt.compile_regex(args.MATCH, '--match')
+    ]
+    compiled_ignore = [
+        lib.base.coe(item) for item in lib.txt.compile_regex(args.IGNORE, '--ignore')
+    ]
     table_data = []
+    titles = []
 
     # analyze data
-    for event in result.get('data', {}):
-        services = [tr['name'] for tr in event.get('services')]
+    # newest first, whatever order the API answers in
+    events = sorted(
+        result.get('data') or [],
+        key=lambda event: event.get('started_at') or 0,
+        reverse=True,
+    )
+    for event in events:
+        services = [tr['name'] for tr in event.get('services') or []]
         # just get the english title of the event message
         title = next(
             (
@@ -184,18 +220,16 @@ def main():
             event.get('description').get('title'),
         )
 
-        # a filter for ``--service`` is applied before the ``--ignore-regex`` parameter
-        if args.SERVICE and not services:
-            # we got a filter for a service category, but an uncategorized event message - skip
-            continue
-        if args.SERVICE and not set(services).intersection(args.SERVICE):
-            # is there any intersection (services wanted)? if not, continue
-            continue
-        if not lib.txt.is_wanted(title, ignore=compiled_ignore_regex):
+        # An event goes by its title and by every service it affects: Infomaniak
+        # tags an event that names "Public Cloud" in its title with `Serveur Cloud`
+        # and `Instances` only, so neither alone tells whom it concerns.
+        titles.append(title)
+        if not lib.txt.is_wanted((title, *services), compiled_match, compiled_ignore):
             continue
 
         services = ', '.join(services)
-        if event.get('status') != 'terminated':
+        is_open = event.get('status') != 'terminated'
+        if is_open:
             msg += f'{event.get("type")}: {title} ({services}), '
             if event.get('type').lower() == 'critical':
                 state = STATE_CRIT
@@ -203,6 +237,8 @@ def main():
                 state = STATE_WARN
             perfdata = perfdata.replace('=0', '=1')
 
+        if not is_open and len(table_data) >= RECENT_EVENTS:
+            continue
         table_data.append(
             {
                 'type': event.get('type'),
@@ -226,7 +262,18 @@ def main():
         )
 
     # build the message
-    if state == STATE_OK:
+    if events and not table_data:
+        # The status page lists events, the filters dropped every one of them. The
+        # line says so, because a filter that fits nothing looks just the same as a
+        # status page without anything to report.
+        msg = lib.txt.filtered_out(
+            f'{len(events)} {lib.txt.pluralize("event", len(events))}'
+            ' on the Infomaniak status page',
+            titles,
+            [('--match', args.MATCH), ('--ignore', args.IGNORE)],
+        )
+        state = lib.base.str2state(args.NO_MATCH_SEVERITY)
+    elif state == STATE_OK:
         msg = 'Everything is ok.\n\n' + msg
     else:
         msg = msg[:-2] + ' - see https://infomaniakstatus.com/en/\n\n'

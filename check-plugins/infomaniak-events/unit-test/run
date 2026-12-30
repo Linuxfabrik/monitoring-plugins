@@ -16,7 +16,7 @@ sys.path.insert(0, '..')
 import unittest
 
 import lib.lftest
-from lib.globals import STATE_OK, STATE_WARN
+from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 # The expected timestamps below are local times in Europe/Zurich, and the plugin
 # prints local time. Pin the zone so the result does not depend on the host the
@@ -63,9 +63,146 @@ TESTS = [
     {
         'id': 'ok-acronis-swiss-backup-ignored',
         'test': 'stdout/acronis-swiss-backup,,0',
-        'params': "--token=TOKEN --service public_cloud --service swiss_backup --ignore-regex='(?i)acronis'",
+        'params': "--token=TOKEN --match='^(public_cloud|swiss_backup)$' --ignore='(?i)acronis'",
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            '5 events on the Infomaniak status page (',
+            'filtered out by `--match` or `--ignore`.',
+        ],
+        'assert-not-in': ['Everything is ok.'],
+    },
+    {
+        'id': 'ok-ignore-regex-is-the-former-name-of-ignore',
+        'test': 'stdout/acronis-swiss-backup,,0',
+        'params': "--token=TOKEN --match='^(public_cloud|swiss_backup)$' --ignore-regex='(?i)acronis'",
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            '5 events on the Infomaniak status page (',
+            'filtered out by `--match` or `--ignore`.',
+        ],
+        'assert-not-in': ['Everything is ok.'],
+    },
+    {
+        # `--service` is accepted and not evaluated: the open event of a service
+        # it does not name is reported
+        'id': 'warn-service-is-not-evaluated',
+        'test': 'stdout/acronis-swiss-backup,,0',
+        'params': "--token=TOKEN --service public_cloud --service swiss_backup --ignore='(?i)acronis'",
+        'assert-retc': STATE_WARN,
+        'assert-in': ['impacting: Wave of email scams (administration_console)'],
+        'assert-not-in': ['Acronis'],
+    },
+    # Answers that name services by display name (`Serveur Cloud`); the fixtures
+    # above name them by slug (`public_cloud`).
+    {
+        'id': 'ok-closed-event-is-listed',
+        'test': 'stdout/urgent-operation-cloud-server-terminated,,0',
+        'params': '--token=TOKEN',
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            'Everything is ok.',
+            'maintenance ! Urgent operation \u2013 Public Cloud, Cloud Server & VPS/VPS Lite '
+            '! Instances, Serveur Cloud ! 2026-12-22 22:00:00 ! 2026-12-30 09:16:41',
+        ],
+    },
+    {
+        'id': 'warn-open-event-behind-newer-closed-ones',
+        'test': 'stdout/open-event-behind-six-newer-closed-ones,,0',
+        'params': '--token=TOKEN',
+        'assert-retc': STATE_WARN,
+        'assert-in': [
+            'maintenance: Urgent operation \u2013 Public Cloud, Cloud Server & VPS/VPS Lite '
+            '(Instances, Serveur Cloud) - see https://infomaniakstatus.com/en/',
+            '! 2026-12-22 22:00:00 ! in progress',
+            "'event'=1;;;0",
+            # the five newest events, of which the open one is none
+            'Incident 6',
+            'Incident 2',
+        ],
+        'assert-not-in': ['Incident 1'],
+    },
+    {
+        'id': 'warn-match-on-a-service',
+        'test': 'stdout/open-event-behind-six-newer-closed-ones,,0',
+        'params': "--token=TOKEN --match='^Serveur Cloud$'",
+        'assert-retc': STATE_WARN,
+        'assert-in': ['! in progress'],
+        'assert-not-in': ['Incident'],
+    },
+    {
+        # the title names Public Cloud, the services do not
+        'id': 'warn-match-on-the-title',
+        'test': 'stdout/open-event-behind-six-newer-closed-ones,,0',
+        'params': "--token=TOKEN --match='Public Cloud'",
+        'assert-retc': STATE_WARN,
+        'assert-in': ['! in progress'],
+        'assert-not-in': ['Incident'],
+    },
+    {
+        'id': 'ok-match-is-case-sensitive',
+        'test': 'stdout/open-event-behind-six-newer-closed-ones,,0',
+        'params': "--token=TOKEN --match='public cloud'",
+        'assert-retc': STATE_OK,
+        'assert-in': [
+            '7 events on the Infomaniak status page (Incident 1, Incident 2, '
+            'Incident 3, ...), filtered out by `--match`.',
+            "'event'=0;;;0",
+        ],
+        'assert-not-in': ['Everything is ok.', 'Urgent operation'],
+    },
+    {
+        'id': 'warn-no-match-severity',
+        'test': 'stdout/open-event-behind-six-newer-closed-ones,,0',
+        'params': "--token=TOKEN --match='^nothing-here$' --no-match-severity=warn",
+        'assert-retc': STATE_WARN,
+        'assert-in': ['7 events on the Infomaniak status page (', '`--match`.'],
+        'assert-not-in': ['Everything is ok.'],
+    },
+    {
+        # a status page without any event is not a filter that fits nothing
+        'id': 'ok-no-events-at-all',
+        'test': 'stdout/no-events,,0',
+        'params': "--token=TOKEN --match='^nothing-here$' --no-match-severity=crit",
         'assert-retc': STATE_OK,
         'assert-in': ['Everything is ok.'],
+    },
+    {
+        'id': 'ok-match-on-a-service-of-closed-events-only',
+        'test': 'stdout/open-event-behind-six-newer-closed-ones,,0',
+        'params': '--token=TOKEN --match=Hosting',
+        'assert-retc': STATE_OK,
+        'assert-in': ['Everything is ok.', 'Incident 6', 'Incident 2'],
+        'assert-not-in': ['Urgent operation', 'Incident 1'],
+    },
+    {
+        'id': 'ok-ignore-on-a-service-wins-over-match',
+        'test': 'stdout/open-event-behind-six-newer-closed-ones,,0',
+        'params': '--token=TOKEN --match=Instances --ignore=Serveur',
+        'assert-retc': STATE_OK,
+        'assert-in': ['filtered out by `--match` or `--ignore`.', "'event'=0;;;0"],
+        'assert-not-in': ['Everything is ok.', 'Urgent operation'],
+    },
+    {
+        'id': 'unknown-invalid-match-regex',
+        'test': 'stdout/open-event-behind-six-newer-closed-ones,,0',
+        'params': "--token=TOKEN --match='('",
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['`(` (--match) contains one or more errors'],
+    },
+    {
+        'id': 'unknown-invalid-ignore-regex',
+        'test': 'stdout/open-event-behind-six-newer-closed-ones,,0',
+        'params': "--token=TOKEN --ignore='('",
+        'assert-retc': STATE_UNKNOWN,
+        'assert-in': ['`(` (--ignore) contains one or more errors'],
+    },
+    {
+        'id': 'ok-open-event-ignored-by-title',
+        'test': 'stdout/open-event-behind-six-newer-closed-ones,,0',
+        'params': "--token=TOKEN --ignore='(?i)urgent operation'",
+        'assert-retc': STATE_OK,
+        'assert-in': ['Everything is ok.', "'event'=0;;;0"],
+        'assert-not-in': ['Urgent operation'],
     },
 ]
 
