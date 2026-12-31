@@ -26,7 +26,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026110801'
+__version__ = '2026123101'
 
 DESCRIPTION = """Reports what on this host is still running the code it had before the
 last update: processes that were started before they or one of their dependencies were
@@ -87,12 +87,13 @@ SERVICE_HELP = (
 )
 
 DEFAULT_GRACE_WAIT = '0D'
-# Per call, up to two; the command timeout of the basket is 130. The RPM family reads
+# Per call, up to two; the command timeout of the basket is 160. The RPM family reads
 # the whole RPM database, which took 27 s on a Rocky 8.10 host for its first query after
 # a reboot (552 packages, 1 s with a warm page cache). Running into the timeout there is
 # worse than slow: the kill that ends the call can land inside Berkeley DB and leave the
 # database unusable for dnf and yum ("BDB1507 Thread died in Berkeley DB library",
-# DB_RUNRECOVERY), which is how a 20 s timeout broke such a host.
+# DB_RUNRECOVERY), which is how a 20 s timeout broke such a host. A call that does run
+# into it therefore gets `lib.shell.TERM_GRACE_RPM` seconds to end on its own first.
 DEFAULT_TIMEOUT = 60
 
 
@@ -184,7 +185,9 @@ def run_tool(command, args, suffix):
     """
     if args.TEST is not None:
         return lib.lftest.test([args.TEST[0] + suffix, args.TEST[1], args.TEST[2]])
-    success, result = lib.shell.shell_exec(command, timeout=args.TIMEOUT)
+    success, result = lib.shell.shell_exec(
+        command, timeout=args.TIMEOUT, term_grace=lib.shell.TERM_GRACE_RPM
+    )
     if not success and result.startswith('Timeout after'):
         lib.base.oao(
             f'Timeout after {args.TIMEOUT}s while running `{" ".join(command)}`.',

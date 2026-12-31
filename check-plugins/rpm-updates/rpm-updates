@@ -25,7 +25,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026122801'
+__version__ = '2026123101'
 
 DESCRIPTION = """Checks for available RPM package updates on RHEL, CentOS, Fedora, and compatible
 systems. Reports the number and type of available advisories (bugfix, enhancement,
@@ -480,7 +480,11 @@ def run_command(cmd, args):
     repository or the package database lock that did not answer in time, which
     is a problem on the host the admin has to look at.
     """
-    success, result = lib.shell.shell_exec(cmd, timeout=args.TIMEOUT)
+    # yum is given time to end on its own: killed inside the Berkeley DB of RHEL 8 it
+    # leaves the RPM database unusable for the package manager
+    success, result = lib.shell.shell_exec(
+        cmd, timeout=args.TIMEOUT, term_grace=lib.shell.TERM_GRACE_RPM
+    )
     if not success and result.startswith('Timeout after'):
         lib.base.oao(
             f'Timeout after {args.TIMEOUT}s while running `{" ".join(cmd)}`.',

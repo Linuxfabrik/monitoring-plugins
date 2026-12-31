@@ -10,7 +10,7 @@ Checks that the RPM database can be read completely, by listing every installed 
 * **Requires root, and refuses to run without it.** On RHEL 8 and older, rpm opens the database without its shared lock environment when it is not root. A database whose environment was left behind by a killed process then reads fine as an ordinary user and lists every package, while dnf and yum, which run as root, fail on it. The check therefore insists on root and returns UNKNOWN instead of reporting such a run as OK.
 * **A damaged database does not always make rpm fail.** rpm lists the packages it gets to, prints its errors and exits 0. The check reads rpm's `error:` lines, not just the exit code, and reports how many packages could still be read.
 * **Lines rpm marks as `warning:` are shown, but do not change the state.** The typical one is `BDB2053 Freeing read locks`, which rpm prints once after a process was killed while only reading, and which it repairs on its own.
-* **A query killed inside Berkeley DB breaks the database.** A common way into the state this check reports on RHEL 8: something that reads the database, a package manager, a monitoring check, a script, gets killed with SIGKILL at the wrong moment. The check gives rpm 60 seconds, because the first read of a large database after a reboot can take tens of seconds on slow storage. Do not lower `--timeout` on RHEL 8, and keep the command timeout of the monitoring server above it. RHEL 9 and later use SQLite, which survives such a kill.
+* **A query killed inside Berkeley DB breaks the database.** A common way into the state this check reports on RHEL 8: something that reads the database, a package manager, a monitoring check, a script, gets killed with SIGKILL at the wrong moment. The check gives rpm 60 seconds, because the first read of a large database after a reboot can take tens of seconds on slow storage, and up to 30 more to end on its own once that time is up. Do not lower `--timeout` on RHEL 8, and keep the command timeout of the monitoring server at least 40 seconds above it. RHEL 9 and later use SQLite, which survives such a kill.
 * Runs on the Red Hat and SUSE families. Other distributions can install `rpm` too, but their RPM database is empty by design.
 * Related checks: `rpm-updates` reports what is waiting to be installed, `rpm-lastactivity` when the package manager last did something. Both depend on a readable database.
 
@@ -163,7 +163,7 @@ sudo /usr/lib64/nagios/plugins/rpm-database
 
 ### `Timeout after 60s while listing the installed packages`
 
-rpm is waiting for a running package transaction, or the database is slow to read, which happens right after a reboot on slow storage. If it repeats on an idle host, raise `--timeout` and the command timeout of the monitoring server together, rather than lowering anything: on RHEL 8 a query that gets killed can break the database.
+rpm is waiting for a running package transaction, or the database is slow to read, which happens right after a reboot on slow storage. If it repeats on an idle host, raise `--timeout` and the command timeout of the monitoring server together (the latter stays at least 40 seconds above the former), rather than lowering anything: on RHEL 8 a query that gets killed can break the database.
 
 
 ## Credits, License

@@ -1,7 +1,10 @@
 ---
 overwrites:
   '["Command"]["cmd-check-needs-restarting"]["command"]': '/usr/bin/sudo /usr/lib64/nagios/plugins/needs-restarting'
-  '["Command"]["cmd-check-needs-restarting"]["timeout"]': 130
+  # --timeout applies to each of the two calls, and one that runs into it gets up to 30
+  # more seconds to end on its own, because killing it can break the RPM database on
+  # RHEL 8.
+  '["Command"]["cmd-check-needs-restarting"]["timeout"]': 160
   '["ServiceTemplate"]["tpl-service-needs-restarting"]["check_interval"]': 3600
   '["ServiceTemplate"]["tpl-service-needs-restarting"]["max_check_attempts"]': 3
   '["ServiceTemplate"]["tpl-service-needs-restarting"]["retry_interval"]': 300

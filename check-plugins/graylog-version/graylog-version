@@ -23,7 +23,7 @@ import lib.version
 from lib.globals import STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026121502'
+__version__ = '2026123101'
 
 DESCRIPTION = """Checks the installed Graylog version against the endoflife.date API and alerts if the
 version is end-of-life or if newer major, minor, or patch releases are available. By
@@ -41,7 +41,8 @@ DEFAULT_UNREACHABLE_SEVERITY = 'ok'
 # The package query gets its own timeout, `--timeout` is meant for the network. On
 # RHEL 8, `yum list installed` reads the whole RPM database, which took 20 to 27 s right
 # after a reboot (measured on Rocky 8.10), and a query killed inside Berkeley DB can
-# break the database for dnf and yum.
+# break the database for dnf and yum. One that runs into the timeout therefore gets
+# `lib.shell.TERM_GRACE_RPM` seconds to end on its own.
 PACKAGE_QUERY_TIMEOUT = 60
 
 
@@ -170,7 +171,9 @@ def get_installed_version(
             cmd = ['dpkg', '--list']
         else:
             return ''
-        success, result = lib.shell.shell_exec(cmd, timeout=timeout)
+        success, result = lib.shell.shell_exec(
+            cmd, timeout=timeout, term_grace=lib.shell.TERM_GRACE_RPM
+        )
         if not success:
             if result.startswith('Timeout after'):
                 lib.base.oao(

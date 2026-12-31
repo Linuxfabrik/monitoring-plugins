@@ -25,7 +25,7 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN, STATE_WARN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026110501'
+__version__ = '2026123101'
 
 DESCRIPTION = """Checks that the RPM database can be read completely, by listing every
 installed package the way the package manager does. A broken database stops dnf, yum,
@@ -43,8 +43,11 @@ SUPPORTED_OS_FAMILIES = ('RedHat', 'Suse')
 # while rpm 4.14 holds a mutex leaves "BDB1507 Thread died in Berkeley DB library" and
 # DB_RUNRECOVERY for every later root query (reproduced on Rocky 8 within 24 attempts).
 # On a timeout the command is asked to end with SIGTERM first, which rpm handles by
-# closing the database, and killed only if it does not end in time. The sqlite backend
-# of EL9 and later survived 400 SIGKILLs. The command timeout of the basket is 75.
+# closing the database, and killed only if it has not ended `lib.shell.TERM_GRACE_RPM`
+# seconds later: rpm acts on the signal between two packages only, and two seconds
+# were not enough for that on a host under load. The sqlite backend of EL9 and later
+# survived 400 SIGKILLs. The command timeout of the basket is 100, which covers the
+# timeout plus that wait.
 DEFAULT_TIMEOUT = 60
 
 # Red Hat's procedure for stale locks (RH342, "Recovering a Corrupted RPM Database"):
@@ -182,7 +185,9 @@ def query_database(args):
 
     cmd = ['rpm', '--query', '--all', '--queryformat=%{NAME}\n']
     start = time.monotonic()
-    success, result = lib.shell.shell_exec(cmd, timeout=args.TIMEOUT)
+    success, result = lib.shell.shell_exec(
+        cmd, timeout=args.TIMEOUT, term_grace=lib.shell.TERM_GRACE_RPM
+    )
     duration = time.monotonic() - start
     if not success and result.startswith('Timeout after'):
         lib.base.oao(
