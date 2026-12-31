@@ -112,6 +112,21 @@ def _check_image(test, containerfile):
             ]
         )
 
+        # A locked account cannot log in: neither its wildcard host nor its empty
+        # password is a finding. `mariadb.sys` is such an account.
+        for account in ("'lockedwild'@'%'", "'lockedempty'@'localhost'"):
+            container.exec(
+                [
+                    'sh',
+                    '-c',
+                    'if command -v mariadb >/dev/null 2>&1; then C=mariadb; '
+                    'else C=mysql; fi; '
+                    f'SQL="CREATE USER {account} ACCOUNT LOCK"; '
+                    '"$C" -uroot -e "$SQL" 2>/dev/null '
+                    '|| "$C" -uroot -ptest -e "$SQL"',
+                ]
+            )
+
         cmd = [
             'python3',
             '../mysql-user-security',
@@ -129,6 +144,9 @@ def _check_image(test, containerfile):
 
         test.assertEqual(result.returncode, STATE_WARN)
         test.assertIn('without hostname restriction', combined)
+        test.assertNotIn('lockedwild', combined)
+        test.assertNotIn('lockedempty', combined)
+        test.assertIn('0 users without password', combined)
         test.assertIn('on a legacy authentication plugin', combined)
         test.assertIn('mysql_users_on_legacy_auth_plugin', combined)
 

@@ -112,6 +112,41 @@ class TestComponentHints(unittest.TestCase):
         self.assertEqual(plugin.score_perf_thread(mystat)[0], 10)
 
 
+class TestBufferPoolHitRate(unittest.TestCase):
+    """The reads that fill the buffer pool once, such as the load at startup, are
+    no misses. Counters as measured on real servers."""
+
+    def score(self, requests, reads, pages):
+        plugin = _load_plugin_module('mysql-health')
+        return plugin.score_perf_bp(
+            {
+                'Innodb_buffer_pool_pages_data': pages,
+                'Innodb_buffer_pool_read_requests': requests,
+                'Innodb_buffer_pool_reads': reads,
+            }
+        )
+
+    def test_quiet_server_hours_after_start(self):
+        # MariaDB 10.11 on Rocky 8, 4 h 45 min after the start: scored 0/10 at 15.0%
+        self.assertEqual(self.score(5802, 32963, 33094), (10, 100.0))
+
+    def test_right_after_restart(self):
+        # MariaDB 10.11.20 and MySQL 8.4.13, restarted, no query run
+        self.assertEqual(self.score(771, 2174, 2305)[0], 10)
+        self.assertEqual(self.score(17028, 2407, 2549)[0], 10)
+
+    def test_reads_beyond_the_pool_content_are_misses(self):
+        score, pct = self.score(1000000, 120000, 20000)
+        self.assertEqual(score, 0)
+        self.assertAlmostEqual(pct, 90.9, places=1)
+        self.assertEqual(self.score(1000000, 50000, 20000)[0], 5)
+
+    def test_no_read_requests_is_no_data(self):
+        # MariaDB 10.11.5 and 10.11.6 never count read requests (MDEV-32920)
+        self.assertEqual(self.score(0, 32963, 2000), (5, None))
+        self.assertEqual(self.score(0, 0, 0), (5, None))
+
+
 class TestCheck(unittest.TestCase):
     pass
 
@@ -241,6 +276,31 @@ def _check_image(test, containerfile):
             test.assertEqual(issues_after, issues_before + 6)
         else:
             test.assertEqual(issues_after, issues_before)
+
+        # A locked account cannot log in, so its empty password is no finding.
+        container.exec(
+            [
+                'sh',
+                '-c',
+                'if command -v mariadb >/dev/null 2>&1; then C=mariadb; '
+                'else C=mysql; fi; '
+                "SQL=\"CREATE USER 'lockedempty'@'localhost' ACCOUNT LOCK\"; "
+                '"$C" -uroot -e "$SQL" 2>/dev/null '
+                '|| "$C" -uroot -ptest -e "$SQL"',
+            ]
+        )
+        result = subprocess.run(  # nosec B603 - argv list, no shell
+            cmd,
+            cwd=os.path.dirname(os.path.abspath(__file__)),
+            capture_output=True,
+            text=True,
+        )
+        combined = result.stdout + result.stderr
+        print(
+            f'Script output with a locked passwordless account:\n{combined.strip()}',
+            flush=True,
+        )
+        test.assertEqual(_security_issues(combined), issues_after)
 
 
 lib.lftest.attach_each(TestCheck, CONTAINERFILES, _check_image)

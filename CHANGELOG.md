@@ -81,6 +81,7 @@ Monitoring Plugins:
 * md-raid: Warns about an array from `mdadm.conf` that is not running, such as one whose disks were missing at boot.
 * multipath: Warns when a path disappears from a map, also without `--expected-paths`.
 * mysql-connections: Speaks of failed connection attempts instead of aborted connections, and points to the denied logins.
+* mysql-health: A quiet server no longer loses the buffer pool points for the pages it loaded at startup, and locked accounts without password no longer count.
 * mysql-index-health: Redundant indexes no longer alert by default.
 * mysql-innodb-buffer-pool-size: No longer alerts just because the data is larger than the buffer pool, and warns when sessions found no free page in it.
 * mysql-memory: Alerts on the memory the database server really uses, the calculated worst case and other processes no longer alert.
@@ -88,7 +89,7 @@ Monitoring Plugins:
 * mysql-query: The same statement given as warning and critical query runs once and is reported once.
 * mysql-temp-tables: No longer alerts by default, and no longer advises raising `tmp_table_size`.
 * mysql-tls: A server on loopback only no longer alerts about `require_secure_transport` and the certificate.
-* mysql-user-security: A legacy authentication plugin no longer alerts on MariaDB.
+* mysql-user-security: A legacy authentication plugin no longer alerts on MariaDB, and neither does a locked account such as `mariadb.sys`.
 * network-port-tcp: Reports how long the connection took and why a port is unreachable.
 * nextcloud-stats: The output says "enabled apps", since disabled apps are not part of the count.
 * nfs-exports: Warns when an export sits on a filesystem that is not mounted.

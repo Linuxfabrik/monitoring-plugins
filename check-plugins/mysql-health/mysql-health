@@ -20,7 +20,7 @@ import lib.human
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026120801'
+__version__ = '2026123101'
 
 DESCRIPTION = """Reports a single 0-100 health score for a MySQL/MariaDB server. Ports
 mysqltuner's `calculate_health_score()` weighting (Performance 40 / Security 30 /
@@ -30,7 +30,8 @@ configuration, replication lag, redo-log sizing and InnoDB tables without a user
 `PRIMARY KEY`. mysqltuner's broader schema-modelling checks (mixed collations, naming
 conventions, foreign key hygiene) are not ported, so on a heavily-flagged server our score
 can sit 5 to 15 points above mysqltuner's; the direct mysqltuner checks (perf hit rates,
-replication lag, log sizing) do match, and security does too except that a legacy
+replication lag, log sizing) do match, except that reading a page into the buffer pool
+for the first time is not a miss, and security does too except that a legacy
 authentication plugin counts on MySQL 8.0+ only, where it is deprecated. Useful as a
 top-level alert and Grafana KPI panel; the individual `mysql-*` plugins still own the
 detailed findings and fix advice. Alerts when the score drops below the warning or
@@ -206,7 +207,7 @@ def security_recommendations(conn, has_role_column):
                 and user != 'mysql.sys'
                 and json_contains(priv, '"mysql_native_password"', '$.plugin')
                 and json_contains(priv, '""', '$.authentication_string')
-                and not json_contains(priv, '"true"', '$.account_locked')
+                and not json_contains(priv, 'true', '$.account_locked')
             ;
         """,
         fetchone=True,
@@ -221,6 +222,9 @@ def security_recommendations(conn, has_role_column):
                     and user != ''
                     and user != 'mariadb.sys'
                     and user != 'mysql.sys'
+                    /*!50501 and plugin not in ('auth_socket', 'unix_socket',
+                                                'win_socket', 'auth_pam_compat') */
+                    /*!80000 and account_locked = 'N' and password_expired = 'N' */
                 ;
             """,
             fetchone=True,
@@ -349,12 +353,29 @@ def count_tables_without_pk(conn):
 
 
 def score_perf_bp(mystat):
-    """Buffer pool read efficiency (10 pts)."""
+    """Buffer pool read efficiency (10 pts).
+
+    Deliberate deviation from mysqltuner, which takes every physical read for a
+    miss: the reads that fill the pool once are no misses a larger pool would
+    avoid, so one read per page the pool holds is left out. The load at startup
+    (`innodb_buffer_pool_load_at_startup`, on by default) reads its pages in the
+    background, which counts as reads but not as read requests
+    (`buf_read_page_background()` in `buf0rea.cc`, MariaDB and MySQL alike), so on
+    a quiet server the mysqltuner formula stays low long after the start. Verified
+    against MariaDB 10.11.20 and MySQL 8.4.13: right after a restart, with no
+    query run, 771 requests / 2174 reads / 2305 pages (26%) and 17028 / 2407 /
+    2549 (88%). Seen on MariaDB 10.11 on Rocky 8, 4 h 45 min after the start:
+    5802 / 32963 / 33094, 15.0% and 0/10.
+    """
     bp_req = int(mystat.get('Innodb_buffer_pool_read_requests') or 0)
     bp_reads = int(mystat.get('Innodb_buffer_pool_reads') or 0)
-    if bp_req + bp_reads == 0:
-        return 5, None  # no data; mysqltuner awards half
-    pct = bp_req / (bp_req + bp_reads) * 100
+    bp_pages = int(mystat.get('Innodb_buffer_pool_pages_data') or 0)
+    if bp_req == 0:
+        # No data; mysqltuner awards half. Also where the server does not count
+        # read requests at all (MariaDB 10.11.5 and 10.11.6, MDEV-32920).
+        return 5, None
+    bp_misses = max(bp_reads - bp_pages, 0)
+    pct = bp_req / (bp_req + bp_misses) * 100
     if pct > 99:
         return 10, pct
     if pct > 95:

@@ -3,7 +3,7 @@
 
 ## Overview
 
-Checks MySQL/MariaDB user security: anonymous accounts (empty user name), accounts with empty passwords, accounts whose password matches the username (the classic `root/root` weak-password pattern), accounts whose password matches a small dictionary of common defaults (`password`, `admin`, `root`, `letmein`, ...), accounts that accept connections from any host (`'%'` wildcard), and accounts still on the legacy SHA1-based `mysql_native_password` (or `sha256_password` on MySQL 8.0+) authentication plugin. Each finding maps to a copy-pasteable SQL recommendation. Alerts on every account it finds insecure, at the level `--severity` sets.
+Checks MySQL/MariaDB user security: anonymous accounts (empty user name), accounts with empty passwords, accounts whose password matches the username (the classic `root/root` weak-password pattern), accounts whose password matches a small dictionary of common defaults (`password`, `admin`, `root`, `letmein`, ...), accounts that accept connections from any host (`'%'` wildcard) and are not locked, and accounts still on the legacy SHA1-based `mysql_native_password` (or `sha256_password` on MySQL 8.0+) authentication plugin. Each finding maps to a copy-pasteable SQL recommendation. Alerts on every account it finds insecure, at the level `--severity` sets.
 
 Logic taken from [MySQLTuner](https://github.com/major/MySQLTuner-perl):security_recommendations() and check_auth_plugins(), verified in sync with MySQLTuner.
 
@@ -51,12 +51,12 @@ accounts with empty passwords, accounts whose password matches the username
 (the classic `root/root` weak-password pattern), accounts whose password
 matches a small dictionary of common defaults (`password`, `admin`, `root`,
 `letmein`, ...), accounts that accept connections from any host (`'%'`
-wildcard), and accounts still on the legacy SHA1-based `mysql_native_password`
-(or `sha256_password` on MySQL 8.0+) authentication plugin. Each finding maps
-to a copy-pasteable SQL recommendation. Alerts on every account it finds
-insecure, at the level `--severity` sets. On MariaDB, a legacy authentication
-plugin is a hint without a state, as common clients cannot log in with its
-successors.
+wildcard) and are not locked, and accounts still on the legacy SHA1-based
+`mysql_native_password` (or `sha256_password` on MySQL 8.0+) authentication
+plugin. Each finding maps to a copy-pasteable SQL recommendation. Alerts on
+every account it finds insecure, at the level `--severity` sets. On MariaDB, a
+legacy authentication plugin is a hint without a state, as common clients
+cannot log in with its successors.
 
 options:
   -h, --help            show this help message and exit
@@ -143,7 +143,7 @@ Recommendations:
 | mysql_user_count | Number | Total non-system user accounts. System users `mariadb.sys` and `mysql.sys` are excluded; roles are excluded when the `IS_ROLE` column is present. Useful for trending: a spike here means someone added (or, less likely, removed) accounts. |
 | mysql_users_on_legacy_auth_plugin | Number | Count of accounts on `mysql_native_password` (SHA1-based, deprecated on both branches). On MySQL 8.0+ also counts `sha256_password` (deprecated by Oracle). |
 | mysql_users_with_username_as_password | Number | Count of accounts whose stored password equals the username, uppercase username, or capitalised username. Always 0 on MySQL 8+ and on servers with the `validate_password` plugin active. |
-| mysql_users_with_wildcard_host | Number | Count of accounts with `host = '%'`. |
+| mysql_users_with_wildcard_host | Number | Count of accounts with `host = '%'` that are not locked. |
 | mysql_users_without_password | Number | Count of accounts whose `authentication_string` is empty (and not locked or expired). |
 
 

@@ -20,15 +20,15 @@ import lib.txt
 from lib.globals import STATE_OK, STATE_UNKNOWN
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026112201'
+__version__ = '2026123101'
 
 DESCRIPTION = """Checks MySQL/MariaDB user security: anonymous accounts (empty user name),
 accounts with empty passwords, accounts whose password matches the username (the classic
 `root/root` weak-password pattern), accounts whose password matches a small dictionary of
 common defaults (`password`, `admin`, `root`, `letmein`, ...), accounts that accept
-connections from any host (`'%'` wildcard), and accounts still on the legacy SHA1-based
-`mysql_native_password` (or `sha256_password` on MySQL 8.0+) authentication plugin. Each
-finding maps to a copy-pasteable SQL recommendation.
+connections from any host (`'%'` wildcard) and are not locked, and accounts still on the
+legacy SHA1-based `mysql_native_password` (or `sha256_password` on MySQL 8.0+)
+authentication plugin. Each finding maps to a copy-pasteable SQL recommendation.
 Alerts on every account it finds insecure, at the level `--severity` sets. On MariaDB, a
 legacy authentication plugin is a hint without a state, as common clients cannot log in
 with its successors."""
@@ -300,7 +300,7 @@ def find_empty_password_users(conn):
             and user != 'mysql.sys'
             and json_contains(priv, '"mysql_native_password"', '$.plugin')
             and json_contains(priv, '""', '$.authentication_string')
-            and not json_contains(priv, '"true"', '$.account_locked')
+            and not json_contains(priv, 'true', '$.account_locked')
         ;
     """
     success, users = lib.db_mysql.select(conn, sql)
@@ -411,13 +411,39 @@ def find_legacy_auth_plugin_users(conn, role_filter, mysql_80_plus):
 
 
 def find_wildcard_host_users(conn):
-    sql = """
-        select concat(quote(user), '@', quote(host)) as user
-        from mysql.user
-        where host = '%'
-        ;
-    """
-    return lib.base.coe(lib.db_mysql.select(conn, sql))
+    # A locked account cannot log in from any host, so it is no finding. This also
+    # keeps the locked system account `mariadb.sys` out, the definer of the view
+    # `mysql.user`, which must not be renamed. MariaDB 10.4+ keeps the lock as a
+    # JSON boolean in `mysql.global_priv` and has no such column on `mysql.user`,
+    # MySQL 5.7.6+ has the column, older servers cannot lock accounts. Verified
+    # against MariaDB 10.11.20 and MySQL 8.4.13.
+    queries = (
+        """
+            select concat(quote(user), '@', quote(host)) as user
+            from mysql.global_priv
+            where host = '%'
+                and not json_contains(priv, 'true', '$.account_locked')
+            ;
+        """,
+        """
+            select concat(quote(user), '@', quote(host)) as user
+            from mysql.user
+            where host = '%'
+                and account_locked = 'N'
+            ;
+        """,
+        """
+            select concat(quote(user), '@', quote(host)) as user
+            from mysql.user
+            where host = '%'
+            ;
+        """,
+    )
+    for sql in queries:
+        success, users = lib.db_mysql.select(conn, sql)
+        if success:
+            return users
+    return lib.base.coe((success, users))
 
 
 def count_non_system_users(conn, role_filter):
