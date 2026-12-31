@@ -81,7 +81,8 @@ Monitoring Plugins:
 * md-raid: Warns about an array from `mdadm.conf` that is not running, such as one whose disks were missing at boot.
 * multipath: Warns when a path disappears from a map, also without `--expected-paths`.
 * mysql-connections: Speaks of failed connection attempts instead of aborted connections, and points to the denied logins.
-* mysql-health: A quiet server no longer loses the buffer pool points for the pages it loaded at startup, and locked accounts without password no longer count.
+* mysql-health: A quiet server no longer loses the buffer pool points for the pages it loaded at startup, and locked accounts no longer count.
+* mysql-health, mysql-tls: Also find remote accounts without `REQUIRE SSL` on MariaDB 10.4+, which costs 5 points of the health score.
 * mysql-index-health: Redundant indexes no longer alert by default.
 * mysql-innodb-buffer-pool-size: No longer alerts just because the data is larger than the buffer pool, and warns when sessions found no free page in it.
 * mysql-memory: Alerts on the memory the database server really uses, the calculated worst case and other processes no longer alert.

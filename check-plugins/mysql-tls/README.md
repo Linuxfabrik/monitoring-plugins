@@ -13,9 +13,9 @@ Logic taken from [MySQLTuner](https://github.com/major/MySQLTuner-perl):ssl_tls_
 * The session-cipher check reflects the current connection only. To verify it, configure SSL in the monitoring `.my.cnf` (for example `ssl=true` or `ssl-ca=/etc/pki/tls/certs/ca.crt`) so `pymysql` negotiates TLS
 * The local certificate expiry check is silently skipped when the file path is empty. When the path is set but the file is missing or unreadable (typical for a remote monitoring host), the plugin reports "expiry check skipped" without raising an alert
 * The local certificate expiry check requires the Python `cryptography` module; if it is not installed the check is skipped with a clear reason and no alert
-* On a server that only listens on the loopback interface (`bind_address`, or `skip_networking`), `require_secure_transport = OFF` and a missing server certificate are reported without a state, since no connection leaves the host.
+* On a server that only listens on the loopback interface (`bind_address`, or `skip_networking`), `require_secure_transport = OFF`, a missing server certificate and remote accounts without `REQUIRE SSL` are reported without a state, since no connection leaves the host.
 * mysqltuner's local-cert audit only checks `ssl_cert` and `ssl_ca` (not `ssl_key`); we follow the same scope - no key match, no CN/SAN check
-* The remote-user check uses the same host filter as mysqltuner (`host NOT IN ('localhost', '127.0.0.1', '::1')`) and reads `mysql.global_priv` on MariaDB 10.4+ and `mysql.user.ssl_type` otherwise
+* The remote-user check uses the same host filter as mysqltuner (`host NOT IN ('localhost', '127.0.0.1', '::1')`) and reads `mysql.global_priv` on MariaDB 10.4+ and `mysql.user.ssl_type` otherwise. Locked accounts and roles are left out, since nobody can log in with them
 
 **Data Collection:**
 
@@ -54,10 +54,10 @@ TLSv1.2 or TLSv1.3), the presence of a server certificate and key, the local
 expiry of `ssl_cert` and `ssl_ca` files (when readable on the same host), and
 any remote accounts that can still connect without `REQUIRE SSL`. Each finding
 maps to a copy-pasteable SQL or `openssl` recommendation. On a server that
-only listens on the loopback interface, enforcement and the server certificate
-are reported without a state, as nothing leaves the host. Alerts when a
-finding fails, at the level `--severity` sets, and on its own thresholds for
-the expiry of the local certificate.
+only listens on the loopback interface, enforcement, the server certificate
+and remote accounts are reported without a state, as nothing leaves the host.
+Alerts when a finding fails, at the level `--severity` sets, and on its own
+thresholds for the expiry of the local certificate.
 
 options:
   -h, --help            show this help message and exit
@@ -136,7 +136,7 @@ Recommendations:
 |----|----|----|
 | mysql_tls_have_ssl | Number (0/1) | `1` when `have_ssl` is `YES` or `ON`, `0` otherwise. |
 | mysql_tls_modern_protocol_versions | Number | Count of modern TLS versions enabled in `tls_version` (0-2: TLSv1.2 and/or TLSv1.3). |
-| mysql_tls_remote_users_without_ssl | Number | Count of accounts on a non-localhost host that can connect without `REQUIRE SSL`. |
+| mysql_tls_remote_users_without_ssl | Number | Count of accounts on a non-localhost host that can connect without `REQUIRE SSL`, locked accounts and roles left out. |
 | mysql_tls_required | Number (0/1) | `1` when `require_secure_transport` is `ON`. Always `0` on servers that do not expose the variable (very old MySQL/MariaDB). |
 | mysql_tls_session_encrypted | Number (0/1) | `1` when the current connection itself uses TLS (non-empty `Ssl_cipher`). |
 | mysql_tls_ssl_ca_days_until_expiry | Number (d) | Days until the local `ssl_ca` file expires. Omitted when no `ssl_ca` is configured or the file is not readable. |

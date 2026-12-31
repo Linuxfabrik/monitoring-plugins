@@ -25,11 +25,10 @@ monitoring connection itself is encrypted depends on the PyMySQL the
 plugin runs with: 1.2 negotiates TLS on its own whenever the server
 offers it, 1.1 does not (verified with PyMySQL 1.1.1 and 1.2.3).
 
-The "remote users without REQUIRE SSL" finding does not fire on the
-default image even though `test@%` has no SSL requirement, because
-MariaDB stores `ssl_type` only when explicitly set, and mysqltuner's
-`JSON_VALUE = ''` predicate (which we mirror) does not match the
-missing-key case.
+The "remote users without REQUIRE SSL" finding fires on every image for
+`test@%`. MariaDB stores `ssl_type` only when explicitly set, so the
+missing key has to count as "no requirement". A locked account and a role
+are not reported.
 
 The test matrix is defined by the Containerfiles under
 `containerfiles/`. Each file is a Containerfile (typically a
@@ -97,6 +96,24 @@ def _check_image(test, containerfile):
             ]
         )
 
+        # A locked account cannot log in and a role is no account, so neither is a
+        # remote user without `REQUIRE SSL`.
+        for sql in (
+            "CREATE USER 'lockedremote'@'%' ACCOUNT LOCK",
+            'CREATE ROLE remoterole',
+        ):
+            container.exec(
+                [
+                    'sh',
+                    '-c',
+                    'if command -v mariadb >/dev/null 2>&1; then C=mariadb; '
+                    'else C=mysql; fi; '
+                    f'SQL="{sql}"; '
+                    '"$C" -uroot -e "$SQL" 2>/dev/null '
+                    '|| "$C" -uroot -ptest -e "$SQL"',
+                ]
+            )
+
         cmd = [
             'python3',
             '../mysql-tls',
@@ -126,6 +143,9 @@ def _check_image(test, containerfile):
         # Perfdata keys are emitted (single-quoted by lib.base.get_perfdata):
         test.assertIn('mysql_tls_session_encrypted', combined)
         test.assertIn('mysql_tls_remote_users_without_ssl', combined)
+        test.assertIn("`ALTER USER 'test'@'%' REQUIRE SSL;`", combined)
+        test.assertNotIn('lockedremote', combined)
+        test.assertNotIn('remoterole', combined)
 
 
 lib.lftest.attach_each(TestCheck, CONTAINERFILES, _check_image)

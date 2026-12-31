@@ -20,7 +20,7 @@ Reports a single 0-100 health score for a MySQL/MariaDB server. Ports mysqltuner
 
 * `SHOW GLOBAL STATUS` and `SHOW GLOBAL VARIABLES` in one round trip each (via `lib.db_mysql.get_all_status()` and `get_all_variables()`)
 * `SHOW REPLICA STATUS` (or the legacy `SHOW SLAVE STATUS`) for replication lag (via `lib.db_mysql.get_replica_status()`)
-* `mysql.user` for security findings (anonymous accounts, empty passwords, wildcard hosts), with role-aware filtering on MariaDB 10.0.5+
+* `mysql.user` (or `mysql.global_priv` on MariaDB 10.4+) for security findings (anonymous accounts, empty passwords, remote accounts without `REQUIRE SSL`), with role-aware filtering on MariaDB 10.0.5+; locked accounts do not count
 * `information_schema.tables` joined to `information_schema.statistics` for the metadata health component (InnoDB tables without a user-defined `PRIMARY KEY`)
 * Logic for the weighted score is ported from [MySQLTuner](https://github.com/major/MySQLTuner-perl):calculate_health_score() and verified in sync with MySQLTuner
 

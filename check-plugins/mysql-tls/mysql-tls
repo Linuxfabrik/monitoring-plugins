@@ -33,7 +33,7 @@ except ImportError:
 
 
 __author__ = 'Linuxfabrik GmbH, Zurich/Switzerland'
-__version__ = '2026110201'
+__version__ = '2026123101'
 
 DESCRIPTION = """Checks MySQL/MariaDB TLS/SSL posture: the current connection itself, the server's TLS
 capability (`have_ssl`), enforcement (`require_secure_transport`), enabled TLS versions
@@ -41,9 +41,9 @@ capability (`have_ssl`), enforcement (`require_secure_transport`), enabled TLS v
 key, the local expiry of `ssl_cert` and `ssl_ca` files (when readable on the same host),
 and any remote accounts that can still connect without `REQUIRE SSL`. Each finding maps to
 a copy-pasteable SQL or `openssl` recommendation. On a server that only listens on the
-loopback interface, enforcement and the server certificate are reported without a state,
-as nothing leaves the host. Alerts when a finding fails, at the level `--severity` sets,
-and on its own thresholds for the expiry of the local certificate."""
+loopback interface, enforcement, the server certificate and remote accounts are reported
+without a state, as nothing leaves the host. Alerts when a finding fails, at the level
+`--severity` sets, and on its own thresholds for the expiry of the local certificate."""
 
 DEFAULT_DEFAULTS_FILE = '/var/spool/icinga2/.my.cnf'
 DEFAULT_DEFAULTS_GROUP = 'client'
@@ -189,12 +189,23 @@ def find_remote_users_without_ssl(conn, is_mariadb_10_4_plus):
     SSL`. MariaDB 10.4+ reads `mysql.global_priv.ssl_type` from JSON;
     earlier versions and MySQL read `mysql.user.ssl_type`.
     """
+    # MariaDB 10.4+ keeps `ssl_type` in `mysql.global_priv` as a number and leaves the
+    # key out for an account without TLS requirement, like `is_role` and
+    # `account_locked` (`User_table_json` in `sql/sql_acl.cc`), so a missing key is
+    # 0. mysqltuner compares with `''` there, which never matches. A locked account
+    # cannot log in and a role is no account, so neither counts. The first comment
+    # runs on MySQL 5.7.6+ only, where the column exists, the second on MariaDB only
+    # (`sql/sql_lex.cc` skips MySQL comments from 50700 to 99999). Verified against
+    # MariaDB 10.6, 10.11, 11.4, 11.8 and MySQL 8.0, 8.4.
     if is_mariadb_10_4_plus:
         sql = """
             select concat(quote(user), '@', quote(host)) as user
             from mysql.global_priv
             where host not in ('localhost', '127.0.0.1', '::1')
-                and json_value(priv, '$.ssl_type') = ''
+                and ifnull(json_value(priv, '$.ssl_type'), 0) = 0
+                and ifnull(json_value(priv, '$.is_role'), 0) = 0
+                and not json_contains(priv, 'true', '$.account_locked')
+            order by user, host
             ;
         """
     else:
@@ -202,7 +213,10 @@ def find_remote_users_without_ssl(conn, is_mariadb_10_4_plus):
             select concat(quote(user), '@', quote(host)) as user
             from mysql.user
             where host not in ('localhost', '127.0.0.1', '::1')
-                and (ssl_type = 'NONE' or ssl_type = '')
+                and ssl_type = ''
+                /*!50706 and account_locked = 'N' */
+                /*M!100005 and is_role = 'N' */
+            order by user, host
             ;
         """
     success, users = lib.db_mysql.select(conn, sql)
@@ -496,16 +510,23 @@ def main():
             )
 
     # 7. Remote users without REQUIRE SSL.
+    # On a loopback-only server no remote account can connect at all.
     n_remote = len(remote_users)
-    if n_remote:
-        state = lib.base.get_worst(state, severity_state)
-    findings.append(
-        f'{n_remote} remote {lib.txt.pluralize("user", n_remote)} '
-        f'without `REQUIRE SSL`'
-        f'{lib.base.state2str(severity_state, prefix=" ") if n_remote else ""}'
-    )
-    for u in remote_users:
-        recommendations.append(f'`ALTER USER {u["user"]} REQUIRE SSL;`')
+    if n_remote and loopback_only:
+        findings.append(
+            f'{n_remote} remote {lib.txt.pluralize("user", n_remote)} '
+            f'without `REQUIRE SSL` (loopback only)'
+        )
+    else:
+        if n_remote:
+            state = lib.base.get_worst(state, severity_state)
+        findings.append(
+            f'{n_remote} remote {lib.txt.pluralize("user", n_remote)} '
+            f'without `REQUIRE SSL`'
+            f'{lib.base.state2str(severity_state, prefix=" ") if n_remote else ""}'
+        )
+        for u in remote_users:
+            recommendations.append(f'`ALTER USER {u["user"]} REQUIRE SSL;`')
 
     # build the message
     facts_text = '. '.join(findings) + '.'
