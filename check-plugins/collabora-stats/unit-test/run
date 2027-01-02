@@ -271,7 +271,9 @@ class TestCheck(unittest.TestCase):
 
 def _run_plugin(url, tmpdir, *params):
     result = subprocess.run(  # nosec B603 - argv list, no shell
-        ['../collabora-stats', f'--url={url}', *params],
+        # Collabora logs that it listens before it answers its first request in
+        # time: on a GitHub runner that one took more than the default 3 seconds
+        ['../collabora-stats', '--timeout=30', f'--url={url}', *params],
         cwd=HERE,
         # a state database of its own, so an earlier run cannot make up the counters
         env={**os.environ, 'TMPDIR': tmpdir},
